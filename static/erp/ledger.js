@@ -12097,6 +12097,33 @@ export function purchaseSnapshotMatches(db,fresh,partyId,skuId){
   return tradeLinkSnapshotMatches(db,fresh,partyId,skuId,"purchase");
 }
 
+// The author is the original ERP login, never the reviewer or the supplier's contact.
+const purchaseAuthorKey=id=>Number.isSafeInteger(id)&&id>0?String(id):"unknown";
+const purchaseAuthorLabel=key=>key==="unknown"?"입력자 미확인":"입력자 #"+key;
+
+export function purchaseAuthorOptions(records,actor,selected=""){
+  const own=purchaseAuthorKey(actor);
+  const keys=new Set(records.map(({entry})=>purchaseAuthorKey(entry.author)));
+  // Do not widen the query when the selected author no longer has matches.
+  if(selected==="unknown"||purchaseAuthorKey(Number(selected))===selected)keys.add(selected);
+  const choices=[["","전체 입력자"]];
+  if(own!=="unknown"){
+    choices.push([own,"내 입력 · #"+own]);
+    keys.delete(own);
+  }
+  const unknown=keys.delete("unknown");
+  for(const key of [...keys].sort((a,b)=>Number(a)-Number(b)))choices.push([key,purchaseAuthorLabel(key)]);
+  if(unknown)choices.push(["unknown",purchaseAuthorLabel("unknown")]);
+  return choices;
+}
+
+export function purchaseLinkPeriod(from,to){
+  if(from&&!tradeWeekday(from)||to&&!tradeWeekday(to))return {error:"전표일을 정확히 입력하세요."};
+  if(from&&to&&from>to)return {error:"시작일이 종료일보다 늦습니다."};
+  const label=!from&&!to?"전체 기간":from===to?from:(from||"처음")+" ~ "+(to||"마지막");
+  return {label,includes:day=>!from&&!to||Boolean(tradeWeekday(day)&&(!from||day>=from)&&(!to||day<=to))};
+}
+
 export function purchaseLinkTotals(records){
   const totals={"확정":0n,"초안":0n,"취소":0n};
   for(const {state,entry} of records)totals[state]+=BigInt(entry.gross);
@@ -12203,14 +12230,14 @@ export function purchaseNet(records){
   return "확정 반출 "+money(posted)+"원 · 순매입 "+money(gross-posted)+"원 · 반출 초안 "+money(draft)+"원";
 }
 
-function previewPurchaseLinks(party,records){
+function previewPurchaseLinks(party,records,filterLabel){
   const modal=document.createElement("dialog");
   modal.id="purchasePreview";
   modal.className="ledgerPicker";
   modal.setAttribute("aria-label","매입 전표 대조 미리보기");
   modal.style.overflowWrap="anywhere";
   modal.innerHTML=`<h2>매입 전표 대조 미리보기</h2>
-    <p>${esc(partyLabel(party))} · 내부 검토용 · 반출 차감 전 · 발주서 발행 및 전송 없음</p>
+    <p>${esc(partyLabel(party))} · ${esc(filterLabel)} · 내부 검토용 · 반출 차감 전 · 발주서 발행 및 전송 없음</p>
     <div class="buttons">
       <label><input type="checkbox" name="hideAmount" checked> 단가·금액·세액 숨김</label>
       <label><input type="checkbox" name="hideQty"> 수량 숨김</label>
@@ -12288,7 +12315,15 @@ function purchaseLinks(db,api,fields,snapshot,onRefresh){
         ${skuId?'<option value="compare">동일 품목·수량 대조</option><option value="difference">단가·세액·합계 차이</option>':""}
         ${compareDay?'<option value="day">거래일 다름</option><option value="sameDay">거래일 같음</option><option value="beforeDay">입력 거래일 이전</option><option value="afterDay">입력 거래일 이후</option>':""}
         <option value="returned">반출 연결</option>
-        <option>초안</option><option>확정</option><option>취소</option></select></label></div>
+        <option>초안</option><option>확정</option><option>취소</option></select></label>
+      <label>전표 입력자<select name="purchaseAuthor"></select></label></div>
+    <details data-purchase-period><summary>전표일 · 전체 기간</summary>
+      <div class="pickerFields">
+        <label>시작일<input type="date" name="purchaseFrom"></label>
+        <label>종료일<input type="date" name="purchaseTo"></label>
+        <button type="button" data-clear-period>전체 기간</button>
+      </div>
+    </details>
     <div class="pickerFields">
       <label>주문번호<input name="baljuOrder" type="search" placeholder="전체 번호 일치" autocomplete="off"></label>
       <label>주문행<input name="baljuLine" type="search" placeholder="고유번호 전체 일치" autocomplete="off"></label>
@@ -12307,11 +12342,21 @@ function purchaseLinks(db,api,fields,snapshot,onRefresh){
   const refresh=modal.querySelector("[data-refresh]");
   const duplicateOption=scope.querySelector('[value="duplicate"]');
   const gross=modal.querySelector('[name="entryGross"]');
+  const from=modal.querySelector('[name=purchaseFrom]'),to=modal.querySelector('[name=purchaseTo]');
+  const clearPeriod=modal.querySelector("[data-clear-period]"),periodTitle=modal.querySelector("[data-purchase-period] summary");
+  const author=modal.querySelector('[name="purchaseAuthor"]');
+  function loadAuthors(){
+    const current=author.value;
+    author.innerHTML=opts(purchaseAuthorOptions(records,db.actor,current),current);
+  }
+  loadAuthors();
   const preview=modal.querySelector("[data-purchase-preview]");
   const order=modal.querySelector('[name="baljuOrder"]'),line=modal.querySelector('[name="baljuLine"]');
+  const filters=[from,to,clearPeriod,author,query,scope,order,line,gross];
   refresh.onclick=async()=>{
     if(refresh.disabled)return;
-    refresh.disabled=query.disabled=scope.disabled=order.disabled=line.disabled=gross.disabled=true;
+    refresh.disabled=true;
+    for(const field of filters)field.disabled=true;
     preview.disabled=true;
     preview.onclick=null;
     list.replaceChildren();
@@ -12328,7 +12373,8 @@ function purchaseLinks(db,api,fields,snapshot,onRefresh){
       records=links(fresh);
       data=fresh;
       onRefresh(fresh);
-      query.disabled=scope.disabled=order.disabled=line.disabled=gross.disabled=false;
+      loadAuthors();
+      for(const field of filters)field.disabled=false;
       render();
       query.focus();
     }catch(error){
@@ -12346,14 +12392,18 @@ function purchaseLinks(db,api,fields,snapshot,onRefresh){
     const value=gross.value.trim();
     preview.disabled=true;
     preview.onclick=null;
-    if(value&&!wholeWonInput(value)){
+    const period=purchaseLinkPeriod(from.value,to.value);
+    const error=!from.validity.valid||!to.validity.valid?"전표일을 정확히 입력하세요.":period.error;
+    periodTitle.textContent="전표일 · "+(error?"기간 확인 필요":period.label);
+    if(error||value&&!wholeWonInput(value)){
       list.replaceChildren();
       prev.hidden=next.hidden=true;
-      status.textContent="전표 합계는 원 단위 숫자만 입력하세요. 예시 12,500";
+      status.textContent=error||"전표 합계는 원 단위 숫자만 입력하세요. 예시 12,500";
       return;
     }
     const amount=value?Number(value.replaceAll(",","")):null;
     const found=records.filter(({entry,state,text,review,duplicate,timing,returns})=>
+      period.includes(entry.trade_date)&&(!author.value||purchaseAuthorKey(entry.author)===author.value)&&
       (amount===null||entry.gross===amount)&&identity(entry)&&matches(text)&&(!scope.value||
       scope.value==="duplicate"&&duplicate||scope.value==="returned"&&returns.length||
       scope.value==="compare"&&review||scope.value==="difference"&&review&&!review.same||
@@ -12361,7 +12411,8 @@ function purchaseLinks(db,api,fields,snapshot,onRefresh){
       scope.value===timing||scope.value==="day"&&timing&&timing!=="sameDay"));
     if(found.length){
       preview.disabled=false;
-      preview.onclick=()=>previewPurchaseLinks(party,found);
+      const authorLabel=author.selectedOptions[0].textContent;
+      preview.onclick=()=>previewPurchaseLinks(party,found,authorLabel+" · 전표일 "+period.label);
     }
     start=Number.isInteger(offset)&&offset>=0&&offset<found.length?offset:0;
     prev.hidden=next.hidden=found.length<=size;
@@ -12377,7 +12428,7 @@ function purchaseLinks(db,api,fields,snapshot,onRefresh){
       button.type="button";
       const diff=timing==="beforeDay"?" · 거래일 다름 (이전)":timing==="afterDay"?" · 거래일 다름 (이후)":"";
       button.innerHTML=`<span><strong>${esc(e.reference)} · ${state} · ${amountHTML(e.gross,true)}</strong><br>
-        ${esc(e.trade_date)}${diff} · ${esc(item)}<br>주문 ${esc(e.balju_order)} · 주문행 ${esc(e.balju_line)}</span>`;
+        ${esc(e.trade_date)}${diff} · ${purchaseAuthorLabel(purchaseAuthorKey(e.author))} · ${esc(item)}<br>주문 ${esc(e.balju_order)} · 주문행 ${esc(e.balju_line)}</span>`;
       const info=button.querySelector("span");
       if(e.memo?.trim()&&item!==e.memo)info.append(document.createElement("br"),"전표 적요 · "+e.memo.trim());
       info.insertAdjacentHTML("beforeend","<br>수량 "+money(e.quantity)+" · 단가 "+amountHTML(e.price,true)+
@@ -12402,7 +12453,9 @@ function purchaseLinks(db,api,fields,snapshot,onRefresh){
       if(e.key==="Escape"&&!e.isComposing&&e.keyCode!==229){e.preventDefault();modal.close();}
     });
   }
-  scope.onchange=render;
+  from.oninput=to.oninput=from.onchange=to.onchange=render;
+  clearPeriod.onclick=()=>{from.value=to.value="";render();};
+  author.onchange=scope.onchange=render;
   prev.onclick=()=>{render(start-size);list.firstElementChild?.focus();};
   next.onclick=()=>{render(start+size);list.firstElementChild?.focus();};
   modal.querySelector("[data-close]").onclick=()=>modal.close();
