@@ -13819,6 +13819,21 @@ function warehouseOption(stock){
   return stock.warehouse+" · 판매가능 "+money(stock.available)+stock.unit;
 }
 
+function stockQuantities(stock){
+  const values=[stock.actual,stock.available,stock.blocked,stock.held,stock.reserved,stock.safety];
+  if(!values.every(n=>Number.isSafeInteger(n)||typeof n==="string"&&/^-?\d+$/.test(n)))return null;
+  return values.map(n=>BigInt(n));
+}
+
+function draftStockBalanced(stock){
+  const values=stockQuantities(stock);
+  if(!values)return false;
+  const [actual,available,blocked,held,reserved,safety]=values;
+  // Safety stock can make availability negative without invalidating the snapshot.
+  return blocked>=0n&&held>=0n&&reserved>=0n&&safety>=0n&&
+    available===actual-blocked-held-reserved-safety;
+}
+
 // Refuse a partial refresh: no chosen warehouse may become ledger-only or
 // point at a newly configured kit without the operator changing the line.
 export function draftStockError(previous,fresh,party,kind,rows){
@@ -13826,15 +13841,17 @@ export function draftStockError(previous,fresh,party,kind,rows){
   if(access)return access;
   if(!["erp_view","erp_manage"].every(p=>fresh.permissions.includes(p)))
     return "재고 권한이 변경되었습니다. 장부를 다시 조회하세요.";
-  if(!trades.includes(kind)||!fresh.parties?.some(p=>p.id===party&&p.trade_side===kind))
+  if(!trades.includes(kind)||!tradePartyMatches(previous,fresh,party,kind,true))
     return "거래처와 거래 구분을 다시 확인하세요.";
-  if(!fresh.finance||!Array.isArray(fresh.stock)||!Array.isArray(fresh.holds)||!fresh.componentRecipes)
+  if(!fresh.finance||!uniqueEntryIds(fresh.stock)||!Array.isArray(fresh.holds)||!fresh.componentRecipes||
+      typeof fresh.componentRecipes!=="object"||Array.isArray(fresh.componentRecipes))
     return "재고와 홀딩을 모두 조회하지 못했습니다.";
   const stocks=new Map(fresh.stock.map(s=>[s.id,s]));
   for(const [index,row] of rows.entries()){
     if(!row.sku)continue;
     const prefix=(index+1)+"번째 품목 · ";
-    if(productChanged(previous,fresh,row.sku))return prefix+"품목 정보가 변경되었습니다. 장부를 다시 조회하세요.";
+    const error=priceProductError(previous,fresh,row.sku);
+    if(error)return prefix+error;
     const code=previous.finance.products.find(p=>p.id===row.sku).code;
     const invalid=prefix+code+" 창고 재고와 구성품을 확인하세요.";
     // Clearing a kit leaves an explicit empty list. Don't treat a partial
@@ -13847,7 +13864,7 @@ export function draftStockError(previous,fresh,party,kind,rows){
     }
     for(const stock of fresh.stock){
       if(stock.code!==code)continue;
-      if(!manualStockPreview(stock,kind,"1"))return invalid;
+      if(!draftStockBalanced(stock))return invalid;
       const recipe=fresh.componentRecipes[stock.id];
       if(recipe===undefined)continue;
       if(!Array.isArray(recipe?.parts))return invalid;
@@ -13855,7 +13872,7 @@ export function draftStockError(previous,fresh,party,kind,rows){
       if(!validManualParts(stocks,fresh.componentRecipes,stock,recipe.parts))return invalid;
       for(const {stock:id} of recipe.parts){
         const part=stocks.get(id);
-        if(!part.code||!part.unit||!manualStockPreview(part,kind,"1"))return invalid;
+        if(!part.code||!part.unit||!draftStockBalanced(part))return invalid;
       }
     }
     if(!row.manualStock)continue;
@@ -13866,15 +13883,21 @@ export function draftStockError(previous,fresh,party,kind,rows){
     if(fresh.componentRecipes[now.id]?.parts?.length)
       return prefix+code+" 창고가 세트 본품으로 변경되었습니다. 장부만 선택한 뒤 구성품을 확인하세요.";
   }
+  const locations=new Set();
+  for(const {warehouse,code} of fresh.stock){
+    const key=JSON.stringify([warehouse,code]);
+    if(!warehouse||!code||locations.has(key))return "창고와 품목코드가 누락되거나 중복됐습니다. 다시 조회하세요.";
+    locations.add(key);
+  }
   return "";
 }
 
 export function manualStockPreview(stock,kind,qty,undo=false){
   if(!stock||!["purchase","sale","sale_return","purchase_return"].includes(kind)||
     !/^\d{1,8}$/.test(qty)||!Number(qty))return null;
-  const values=[stock.actual,stock.available,stock.blocked,stock.held,stock.reserved,stock.safety];
-  if(!values.every(n=>Number.isSafeInteger(n)||typeof n==="string"&&/^-?\d+$/.test(n)))return null;
-  const [actual,available,blocked,held,reserved,safety]=values.map(n=>BigInt(n));
+  const values=stockQuantities(stock);
+  if(!values)return null;
+  const [actual,available,blocked,held,reserved,safety]=values;
   const inspection=kind==="sale_return";
   const delta=(kind==="purchase"||inspection)!==undo?BigInt(qty):-BigInt(qty);
   const unit=stock.unit||"";

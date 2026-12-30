@@ -7979,6 +7979,15 @@ import {gradeReference,manualItemReference,manualPriceError,batchItemReference,b
   assert.match(check({actor:7}),/사용자/);
   assert.match(check({permissions:db.permissions.filter(p=>p!=="erp_manage")}),/권한/);
   assert.match(check({parties:[]}),/거래처/);
+  for(const patch of [{stock:[a,b,a]},{stock:[a,b,{...b,id:"other"}]},{stock:[a,b,null]},
+      {stock:[a,{...b,held:-1,available:13}]},{stock:[a,{...b,available:999}]},
+      {finance:{products:[item,lid,{...item,id:"other"}]}},{itemProfiles:[{code:"PAN",tax_free:true}]},
+      {parties:[...db.parties,...db.parties]},{parties:[{...db.parties[0],code:"other"}]}])
+    assert.ok(check(patch));
+  assert.equal(check({stock:[a,{...b,safety:13,available:-1}]}),"");
+  assert.equal(check({stock:[a,b,{...a,id:"new",warehouse:"제2창고"}]}),"");
+  assert.match(refreshKit({stock:[{...a,blocked:1},b]}),/구성품/);
+  console.log("PASS stock reload verifies party, item tax, warehouse uniqueness and saleable stock including kit components");
   console.log("PASS draft stock refresh validates all selected warehouses and preserves ledger-only kits");
 }
 {
