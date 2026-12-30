@@ -15564,6 +15564,7 @@ function previewManualLines(items,heading,caption,conflict,form,categories,catal
       ${spec?"<br>"+manualSpecLabel(spec):""}
       ${line.memo.trim()?"<br>적요 · "+esc(line.memo.trim()):""}
       ${line.itemNote?`<small data-internal-note data-preview-item-note><br>품목 비고 · 내부용 · ${esc(line.itemNote)}</small>`:""}
+      ${manualMemoSummary(line)}
       <br>${esc(detail)}${taxFree?" · 면세 품목":""}${stockLabel?"<br>"+esc(stockLabel):""}
       ${items[i].adjustment?`<br><small data-line-adjustment data-internal-note>${esc(itemRoundingText(items[i].adjustment))}</small>`:""}
       ${check?.notes[i]?`<br><strong data-internal-note data-preview-supply style="color:var(--alert)">${esc(check.notes[i])}</strong>`:""}
@@ -15730,6 +15731,13 @@ const stockMemoFields=`<details class="priceNote" data-item-memos data-internal-
     <input type="text" data-item-memo maxlength="${limit}" placeholder="${limit}자 이내" autocomplete="off" enterkeyhint="next"></label>`).join("")}
 </details>`;
 
+export function manualMemoSummary(line){
+  const slots=line.itemMemos;
+  if(!Array.isArray(slots)||slots.length!==memoLimits.length)return "";
+  return slots.map((value,i)=>typeof value==="string"&&value.trim()?
+    `<small data-internal-note><br>품목 메모 ${i+1} · 내부용　${esc(value)}</small>`:"").join("");
+}
+
 function bindStockMemos(form){
   const panel=form.querySelector("[data-item-memos]");
   if(!panel)return;
@@ -15747,15 +15755,15 @@ function bindStockMemos(form){
       if(!e.repeat)(fields[i+1]||form.elements.reference).focus();
     };
   });
-  return scope=>{
-    if(panel.dataset.scope===scope)return;
+  return (scope,restore)=>{
+    if(panel.dataset.scope===scope&&!restore)return;
     panel.dataset.scope=scope;
     panel.open=false;
     panel.hidden=!scope;
-    for(const field of fields){
-      field.value="";
+    fields.forEach((field,i)=>{
+      field.value=scope&&restore?.[i]||"";
       field.disabled=!scope;
-    }
+    });
     showCount();
   };
 }
@@ -15893,6 +15901,8 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,{i
     for(const row of lines)if(row.manualStock)row.warehouse=warehouseOption(stockById.get(row.manualStock));
   }
   const note=bindItemNote(form);
+  const setMemoScope=bindStockMemos(form);
+  const memoScope=()=>f.sku.value&&f.party.value&&!f.costType.value?taxScope(f):"";
   const {updateItemTax,checkTaxItems,deferTaxReview,finishTaxReview}=
     bindItemTax(form,note,taxFreeItems,verifyTax,()=>current,index=>lines[index].sku);
   const batchNotes=form.querySelector("[data-exempt-notes]");
@@ -16105,6 +16115,7 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,{i
   const read=()=>{
     const line=Object.fromEntries(fields.map(key=>[key,f[key].value]));
     if(note.value.trim()&&line.sku)line.itemNote=note.value.trim();
+    if(line.sku)collectStockMemos(form,line);
     line.memoLocked=f.memo.readOnly;
     line.autoMemo=f.memo.dataset.autoMemo;
     if(terms.descriptionBasis)line.descriptionBasis=terms.descriptionBasis;
@@ -16143,6 +16154,7 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,{i
     const row=lines[index];
     for(const key of fields)f[key].value=row[key];
     note.value=row.itemNote||"";
+    setMemoScope?.(memoScope(),row.itemMemos||[]);
     note.dataset.sku=row.sku;
     supplyScope=supplyKey();
     supplyField.value=row.supplyReview||"";
@@ -16447,6 +16459,7 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,{i
       note.dataset.sku=f.sku.value;
     }
     note.parentElement.hidden=note.disabled=!f.sku.value||!!f.costType.value;
+    setMemoScope?.(memoScope());
     updateItemTax();
     const key=supplyKey();
     supplyField.disabled=!f.party.value||!f.sku.value||!!f.costType.value;
@@ -16569,6 +16582,7 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,{i
           ${manualSpecLabel(item.spec,i)}
           ${match?`<small class="lineConflict" data-line-source>중복 확인 · ${esc(match.label)}</small>`:""}
           ${row.itemNote?`<small data-internal-note>내부 비고 · ${esc(row.itemNote)}</small>`:""}
+          ${manualMemoSummary(row)}
           ${recent?`<small data-line-recent data-internal-note>${esc(recent)}</small>`:""}
           ${privateLabel?`<small data-line-private>${esc(privateLabel)}</small>`:""}
           ${quantityReminder(row)?`<small class="lineConflict">${esc(quantityReminder(row))}</small>`:""}
@@ -16680,6 +16694,7 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,{i
   function collect(data){
     if(lines.length===1){
       if(!note.disabled&&note.value.trim())data.itemNote=note.value.trim();
+      collectStockMemos(form,data);
       return true;
     }
     if(!review())return false;
@@ -20504,6 +20519,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
           '<label class="priceCheck" hidden><input type="checkbox" id="manualVoucher" checked>한 전표로 저장 · 해제하면 품목별로 분리</label>'+
           '<div id="manualLineDisplay" role="group" aria-label="품목 목록 표시" hidden><strong></strong><span data-slip-display></span></div>'+
           itemNoteControls+
+          (manual&&!quickDay&&!connected?stockMemoFields:"")+
           '<button type="button" data-exempt-notes hidden title="품목대장 면세 표시 중 세액이 비어 있거나 0원인 행만 적용합니다. 세액과 기존 비고는 유지합니다."></button>'+
           '<button type="button" data-blank-taxes="round" hidden title="품목별 계산 · 면세 표시와 입력된 세액은 유지합니다."></button>'+
           '<button type="button" data-blank-taxes="truncate" hidden title="품목별 계산 · 면세 표시와 입력된 세액은 유지합니다."></button>'+

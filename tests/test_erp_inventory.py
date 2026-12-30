@@ -1855,6 +1855,30 @@ class Inventory(unittest.TestCase):
         self.write("slip_category",**dict(data,revision=3))
         self.quantity(100,0,0,100)
 
+    def test_manual_product_memo_slots(self):
+        self.write("sku", code=self.code+"B", name="뚜껑", unit="개", warehouse="본창고", safety=0)
+        skus = {p["code"]: str(p["id"]) for p in self.ledger_state()["products"]}
+        sku, lid = skus[self.code.upper()], skus[self.code.upper()+"B"]
+        first, second = ["첫째", "", "", "<첫째>", ""], ["", "", "둘째", "", "별도"]
+        extra = dict(sku=sku, price=1000, qty=2, tax=200, memo="팬", itemMemos=second)
+        data = dict(kind="sale", sku=lid, price=500, qty=3, tax=150, memo="뚜껑",
+                    party=self.part, date="2026-02-01", extraItems=[extra], itemMemos=first)
+        for single in (True, False):
+            key = str(uuid4())
+            data.update(reference=key, request=key, oneVoucher=single)
+            def rows():
+                return sorted((r for r in self.ledger_state()["entries"] if r["reference"].startswith(key)),
+                              key=lambda r: r["reference"])
+            for bad in ([], [""]*5, ["x"*21, "", "", "", ""], ["", "", "a\nb", "", ""]):
+                with self.assertRaisesRegex(erp.Invalid, "품목 메모"):
+                    self.write("draft", **dict(data, extraItems=[dict(extra, itemMemos=bad)]))
+                self.assertFalse(rows())
+            self.write("draft", **data)
+            self.assertTrue(self.write("draft", **data)["duplicate"])
+            self.assertEqual([r["item_memos"] for r in rows()], [first, second])
+            self.assertEqual(sum(r["gross"] for r in rows()), 3850)
+        self.quantity(100, 0, 0, 100)
+
     def test_manual_product_batch(self):
         self.write("sku", code=self.code+"B", name="뚜껑", unit="개", warehouse="본창고", safety=0)
         skus = {p["code"]: str(p["id"]) for p in self.ledger_state()["products"]}

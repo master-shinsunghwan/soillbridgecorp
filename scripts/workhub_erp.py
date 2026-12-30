@@ -222,15 +222,22 @@ def mutate(db, actor, data, staff=None, *, source_order=None, stock_allowed=True
             or data["slipPriority"] not in ("normal", "important", "very_important")
             or any(k in data for k in ("movement", "baljuLine", "bankRef", "bookingBatch"))):
         raise Invalid("자료중요도는 수기 거래 입력 시 보통·중요·매우중요 중에서 선택하세요.")
-    if "itemMemos" in data:
-        slots = data["itemMemos"]
+    items = data.get("extraItems")
+    lines = [data]
+    if isinstance(items, list):
+        lines.extend(item for item in items if isinstance(item, dict))
+    for line in lines:
+        if "itemMemos" not in line:
+            continue
+        slots = line["itemMemos"]
         # Per-line internal fields, never shared by a group or copied from an order.
-        if (op != "draft" or data.get("kind") not in ("sale", "purchase") or not data.get("sku")
+        if (op != "draft" or data.get("kind") not in ("sale", "purchase") or not line.get("sku")
+                or ("extraItems" in data and not items)
                 or data.get("costType") or any(k in data for k in (
                     "movement", "baljuLine", "baljuOrder", "baljuAmount", "bookingBatch", "bankRef",
-                    "quickEntry", "replacesQuick", "extraItems", "manualItem", "groupRequest", "target"))
+                    "quickEntry", "replacesQuick", "manualItem", "groupRequest", "target"))
                 or not isinstance(slots, list) or len(slots) != 5 or not any(slots)):
-            raise Invalid("품목 메모는 수기 매입·매출 한 품목에만 입력하세요.")
+            raise Invalid("품목 메모는 수기 매입·매출 품목별로 입력하세요.")
         for index, (value, limit) in enumerate(zip(slots, (20, 20, 160, 160, 20)), 1):
             if (not isinstance(value, str) or value != value.strip() or len(value) > limit
                     or any(ord(c) < 32 or c in "\x7f\x85\u2028\u2029" for c in value)):

@@ -1676,7 +1676,7 @@ def draft_items(db, uid, data, stock_allowed):
     items = data["extraItems"]
     shared = {"kind", "date", "party", "slipCategory", "slipNote", "slipPriority", "paymentPlan",
               "noProof", "proofBasis", "quickEntry"}
-    fields = {"sku", "qty", "price", "tax", "memo", "manualStock", "privateBasis", "itemNote"}
+    fields = {"sku", "qty", "price", "tax", "memo", "manualStock", "privateBasis", "itemNote", "itemMemos"}
     single = data.get("oneVoucher", False)
     if (type(single) is not bool or not isinstance(items, list) or not 1 <= len(items) <= 9
             or text(data, "kind") not in TRADES

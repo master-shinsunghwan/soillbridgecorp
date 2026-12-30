@@ -1,6 +1,6 @@
 import {componentNeeds,movementScope,movementPrintRows,movementFields,movementField,movementSortFields,movementSort,movementMeasure} from "../static/erp/stock.js";
 import assert from "node:assert/strict";
-import {manualActionDetail,manualPreviewCategories,manualPreviewMarks,manualPreviewNote,manualPreviewPayment,manualListShortcut,quickItemShortcut,quickItemQuery,quickCashChange,quickCashSplit,manualLineBlocker,manualAppendInvalid} from "../static/erp/ledger.js";
+import {manualMemoSummary,manualActionDetail,manualPreviewCategories,manualPreviewMarks,manualPreviewNote,manualPreviewPayment,manualListShortcut,quickItemShortcut,quickItemQuery,quickCashChange,quickCashSplit,manualLineBlocker,manualAppendInvalid} from "../static/erp/ledger.js";
 import {historyStockDetails,journalEntryIndex,checkedPartyBalances,ledgerSelectionTop,alignLedgerSelection} from "../static/erp/desktop.js";
 {
   const media=globalThis.matchMedia,style=globalThis.getComputedStyle;
@@ -1508,6 +1508,10 @@ import {manualLineBreakdown,manualOrderRows,sortManualOrder,manualQuantityReview
   for(const key of ["c","e","missing"])
     assert.equal(manualPreviewCategories(categories,"a",[key],true),"거래범주를 다시 확인하세요.");
   console.log("PASS internal voucher review follows selected category revisions and scope without disclosing notes");
+  assert.equal(manualMemoSummary({itemNote:"비고"}),"");
+  const slots=manualMemoSummary({itemMemos:["","<내부>","","","별도"]});
+  assert.match(slots,/data-internal-note.*품목 메모 2.*&lt;내부&gt;.*품목 메모 5.*별도/);
+  assert.doesNotMatch(slots,/메모 [134]|<내부>/);
   assert.equal(manualPreviewNote(undefined,true),"");
   assert.equal(manualPreviewNote("  \n ",false),"");
   const internal=manualPreviewNote("  내부\n작업 <b>&</b>  ",true);
