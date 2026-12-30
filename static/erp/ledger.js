@@ -12475,7 +12475,7 @@ function saleOrderLookup(db,api,context,snapshot,onRefresh,openShipment){
     <p data-caption></p>
     <div class="pickerFields">
       <label>조회 범위<select name="scope">
-        <option value="">전체 수주</option><option value="ready">출고 선택 가능</option>
+        <option value="">전체 수주</option><option value="ready">${openShipment?"출고 선택 가능":"미배정 출고"}</option>
         <option value="open">미출고 잔량</option><option value="linked">연결 전표 있음</option>
         ${skuId&&compareDay?'<option value="duplicate">중복 저장 차단 대상</option>':""}
         <optgroup label="출고 일정">
@@ -12533,7 +12533,7 @@ function saleOrderLookup(db,api,context,snapshot,onRefresh,openShipment){
     const now=context();
     return now&&now.partyId===partyId&&now.skuId===skuId&&now.day===day?now:null;
   };
-  const editable=()=>current()?.empty;
+  const editable=()=>!!openShipment&&current()?.empty;
   function lookupRows(source){
     const items=saleOrderRows(source,partyId,skuId);
     const returnsFor=linkedLedgerReturns(source.finance.entries);
@@ -12546,7 +12546,8 @@ function saleOrderLookup(db,api,context,snapshot,onRefresh,openShipment){
   }
   get("[data-caption]").textContent=partyLabel(party)+"　·　거래일 "+(day||"미입력")+
     (skuId?"　·　선택 품목 "+db.finance.products.find(p=>p.id===skuId)?.name:"");
-  get("[data-tip]").textContent=editable()?
+  get("[data-tip]").textContent=!openShipment?
+    "재고 수불부에서는 수주·출고 내역만 조회합니다. 출고를 연결하려면 거래처원장에서 새 매출을 여세요.":editable()?
     "미배정 출고 한 건을 선택해 매출을 작성합니다. 세트·발주모아 연동 주문과 회수된 주문은 조회만 가능합니다.":
     "작성 중인 내용을 유지합니다. 출고 연결은 새 매출에서 거래처를 선택한 직후, 품목과 금액을 입력하기 전에 가능합니다.";
   function pending(value){
@@ -20059,9 +20060,9 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         '<small id="supplyCheckResult" data-supply-result aria-live="polite"></small></details>';
       if(op==="add"&&!source&&!shipment&&(!copying||multiCopy)){
         // F9 uses its own input order but needs the same source checks as the journal.
-        if(!needsBook&&!fromMoves)html+='<button type="button" id="lookupSaleStatements" aria-haspopup="dialog" hidden>거래명세서 내역</button> '+
+        if(!needsBook)html+='<button type="button" id="lookupSaleStatements" aria-haspopup="dialog" hidden>거래명세서 내역</button> '+
           '<button type="button" id="lookupPurchaseLinks" aria-haspopup="dialog" hidden>발주모아 매입 연결 내역</button> ';
-        if(!needsBook&&!fromMoves&&saleLookupAvailable(db))
+        if(!needsBook&&saleLookupAvailable(db))
           html+='<button type="button" id="lookupSaleOrders" aria-haspopup="dialog" hidden>수주·출고 내역</button> ';
         if(!needsBook&&!fromMoves)html+='<button type="button" id="addManualItem" aria-keyshortcuts="Insert" title="품목 입력란·목록 또는 결제방법·결제장부에서 Insert">다음 품목 추가 (Insert)</button> '+
           '<button type="button" id="bulkManualItems" aria-haspopup="dialog" aria-keyshortcuts="F2 F5 F12" title="전표 공통 입력란 또는 품목 목록에서 F2로 품목 추가 · 단가·세액에서는 F12도 가능 · 여러 품목일 때 F5로 목록 이동">품목 일괄등록</button> '+
@@ -22548,7 +22549,8 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         const f=form.elements;
         if(writing||!dialog.open||!orders.isConnected||payload!==originalPayload||
            f.kind.value!=="sale"||!f.party.value)return;
-        const empty=!f.sku.value&&!f.party.disabled&&!f.costType.value&&$("manualItemList").hidden&&
+        // A stock ledger lookup never replaces the single-item draft with a linked shipment.
+        const empty=!movementEntry&&!f.sku.value&&!f.party.disabled&&!f.costType.value&&$("manualItemList").hidden&&
           $("dueSummary").hidden&&signature()===initialFields;
         const draft={party:f.party.value,sku:f.sku.value,qty:f.qty.value,price:f.price.value,tax:f.tax.value};
         return {partyId:f.party.value,skuId:f.sku.value,day:f.date.value,empty,draft};
@@ -22556,7 +22558,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       orders.onclick=()=>{
         const fields=form.elements;
         saleOrderLookup(db,api,context,linkData(fields.party.value,fields.sku.value),
-          fresh=>syncTradeLookup(orders,fresh),(shipment,day)=>{
+          fresh=>syncTradeLookup(orders,fresh),movementEntry?null:(shipment,day)=>{
             if(!context()?.empty)return;
             dialog.close();
             openForm("add",{shipment,shipmentDay:day});
