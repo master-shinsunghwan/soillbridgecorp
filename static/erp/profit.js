@@ -1,4 +1,4 @@
-import {markAmount} from "./amounts.js";
+import {bookingReviewAmount,markAmount} from "./amounts.js";
 // Ledger totals follow effective dates. Margins require a complete pair of order lines.
 const kinds={sale:"매출",purchase:"매입",sale_return:"매출 반품",purchase_return:"매입 반품"};
 const charges={fee:"수수료",shipping:"배송비"};
@@ -51,6 +51,8 @@ function lineResult(rows,partial,conflict){
   else if(!base.balju_line||!base.balju_order||!base.sku_id)reason="주문 미연결";
   else if(conflict)reason="주문·품목 불일치";
   else if(partial||active.some(r=>r.factor<0))reason="기간 밖 전표";
+  // Check each original booking, before netting returns or combining split shipments.
+  else if(active.some(r=>bookingReviewAmount(r.root)===null))reason="발주모아 기장 전 검토액 확인 필요";
   else if(!sale.length)reason="매출 미확인";
   else if(!purchase.length)reason="매입 미확인";
   else if(new Set(sale.map(r=>r.root.party_id)).size>1||new Set(purchase.map(r=>r.root.party_id)).size>1)
@@ -139,6 +141,21 @@ function add(parent,tag,text=""){
   parent.append(el);
   return el;
 }
+function reviewDetail(cell,{root,returned,factor}){
+  const reviewed=bookingReviewAmount(root);
+  if(reviewed===undefined||reviewed===root.gross)return;
+  const prefix=returned||factor<0?"원전표 ":"";
+  const before=Number.isSafeInteger(root.reviewed_amount)&&root.reviewed_amount>0?won(root.reviewed_amount):"확인 필요";
+  const booked=Number.isSafeInteger(root.gross)&&root.gross>0?won(root.gross):"확인 필요";
+  const detail=add(cell,"small",prefix+"세금 포함 · 검토 "+before+" → 기장 "+booked);
+  if(reviewed===null){
+    detail.append(" · 검토액 확인 필요");
+    detail.className="low";
+  }else{
+    const delta=root.gross-reviewed;
+    detail.append(" · 세액 조정 "+(delta>0?"+":"")+won(delta));
+  }
+}
 function button(parent,text,click){
   const el=add(parent,"button",text);
   el.onclick=click;
@@ -221,7 +238,7 @@ export function profitReport(db,view,focus){
     table(["전표번호","적용일","거래처","품목 · 구분","수량","공급가액","주문번호"],rows,(r,c)=>{
       c(r.e.reference,(r.factor<0?"취소 · ":"")+kinds[r.e.kind],()=>{dialog.close();focus(r.e.id);});
       c(r.date);c(r.e.party,r.e.party_code);c(r.label,r.e.target);c(r.qty);c(r.amount);
-      c(r.root.balju_order,r.root.balju_line);
+      reviewDetail(c(r.root.balju_order,r.root.balju_line),r);
     });
   }
   function ledger(list){
@@ -247,7 +264,7 @@ export function profitReport(db,view,focus){
     card("상품 순매입",won(t.purchase),"대응 매입 "+won(t.cost));
     card("상품 이익",t.count?won(t.profit):"—","산출 "+t.count+"건 · 적자 "+t.loss+"건",t.profit<0n);
     card("상품 이익률",t.rate,"확인 필요 "+t.check+"건",t.profit<0n);
-    note.textContent=(tab==="seller"?"판매처는 매출 거래처 기준입니다. ":"")+"원 · 공급가액 기준. 기간 안에서 주문번호·상품 고유번호·품목·수량이 맞는 매출과 매입만 산출합니다. 상품 이익률 = 상품 이익 ÷ 산출 대상 매출. 배송비·수수료는 거래처별·월별에서 확인하세요.";
+    note.textContent=(tab==="seller"?"판매처는 매출 거래처 기준입니다. ":"")+"원 · 공급가액 기준. 기간 내 주문번호·주문행·품목·수량이 일치하는 매출과 매입만 산출합니다. 기록된 검토액과 기장액이 10원 반올림 기준에 맞지 않으면 이익 계산에서 제외합니다. 상품 이익률 = 상품 이익 ÷ 산출 대상 매출. 배송비·수수료는 거래처별·월별에서 확인하세요.";
     if(tab==="line"){
       table(["주문번호 · 고유번호","상품","판매처 · 매입처","매출 / 매입 수량","순매출","순매입","상품 이익","이익률 · 상태"],ranked(lines,sort.value),(l,c)=>{
         const title=l.base.balju_order||l.base.reference;

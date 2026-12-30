@@ -67,3 +67,36 @@ assert.equal(rate(1n,0n),"—");
 const huge=margins(Array(10000).fill({...mix.lines[0],sale:999999999999n,purchase:1n,profit:999999999998n}));
 assert.equal(huge.profit,9999999999980000n);
 console.log("PASS matched profit, fees, tax, partial returns, cancellations, mismatches, splits, ranking and weighted totals");
+{
+  const sold={...sale,quantity:1,price:2961,gross:3260,tax:299,reviewed_amount:3257};
+  const bought={...buy,quantity:1,price:1000,gross:1100,tax:100,reviewed_amount:1100};
+  const clean=run([sold,bought]);
+  assert.equal(clean.lines[0].profit,1961n);
+  assert.equal(run([{...sold,reviewed_amount:null},bought]).lines[0].profit,1961n);
+  assert.equal(run([{...sold,reviewed_amount:3264},bought]).lines[0].profit,1961n);
+  for(const [s,p] of [[{...sold,reviewed_amount:3254},bought],[sold,{...bought,reviewed_amount:1105}],
+                      [{...sold,reviewed_amount:"3257"},bought],[sold,{...bought,price:999}]]){
+    const flagged=run([s,p]);
+    assert.equal(flagged.lines[0].state,"check");
+    assert.match(flagged.lines[0].reason,/검토액 확인 필요/);
+    assert.equal(flagged.lines[0].profit,null);
+    assert.deepEqual(ledgerTotals(flagged.events),ledgerTotals(clean.events));
+    const both=[...clean.lines,...flagged.lines];
+    for(const totals of [margins(both),groupsFor(both,"sku")[0],groupsFor(both,"seller")[0]]){
+      assert.equal(totals.count,1);
+      assert.equal(totals.check,1);
+      assert.equal(totals.sale,5922n);
+      assert.equal(totals.matched,2961n);
+      assert.equal(totals.profit,1961n);
+      assert.equal(totals.rate,margins(clean.lines).rate);
+    }
+  }
+  const bad={...sold,id:"bad",reviewed_amount:3254};
+  assert.equal(run([sold,bought,{...bad,reversed_on:"2026-01-20"}]).lines[0].profit,1961n);
+  assert.equal(run([sold,bought,{...bad,state:"draft"}]).lines[0].profit,1961n);
+  assert.equal(run([sold,bought,{...fee,reviewed_amount:17}]).lines[0].profit,1961n);
+  assert.equal(run([{...sale,reviewed_amount:1094},buy,rs,rp]).lines[0].profit,null);
+  assert.equal(run([{...sale,reviewed_amount:1097},buy,rs,rp]).lines[0].profit,320n);
+  assert.equal(run([{...split[0],reviewed_amount:324},...split.slice(1)]).lines[0].profit,null);
+  console.log("PASS reviewed gross checked per active posting without changing ledger totals or tax-exclusive margins");
+}
