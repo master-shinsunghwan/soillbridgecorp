@@ -36,7 +36,11 @@ body:has(#daybook:not([hidden])) #moneyTitle{position:sticky;top:0;z-index:1}
 :is(#dayItems,#journalCheck) .bookDescription select{width:auto;max-width:100%;font-size:13px}
 :is(#dayItems,#journalCheck) .bookDescription span{font-size:13px;color:var(--green);overflow-wrap:anywhere}
 #journalCheck{width:min(680px,96vw);overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
-#journalCheck .checkDetail{padding:10px 12px;line-height:1.65}
+#journalCheck :is(.checkDetail,.comparisonInfo){padding:10px 12px;line-height:1.65}
+#journalCheck .journalCompare{border-top:1px solid var(--line)}
+#journalCheck .journalCompare summary{cursor:pointer;padding:10px 12px;color:var(--green);background:var(--soft)}
+#journalCheck .journalCompare summary:focus-visible{outline:2px solid var(--leaf);outline-offset:-2px}
+#journalCheck [data-amount]{white-space:normal;overflow-wrap:anywhere}
 #journalCheck .checkSides{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:0 12px 12px}
 #journalCheck section{display:flex;flex-direction:column;border:1px solid var(--line);border-radius:6px;overflow:hidden}
 #journalCheck section div{display:flex;justify-content:space-between;gap:8px;padding:8px 12px;border-top:1px solid var(--line)}

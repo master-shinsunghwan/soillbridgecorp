@@ -457,7 +457,7 @@ import {slipMemoCell} from "../static/erp/desktop.js";
   assert.equal(slipMemoCell({memo:"<b>"}),"&lt;b&gt;");
   console.log("PASS show full memo from 18 characters without rendering markup");
 }
-import {journalRow, journalOrderRow, journalSides, slipAccountIndex, orderDayRows, matchesColumns, columnRow, setPeriod, tradePeriods, chartValue, tradeChartYears, dayPrintScope} from "../static/erp/desktop.js";
+import {journalRow, journalOrderRow, journalSides, journalLinks, slipAccountIndex, orderDayRows, matchesColumns, columnRow, setPeriod, tradePeriods, chartValue, tradeChartYears, dayPrintScope} from "../static/erp/desktop.js";
 {
   const entry={id:1,kind:"sale_return",party:"고객",memo:"<img>",reference:"R&1",gross:6514,tax:592,factor:1};
   const html=()=>journalOrderRow({entry,label:"<고객>",line:journalRow(entry)});
@@ -584,6 +584,31 @@ import {journalRow, journalOrderRow, journalSides, slipAccountIndex, orderDayRow
   }
   assert.equal(journalSides({...sale,ar:"999999999999999999",gross:"999999999999999999"}).total,999999999999999999n);
   console.log("PASS journal preview uses signed ledger movements, splits returns and reverses once");
+}
+{
+  const sale={id:"src",state:"posted",party_id:1,sku_id:2,reference:"FROM",kind:"sale",factor:1,
+    gross:32570,tax:2960,ar:32570,ap:0,cash:0,credit_amount:0};
+  const ret={...sale,id:"ret",kind:"sale_return",reference:"PRIOR",target_id:"src",target:"FROM",
+    gross:6514,tax:592,ar:-6514};
+  const links=(row,rows)=>journalLinks(row,new Map(rows.map(e=>[e.id,e])),rows);
+  assert.deepEqual(links(sale,[sale]),[]);
+  const other={...sale,id:"other"};
+  assert.deepEqual(links(ret,[other,sale,ret]).map(l=>[l.row.id,l.sides.total]),[["src",32570n]]);
+  for(const change of [{party_id:3},{sku_id:3},{tax:99999},{state:"draft"},{ar:32571},{reference:"WRONG"},{kind:"purchase"}]){
+    assert.equal(links(ret,[other,{...sale,...change},ret])[0].row,undefined);
+  }
+  assert.equal(links(ret,[other,ret])[0].row,undefined);
+  assert.equal(links(ret,[sale,sale,ret])[0].row,undefined);
+  const canceled={...sale,reversal_id:"r1"};
+  const reverse={...canceled,factor:-1,ar:-32570};
+  assert.equal(links(reverse,[reverse,canceled])[0].row.factor,1);
+  assert.equal(links(canceled,[reverse,canceled])[0].row.factor,-1);
+  assert.equal(links(reverse,[reverse])[0].row,undefined);
+  const carry={...ret,return_mode:"carry",credit_amount:6514,ar:0};
+  const apply={...ret,id:"apply",kind:"sale_credit",credit_source_id:"ret",tax:0,reference:"APPLY"};
+  assert.deepEqual(links(apply,[sale,carry,apply]).map(l=>l.row.id),["src","ret"]);
+  assert.equal(links(apply,[sale,ret,apply])[1].row,undefined);
+  console.log("PASS F6 resolves distinct original, return credit and reversal activities without replacing the selection");
 }
 {
   const base={state:"posted",factor:1,gross:3260,credit_amount:0,tax:299,ar:3260,ap:0,cash:0};

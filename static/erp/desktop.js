@@ -951,9 +951,13 @@ function journalReturnLines(rows,products,html){
   });
 }
 
+function journalSign(r){
+  return (r.factor===-1?-1:1)*(r.kind.endsWith("_return")?-1:1);
+}
+
 export function journalRow(r){
   const factor=r.factor===-1?-1:1;
-  const amount=BigInt(r.gross)*BigInt(factor)*BigInt(r.kind.endsWith("_return")?-1:1);
+  const amount=BigInt(r.gross)*BigInt(journalSign(r));
   const incoming=["purchase","sale_return","receipt","income","purchase_refund"].includes(r.kind);
   if(r.kind.endsWith("_credit"))return [r.effective_on,r.party,(factor<0?"취소 ":"")+kinds[r.kind],
     journalAccount(r.kind),r.memo,fmt(amount)+"원 · 장부 차감","","",r.reference];
@@ -5943,13 +5947,65 @@ function journalDetail(sides){
     <div class="sideTotal"><span>${label} 합계</span><b>${amountHTML(sides.total,true)}</b></div></section>`;
   return `<div class="checkSides">${side("debit","차변")}${side("credit","대변")}</div>`;
 }
-function showJournalCheck(r,sides,readParty,info){
+// Resolve a single immutable activity for each comparison. A common reference
+// or order number alone cannot identify an allocation, return or reversal.
+export function journalLinks(r,entries,activity){
+  const links=[];
+  function compare(label,id,factor,valid){
+    const matches=id?activity.filter(a=>a.id===id&&a.factor===factor):[];
+    const row=matches.length===1?matches[0]:null;
+    const sides=row&&journalSides(row);
+    links.push(sides&&valid(row)?{label,row,sides}:{label});
+  }
+  if(r.factor===-1||r.reversal_id){
+    compare(r.factor===-1?"취소 전 거래":"취소 거래",r.id,-r.factor,
+      row=>row.kind===r.kind&&row.reference===r.reference&&row.party_id===r.party_id&&
+        row.book_id===r.book_id&&row.sku_id===r.sku_id&&row.reversal_id===r.reversal_id&&
+        row.gross===r.gross&&row.tax===r.tax&&row.credit_amount===r.credit_amount);
+  }
+  if(["receipt","payment","sale_credit","purchase_credit","sale_return","purchase_return"].includes(r.kind)){
+    const target=tradeTarget(r,entries,activity);
+    const label=r.kind.endsWith("_credit")?"차감 대상":
+      r.kind==="receipt"||r.kind==="sale_return"?"원매출":"원매입";
+    compare(label,target?.id,1,row=>row.reference===r.target&&
+      (!r.kind.endsWith("_return")||(row.sku_id??null)===(r.sku_id??null)));
+  }
+  if(/^(sale|purchase)_(credit|refund)$/.test(r.kind)){
+    const parent=returnSource(r,entries,activity);
+    compare(r.kind.startsWith("sale_")?"원반입":"원반출",parent?.id,1,
+      row=>row.credit_amount>0&&BigInt(row.credit_amount)>=BigInt(r.gross));
+  }
+  return links;
+}
+
+function journalCheckAmounts(r,sides){
+  if(!sides)return "";
+  const sign=BigInt(journalSign(r)),tax=BigInt(r.tax);
+  const amounts=itemKinds.includes(r.kind)?
+    `공급가액 ${amountHTML(sign*(sides.total-tax),true)}　세액 ${amountHTML(sign*tax,true)}　`:"";
+  return `<div>${amounts}<strong>합계 ${amountHTML(sign*sides.total,true)}</strong></div>`+
+    (r.sku_id?bookingAdjustment(r,true):"");
+}
+
+function journalComparison({label,row,sides}){
+  if(!row)return `<p role="alert">${label} 대조 필요 · 연결 전표와 금액을 확인하세요.</p>`;
+  const source=[orderDetail(row.originInfo),row.originInfo.charge].filter(Boolean).join(" · ");
+  return `<details class="journalCompare"><summary>${label} · ${esc(row.reference)} · ${esc(row.effective_on)}${row.factor===1&&row.reversal_id?" (취소됨)":""}</summary>
+    <div class="comparisonInfo">${esc(journalRow(row)[2])} · ${esc(row.party||row.book)}
+      ${source?`<div>${esc(source)}</div>`:""}
+      <div>적요　${esc(row.memo)||"—"}</div>
+      ${journalCheckAmounts(row,sides)}
+    </div>${journalDetail(sides)}</details>`;
+}
+
+function showJournalCheck(r,sides,readParty,info,links){
   if(document.querySelector("dialog[open]"))return;
   const modal=document.createElement("dialog");
   modal.id="journalCheck";
   modal.className="ledgerPicker";
   modal.setAttribute("aria-labelledby","journalCheckTitle");
-  const source=[r.target&&"원전표 "+r.target,orderDetail(info),info.charge].filter(Boolean).join(" · ");
+  const source=r.target_id&&links.some(link=>!link.row)?"":
+    [orderDetail(info),info.charge].filter(Boolean).join(" · ");
   const hasParty=r.party_id&&readParty;
   modal.innerHTML=`<h2 id="journalCheckTitle">분개 확인 · 미리보기</h2>
     <p>${esc(r.effective_on)}　${esc(journalRow(r)[2])}　${esc(r.reference)}</p>
@@ -5957,10 +6013,11 @@ function showJournalCheck(r,sides,readParty,info){
       ${hasParty?"":`<div>장부　${esc(r.party||r.book)}</div>`}
       ${source?`<div>${esc(source)}</div>`:""}
       <div>적요　${esc(r.memo)||"—"}</div>
-      ${sides?`<div>${itemKinds.includes(r.kind)?`공급가액 ${fmt(sides.total-BigInt(r.tax))}원　세액 ${fmt(r.tax)}원　`:""}합계 ${fmt(sides.total)}원</div>`:""}
+      ${journalCheckAmounts(r,sides)}
     </div>
     ${journalDetail(sides)}
-    <div class="buttons"><small>선택한 거래의 장부 증감 기준입니다.</small>
+    ${sides?links.map(journalComparison).join(""):""}
+    <div class="buttons"><small>${sides&&links.length?"연결 전표는 비교용이며 합계에 포함되지 않습니다.":"선택한 거래의 장부 증감 기준입니다."}</small>
       <button class="primary" type="button" autofocus>확인</button></div>`;
   if(hasParty)modal.querySelector(".checkDetail").before(bookDescription(r,readParty));
   modal.querySelector("button").onclick=()=>modal.close();
@@ -6421,7 +6478,10 @@ export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,
       field.title="장부 설명 표시 (Ctrl+Alt+D)";
       field.setAttribute("aria-keyshortcuts","Control+Alt+D");
     }
-    if(r)$("dayCheckJournal").onclick=()=>showJournalCheck(r,breakdown(r),readParty,info);
+    if(r)$("dayCheckJournal").onclick=()=>{
+      const sides=breakdown(r);
+      showJournalCheck(r,sides,readParty,info,sides?journalLinks(r,entries,source):[]);
+    };
     if(r)$("dayMenu").onclick=e=>openRowMenu(e.currentTarget);
     if(planLabel)$("dayPlan").onclick=()=>{
       prepareTradeView();
