@@ -1966,7 +1966,7 @@ body:has(#moneyDialog[open] #moneyClose[aria-keyshortcuts],#slipMemos[open] form
 #moneyFields [data-review-history]{width:fit-content;min-width:0;max-width:100%;padding:5px 9px;background:var(--soft);color:var(--green);font-size:13px}
 #moneyFields [data-review-history]:hover{background:var(--selected)}
 #tradePreview.discardedPreview [data-history]{text-decoration:underline;color:var(--green);white-space:normal;overflow-wrap:anywhere}
-#tradePreview.discardedPreview td:is([data-label="적요"],[data-label="품목코드 · 품목명"],[data-label="장부명 · 코드"]){white-space:normal;overflow-wrap:anywhere;text-align:left}
+#tradePreview.discardedPreview td:is([data-label="적요"],[data-label="품목코드 · 품목명"],[data-label="최초작성자"],[data-label="폐기자"],[data-label="장부명 · 코드"]){white-space:normal;overflow-wrap:anywhere;text-align:left}
 #tradePreview.discardedPreview .discardFilter{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin:6px 0 10px}
 #tradePreview.discardedPreview [data-count]{font-weight:600;color:var(--green);margin-right:auto}
 #tradePreview.discardedPreview .discardFilter button{min-width:0;max-width:100%;white-space:normal;overflow-wrap:anywhere;font-size:13px}
@@ -2005,7 +2005,7 @@ body:has(#moneyDialog[open] #moneyClose[aria-keyshortcuts],#slipMemos[open] form
  #tradePreview.discardedPreview .discardDate{width:100%;justify-content:space-between;flex-wrap:wrap}
  #tradePreview.discardedPreview .discardDate input{min-height:38px;width:140px}
  #tradePreview.discardedPreview .buttons>label:nth-child(-n+3){grid-column:1/-1}
- #tradePreview.discardedPreview tr :is([data-label="폐기일시 (한국)"],[data-label="장부명 · 코드"],[data-label="적요"],[data-label="품목코드 · 품목명"],[data-label="전표번호"]){grid-column:1/-1}
+ #tradePreview.discardedPreview tr :is([data-label="폐기일시 (한국)"],[data-label="장부명 · 코드"],[data-label="적요"],[data-label="품목코드 · 품목명"],[data-label="최초작성자"],[data-label="폐기자"],[data-label="전표번호"]){grid-column:1/-1}
  #tradePreview.discardedPreview tr [data-label="자료일자"]{grid-column:span 2}
  #tradePreview.discardedPreview tr [data-label="일련번호"]{grid-row:2;grid-column:3}
  #tradePreview.discardedPreview tr [data-history]{min-width:0;max-width:100%}

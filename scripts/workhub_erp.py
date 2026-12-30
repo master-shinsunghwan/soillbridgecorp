@@ -507,6 +507,32 @@ def mutate(db, actor, data, staff=None, *, source_order=None, stock_allowed=True
         (uid, stock, party, hold, order, q, delta, blocked, note))
     return {"saved": True}
 
+def _ledger_actor_names(handler, rights, op, result):
+    # Use the same visible staff as stock reports. Return names only on the
+    # matching ledger rows, never a directory or a guess for ambiguous IDs.
+    if not {"erp_finance_view", "erp_view", "erp_manage"} <= rights:
+        return
+    if op == "entry_history":
+        rows, fields = result["events"], ("actor",)
+    elif op == "discarded_list":
+        rows, fields = result["items"], ("author", "reviewer")
+    else:
+        return
+    ids = {row[field] for row in rows for field in fields}
+    if not ids:
+        return
+    names = {}
+    for employee in handler.erp_stock_staff():
+        uid = employee["id"]
+        if uid in ids:
+            names[uid] = employee["name"] if uid not in names else None
+    for row in rows:
+        for field in fields:
+            name = names.get(row[field])
+            if name:
+                row[field+"Name"] = name
+
+
 def handle(handler, user, post=False):
     if not enabled():
         handler.send_json({"error": "ERP 전용 DB가 설정되지 않았습니다."}, 503)
@@ -624,12 +650,7 @@ def handle(handler, user, post=False):
                               "ledger_addresses": workhub_ledger.ledger_addresses,
                               "entry_history": workhub_ledger.entry_history,
                               "discarded_list": workhub_ledger.discarded_list}[op](db, data)
-                if op == "entry_history" and {"erp_view", "erp_manage"} <= rights:
-                    # Use the same visible staff as stock reports, limited to actors on this entry.
-                    names = {row["id"]: row["name"] for row in handler.erp_stock_staff()}
-                    for event in result["events"]:
-                        if names.get(event["actor"]):
-                            event["actorName"] = names[event["actor"]]
+                _ledger_actor_names(handler, rights, op, result)
             elif op in ("bank_feed","bank_batch"):
                 import workhub_bank
                 with connect() as db:

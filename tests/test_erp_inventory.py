@@ -2459,6 +2459,54 @@ class Inventory(unittest.TestCase):
             with self.assertRaises(erp.Invalid):
                 find("", "serial")
 
+    def test_discarded_staff_scope_matches_entry_history(self):
+        import json
+        from email.message import Message
+        from io import BytesIO
+        from unittest.mock import Mock
+
+        draft = self.entry("sale", False, memo=self.code)
+        self.write("discard", actor=4, entry=draft)
+        day = datetime.now(erp.KST).date().isoformat()
+        staff = [{"id":1,"name":"작성 <직원>"},{"id":4,"name":"폐기 담당"},{"id":8,"name":"다른 직원"}]
+        def query(permissions, directory=staff, op="discarded_list"):
+            handler = Mock(path="/api/erp", headers=Message())
+            handler.erp_stock_staff.return_value = directory
+            params = {"from":day,"to":day,"query":draft} if op=="discarded_list" else {"entry":draft}
+            body = json.dumps(dict(params, op=op, actor=3)).encode()
+            handler.headers["Content-Type"] = "application/json"
+            handler.headers["X-Workhub-ERP"] = "1"
+            handler.headers["Content-Length"] = str(len(body))
+            handler.rfile = BytesIO(body)
+            erp.handle(handler, {"permissions":permissions,"id":3}, post=True)
+            if "erp_finance_view" not in permissions:
+                self.assertEqual(handler.send_json.call_args.args[1], 403)
+                handler.erp_stock_staff.assert_not_called()
+                return
+            if not {"erp_view","erp_manage"} <= set(permissions):
+                handler.erp_stock_staff.assert_not_called()
+            else:
+                handler.erp_stock_staff.assert_called_once_with()
+            result = json.loads(handler.send_bytes.call_args.args[0])
+            self.assertNotIn("다른 직원", str(result))
+            return result["items"][0] if op=="discarded_list" else result["events"]
+
+        query(["erp_view","erp_manage"])
+        for extra in ([], ["erp_view"], ["erp_manage"], ["erp_finance_write","erp_view"]):
+            rights = ["erp_finance_view", *extra]
+            row = query(rights)
+            self.assertEqual((row["author"],row["reviewer"]), (1,4))
+            self.assertFalse({"authorName","reviewerName"} & row.keys())
+            self.assertTrue(all("actorName" not in e for e in query(rights,op="entry_history")))
+        rights = ["erp_finance_view","erp_view","erp_manage"]
+        row = query(rights)
+        self.assertEqual([row["authorName"],row["reviewerName"]],
+                         [e["actorName"] for e in query(rights,op="entry_history")])
+        limited = query(rights,staff[:1])
+        self.assertEqual(limited["authorName"], "작성 <직원>")
+        self.assertNotIn("reviewerName", limited)
+        self.assertNotIn("authorName", query(rights,staff+[{"id":1,"name":"중복"}]))
+
     def test_discarded_product_lookup_uses_ledger_sku_not_memo_or_party(self):
         from workhub_ledger import discarded_list
         code = "D"+self.code

@@ -10993,6 +10993,26 @@ import {copyBlockReason,copiedChargeSummary,copySourceError,copiedCashLabel,jour
   assert.ok(!includes("discarded","2026-12-25",{...row,trade_date:"2026-11-31"}));
   console.log("PASS discarded draft period uses the selected trade day or Korean discard day");
   assert.equal(values[12],"미확인");
+  const roles=["erp_finance_view","erp_view","erp_manage"],self={actor:7,name:"내 <계정>",permissions:roles};
+  const named={...row,authorName:"과거명",reviewerName:"검증 A · 팀 7"};
+  const staff=discardedValues(named,self);
+  assert.deepEqual(staff.slice(10,12),["#7 · 내 <계정>","#10 · 검증 A · 팀 7"]);
+  assert.ok(matchDiscarded(staff,{10:"#7",11:"10"}));
+  assert.ok(matchDiscarded(staff,{10:"계정",11:"a · 팀"}));
+  for(const term of ["#1","1","7","#7","010","##10","과거명"])
+    assert.equal(matchDiscarded(staff,{11:term}),false);
+  assert.equal(matchDiscarded(staff,{10:"과거명"}),false);
+  for(const role of roles){
+    const limited=discardedValues(named,{...self,permissions:roles.filter(r=>r!==role)});
+    assert.deepEqual(limited.slice(10,12),["#7 · 내 <계정>","#10"]);
+    assert.equal(matchDiscarded(limited,{11:"검증"}),false);
+    assert.ok(matchDiscarded(limited,{11:"#10"}));
+  }
+  assert.deepEqual(discardedValues(named).slice(10,12),["#7","#10"]);
+  assert.deepEqual(discardedValues({...named,author:10,reviewer:7},self).slice(10,12),["#10 · 과거명","#7 · 내 <계정>"]);
+  assert.deepEqual(discardedValues({...row,author:1002},self).slice(10,12),["#1002","#10"]);
+  assert.ok(matchDiscarded(discardedValues({...row,author:1002},self),{10:"#1,002"}));
+  console.log("PASS discarded staff filters use visible names and exact IDs without exposing hidden staff");
   assert.ok(matchDiscarded(discardedValues({...row,discard_method:"single",copied:true}),{12:"선택 복사"}));
   assert.equal(discardedValues({...row,discard_method:"manual"})[12],"품목 일괄");
   assert.equal(discardedValues({...row,discard_method:"settlement"})[12],"전표 전체 수금·지급");
