@@ -9869,7 +9869,7 @@ assert.equal(findSlips(amounts,{order:"price"})[0].price,3400);
 }
 console.log("PASS slip filters, exact item code, amount, date, direction and reversal order");
 const posted={...sale,party_id:"S1",factor:1,state:"posted",manual_stock_id:"warehouse-one"};
-import {copyBlockReason,copiedChargeSummary,copySourceError,copiedCashLabel,journalCopyBook,discardedValues,matchDiscarded,discardedDateIndex} from "../static/erp/ledger.js";
+import {copyBlockReason,copiedChargeSummary,copySourceError,copiedCashLabel,journalCopyBook,discardedValues,discardedHistoryContext,matchDiscarded,discardedDateIndex} from "../static/erp/ledger.js";
 {
   const a={id:"a",name:"본사",opening_date:"2026-01-01",balance:0},b={...a,id:"b",name:"지점",profile:{book_no:"02"}};
   const books=[a,b],row={id:"entry",kind:"income",state:"posted",book_id:"a",gross:2700,price:2700};
@@ -9934,6 +9934,33 @@ import {copyBlockReason,copiedChargeSummary,copySourceError,copiedCashLabel,jour
   assert.equal(matchDiscarded(zero,{5:"731"}),false);
   assert.equal(matchDiscarded(zero,{8:","}),false);
   assert.ok(matchDiscarded(zero,{}));
+  const sale={...row,id:"d",gross:3257,tax:296};
+  const event={reference:sale.reference,date:sale.trade_date,serial:23,events:[{label:"초안 폐기"}]};
+  const context=(r,changes={})=>discardedHistoryContext(r,"d",{...event,...changes});
+  assert.deepEqual(discardedValues(sale).slice(8,10),["3,257","296"]);
+  assert.match(context(sale),/data-trade-tone="sale".*공급가액 .*2,961원.*세액 .*296원.*합계 .*3,257원/);
+  for(const kind of ["sale_return","purchase_return"]){
+    const r={...sale,kind},v=discardedValues(r);
+    assert.deepEqual(v.slice(8,10),["-3,257","-296"]);
+    assert.match(context(r,{events:[{label:"초안 수정 대체"}]}),/공급가액 .*-2,961원.*세액 .*-296원.*합계 .*-3,257원/);
+    assert.ok(matchDiscarded(v,{8:"3257",9:"296"}));
+    assert.ok(matchDiscarded(v,{8:"−3,257",9:"-296"}));
+    for(const query of ["+3257","-32,57","325","--3257","-","3,257,"])
+      assert.equal(matchDiscarded(v,{8:query}),false);
+  }
+  assert.ok(!matchDiscarded(values,{8:"-11000"}));
+  for(const change of [{serial:25},{reference:"other"},{date:"2026-12-21"},{events:[{label:"장부 확정"}]}])
+    assert.throws(()=>context(sale,change),/일치하지/);
+  for(const change of [{gross:null},{tax:null},{tax:3257},{tax:4000},{tax:-1},{gross:1.2},{kind:"income"},{kind:"invalid"}]){
+    assert.deepEqual(discardedValues({...sale,...change}).slice(8,10),["확인 필요","확인 필요"]);
+    assert.doesNotMatch(context({...sale,...change}),/data-amount/);
+  }
+  for(const kind of ["receipt","payment","income","expense"]){
+    const cash=context({...sale,kind,tax:0});
+    assert.match(cash,/합계 .*3,257원/);
+    assert.doesNotMatch(cash,/공급가액|세액/);
+  }
+  console.log("PASS discarded drafts preserve historical totals, signed return searches and verified history identity");
   console.log("PASS discarded draft filters distinguish Korean timestamps, partner roles, literal text, exact numbers and zero tax");
 }
 assert.equal(copyBlockReason(posted,false),"");

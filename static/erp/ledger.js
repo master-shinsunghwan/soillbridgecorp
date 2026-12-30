@@ -11918,7 +11918,7 @@ export function historyLineContext(finance,id,result,html=false){
   return parts.join(" · ");
 }
 
-export async function showEntryHistory(db,api,entry,initial){
+export async function showEntryHistory(db,api,entry,initial,discarded){
   if(document.querySelector("#entryHistory[open]"))return;
   document.querySelector("#entryHistory:not([open])")?.remove();
   const modal=document.createElement("dialog");
@@ -11938,8 +11938,8 @@ export async function showEntryHistory(db,api,entry,initial){
     try{
       const result=prefetched??await api({op:"entry_history",actor:db.actor,entry});
       if(!modal.open)return;
+      const context=discarded?discardedHistoryContext(discarded,entry,result):historyLineContext(db.finance,entry,result,true);
       info.textContent=`${result.reference}　·　자료일자 ${result.date}　·　일련번호 ${result.serial}`;
-      const context=historyLineContext(db.finance,entry,result,true);
       if(context)info.insertAdjacentHTML("beforeend","<br>"+context);
       body.innerHTML=entryHistoryTable(db,result.events);
     }catch(err){
@@ -11959,13 +11959,37 @@ export async function showEntryHistory(db,api,entry,initial){
   await loadHistory(initial);
 }
 
-const discardedHeadings=["폐기일시 (한국)","자료일자","전표번호","일련번호","장부명 · 코드","장부번호","구분","적요","금액","세액","최초작성자","폐기자","폐기 방법"];
+const discardedHeadings=["폐기일시 (한국)","자료일자","전표번호","일련번호","장부명 · 코드","장부번호","구분","적요","합계","세액","최초작성자","폐기자","폐기 방법"];
 const discardMethods={revision:"빠른전표 수정 대체",receipt:"일괄 수금",settlement:"전표 전체 수금·지급",manual:"품목 일괄",single:"개별"};
 const exactDiscarded=new Set([3,5,8,9,10,11]);
+function discardedAmounts(row){
+  if(!Object.hasOwn(kinds,row.kind)||![row.gross,row.tax].every(Number.isSafeInteger)||
+      row.tax<0||row.tax>=row.gross||row.gross>=1e12||
+      row.tax!==0&&["income","expense","receipt","payment"].includes(row.kind))return null;
+  // Use the stored line even when it predates ten-won rounding. A discard
+  // is not a reversal. Only returns carry a negative document amount.
+  return quickHistoryAmounts(row);
+}
+
+export function discardedHistoryContext(row,id,result){
+  if(!row||row.id!==id||!result||row.reference!==result.reference||row.serial!==result.serial||
+      row.trade_date!==result.date||!Array.isArray(result.events)||
+      !result.events.some(e=>["초안 폐기","초안 수정 대체"].includes(e?.label)))
+    throw new Error("폐기 초안과 이력이 일치하지 않습니다. 다시 조회하세요.");
+  const amounts=discardedAmounts(row);
+  if(!amounts)return "폐기 초안의 금액과 세액을 확인하세요.";
+  const {gross,tax}=amounts;
+  const item=trades.includes(row.kind)||["sale_return","purchase_return"].includes(row.kind);
+  return "폐기 초안 · "+tradeLabel(row.kind,caption(row))+
+    (item?" · 공급가액 "+amountHTML(gross-tax,true)+" · 세액 "+amountHTML(tax,true):"")+
+    " · <strong>합계 "+amountHTML(gross,true)+"</strong>";
+}
+
 export function discardedValues(r){
+  const amounts=discardedAmounts(r);
   const label=[r.party,r.party_code,r.book].filter(Boolean).join(" · ");
   return [historyTime(r.discarded_at),r.trade_date,r.reference,r.serial,label,r.book_no??"—",
-    caption(r),r.memo,money(r.gross),money(r.tax),"#"+r.author,"#"+r.reviewer,
+    Object.hasOwn(kinds,r.kind)?caption(r):"미확인",r.memo,amounts?money(amounts.gross):"확인 필요",amounts?money(amounts.tax):"확인 필요","#"+r.author,"#"+r.reviewer,
     (discardMethods[r.discard_method]||"미확인")+(r.copied?" · 선택 복사 초안":"")];
 }
 export function matchDiscarded(values,filters){
@@ -11974,6 +11998,15 @@ export function matchDiscarded(values,filters){
     if(!term)return true;
     const value=String(values[index]??"").toLowerCase();
     if(!exactDiscarded.has(index))return value.includes(term);
+    if(index===8||index===9){
+      // An unsigned amount still finds the original return. An explicit
+      // minus restricts the search to reductions.
+      const digits=wholeWonDigits(term.replace(/^[-−+]/,""));
+      if(!digits)return false;
+      const signed=value.replaceAll(",","");
+      if(/^[-−]/.test(term))return signed==="-"+digits;
+      return (term.startsWith("+")?signed:signed.replace(/^-/,""))===digits;
+    }
     const normalize=s=>(index>=10?s.replace(/^#/,""):s).replaceAll(",","");
     const number=normalize(term);
     return /^\d+$/.test(number)&&normalize(value)===number;
@@ -11990,9 +12023,9 @@ export function discardedDateIndex(dates,start){
 }
 
 // Search only the fetched preview, never the entire archive or the active ledger.
-function discardedResults(body,items,more){
-  const rows=items.map(r=>({id:r.id,values:discardedValues(r)})),filters={};
-  const matchHint=i=>exactDiscarded.has(i)?"숫자 전체 입력":"부분 일치";
+function discardedResults(body,items,more,openHistory){
+  const rows=items.map(r=>({entry:r,values:discardedValues(r)})),filters={};
+  const matchHint=i=>i===8||i===9?"금액 전체 · -는 감액만":exactDiscarded.has(i)?"숫자 전체 입력":"부분 일치";
   body.innerHTML=`<div class="discardFilter">
     <div class="discardMobile">
       <select aria-label="결과 내 검색 항목">${discardedHeadings.map((h,i)=>`<option value="${i}">${h}</option>`).join("")}</select>
@@ -12043,8 +12076,15 @@ function discardedResults(body,items,more){
       };
       applied.append(chip);
     }
-    tbody.innerHTML=visible.map(({id,values})=>"<tr>"+values.map((v,i)=>`<td data-label="${discardedHeadings[i]}">${i===2?
-      `<button type="button" data-history="${esc(id)}">${esc(v)}</button>`:esc(v)}</td>`).join("")+"</tr>").join("");
+    tbody.innerHTML=visible.map(({entry,values})=>reportRow(values,discardedHeadings,entry.kind)).join("");
+    for(const [i,tr] of Array.from(tbody.rows).entries()){
+      const button=document.createElement("button");
+      button.type="button";
+      button.dataset.history=visible[i].entry.id;
+      button.textContent=visible[i].entry.reference;
+      button.setAttribute("aria-haspopup","dialog");
+      tr.cells[2].replaceChildren(button);
+    }
     grid.scrollTop=0;
   }
   function bind(field,index){
@@ -12082,6 +12122,14 @@ function discardedResults(body,items,more){
     button.focus({preventScroll:true});
     button.scrollIntoView({block:"center",inline:"nearest"});
   }
+  tbody.onclick=e=>{
+    const button=e.target.closest("[data-history]");
+    if(!button)return;
+    const row=visible[button.closest("tr").sectionRowIndex]?.entry;
+    if(!row||row.id!==button.dataset.history)return;
+    button.focus({preventScroll:true});
+    openHistory(row);
+  };
   tbody.addEventListener("focusin",e=>{
     const current=e.target.closest("tr");
     if(!current)return;
@@ -12152,18 +12200,16 @@ export function discardedPreview(db,api){
     try{
       const {items,more}=await api({op:"discarded_list",actor:db.actor,...filters});
       if(!modal.open||run!==version)return;
+      if(!uniqueEntryIds(items)||items.some(r=>typeof r.id!=="string"||!r.id.trim())){
+        info.textContent=invalidEntryIds;
+        return;
+      }
       info.textContent=(more?"최근 200건만 표시합니다. 기간을 좁혀 주세요.":"폐기 초안 "+items.length+"건")+
         "　·　장부번호는 현재 입출금 장부 기준입니다. 확정 후 취소된 전표는 원장에서 확인하세요.";
       if(!items.length)return;
-      discardedResults(body,items,more);
+      info.textContent+=" 합계는 세액 포함이며 반입·반출은 감액으로 표시합니다.";
+      discardedResults(body,items,more,row=>showEntryHistory(db,api,row.id,undefined,row));
     }catch(err){if(run===version)info.textContent=err.message;}
-  };
-  body.onclick=e=>{
-    const button=e.target.closest("[data-history]");
-    if(button){
-      button.focus({preventScroll:true});
-      showEntryHistory(db,api,button.dataset.history);
-    }
   };
   form.requestSubmit();
 }

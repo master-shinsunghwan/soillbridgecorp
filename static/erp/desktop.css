@@ -1935,6 +1935,9 @@ body:has(#moneyDialog[open] #moneyClose[aria-keyshortcuts],#slipMemos[open] form
 }
 #tradePreview.discardedPreview tr.discardCurrent,#tradePreview.discardedPreview tr.discardCurrent td{background:var(--selected)}
 #tradePreview.discardedPreview tr.discardCurrent [data-history]{background:var(--leaf);color:white}
+#tradePreview.ioReport.discardedPreview tr td[data-amount]{text-align:right;font-variant-numeric:tabular-nums}
+#tradePreview.discardedPreview td[data-label="합계"]{font-weight:750}
+#entryHistory [role=status] [data-amount]{max-width:100%;white-space:normal;overflow-wrap:anywhere}
 @media screen and (min-width:761px){
  #tradePreview.discardedPreview{width:min(1360px,96vw)}
  #tradePreview.discardedPreview .discardGrid{max-height:52dvh;overflow:auto}
