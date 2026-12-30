@@ -3695,11 +3695,18 @@ export function quickHistoryOrigin(row,entries){
   return ["원전표",source.trade_date,recentVoucherLabel(source),orderReference(source)].filter(Boolean).join(" · ");
 }
 
-export function quickHistoryItem(row,product){
+// Keep the optional printed identifier independent of prices and linked orders.
+export function quickHistoryItemLabel(row,product){
   if(!row.sku_id||!["sale","purchase","sale_return","purchase_return"].includes(row.kind))return "";
-  const name=product?[product.code,product.name].filter(Boolean).join(" · "):"품목 정보 없음";
+  if(product?.id!=null&&product.id!==row.sku_id)product=null;
+  const name=[product?.code,product?.name].filter(v=>typeof v==="string"&&v.trim()).join(" · ")||"품목 정보 없음";
   const sign=row.kind.endsWith("_return")?"-":"";
-  return name+" · 수량 "+sign+money(row.quantity)+(product?.unit||"")+" · 단가 "+money(row.price)+"원";
+  return name+" · 수량 "+sign+money(row.quantity)+(product?.unit||"");
+}
+
+export function quickHistoryItem(row,product){
+  const label=quickHistoryItemLabel(row,product);
+  return label?label+" · 단가 "+money(row.price)+"원":"";
 }
 
 // The trade records the intended book. Only a separate receipt or payment
@@ -4784,6 +4791,7 @@ function quickHistory(db,day,onSaved,api,report,inputDay,drafts){
     <button type="button" data-history-today title="상태를 유지하고 거래일을 오늘로 설정">오늘 거래</button>
     <button type="button" data-history-month title="시작일이 속한 달의 첫날부터 말일까지 선택합니다. 이번 달은 오늘까지입니다.">시작일 기준 월 선택</button>
     <button type="button" data-history-refresh>다시 조회</button>
+    ${onSaved?'<label title="매입·매출과 반품의 품목코드, 품목명과 수량을 적요 아래에 인쇄합니다."><input type="checkbox" name="printItems" autocomplete="off">품목·수량 인쇄</label>':""}
     <small role="status" data-history-status></small>
     <button type="button" data-close>닫기</button><button type="submit" class="primary">인쇄</button>
   </form><section class="quickRows"></section>`;
@@ -4839,7 +4847,7 @@ function quickHistory(db,day,onSaved,api,report,inputDay,drafts){
     const {entries,products:items,books:accounts}=report.finance;
     const rows=quickHistoryRows(entries,db.actor,from,to,f.state.value);
     const origins=new Map(entries.map(entry=>[entry.id,entry]));
-    const products=new Map(items.map(p=>[p.id,p]));
+    const products=uniqueRowsById(items);
     const books=uniqueRowsById(accounts);
     const totals=new Map();
     const body=rows.map(({entry:r,status})=>{
@@ -4963,6 +4971,12 @@ function quickHistory(db,day,onSaved,api,report,inputDay,drafts){
       }
       const origin=quickHistoryOrigin(r,origins);
       if(!item&&!origin)continue;
+      if(item&&f.printItems?.checked){
+        const label=document.createElement("small");
+        label.dataset.historyPrintItem="";
+        label.textContent=quickHistoryItemLabel(r,products.get(r.sku_id));
+        cell.append(label);
+      }
       const detail=document.createElement("small");
       detail.dataset.historyItem="";
       detail.textContent=[item,origin].filter(Boolean).join(" · ");

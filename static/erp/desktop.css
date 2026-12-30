@@ -2170,6 +2170,8 @@ body:has(#moneyDialog[open] #moneyClose[aria-keyshortcuts],#slipMemos[open] form
 #tradePreview.quickHistory :is(input,select){min-width:0;max-width:100%}
 #tradePreview.quickHistory label{white-space:nowrap}
 #tradePreview.quickHistory input[type=date]{width:auto}
+#tradePreview.quickHistory input[name=printItems]{width:18px;height:18px;min-height:0;vertical-align:middle;accent-color:var(--green);margin:0 4px 0 0}
+#tradePreview.quickHistory [data-history-print-item]{display:none}
 #tradePreview.quickHistory :is([data-history-item],[data-history-hint]){display:block;color:var(--muted);margin-top:4px}
 #tradePreview.quickHistory [data-history-entry]{min-width:0;max-width:100%;padding:3px 0;border:0;background:transparent;color:var(--green);white-space:normal;overflow-wrap:anywhere;text-decoration:underline;text-align:left}
 @media screen{
@@ -2268,6 +2270,7 @@ body:has(#moneyDialog[open] #moneyClose[aria-keyshortcuts],#slipMemos[open] form
  #tradePreview.journalPrint .journalCompact td:nth-child(5){grid-column:1/-1;background:var(--soft)}
 }
 @media print{
+ #tradePreview.quickHistory [data-history-print-item]{display:block;font-size:inherit;overflow-wrap:anywhere}
  #tradePreview.quickHistory .quickRows:is([data-history-unverified],[inert]){display:none}
  #tradePreview.quickHistory :is([data-history-favorite],[data-history-item],[data-history-entry],[data-history-hint],[data-edit-quick],[data-quick-review]){display:none}
  #dayList input[type=checkbox]{display:none}

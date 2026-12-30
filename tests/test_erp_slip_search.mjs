@@ -1576,7 +1576,7 @@ import {manualLineBreakdown,manualOrderRows,sortManualOrder,manualQuantityReview
   console.log("PASS manual item order keeps original rows, units, stock, quotes, stable ties and missing tax apart from zero");
 }
 
-import {returnPostingIssue,quickHistoryItem,quickItemBreakdown,quickHistoryStock,quickPrivateReview,quickHistoryOrigin,quickHistoryPayment,quickHistoryError,quickReversalDate,quickHistoryMonth,quickMonthDrafts,quickHistoryPeriods,quickHistoryShifts,quickRevisionField,quickRevisionData,quickRevisionPayment,quickRevisionBalanceError,quickDraftReviewError,quickReviewHolds,quickReviewStops,revisionDescriptionError,reportRow} from "../static/erp/ledger.js";
+import {returnPostingIssue,quickHistoryItem,quickHistoryItemLabel,quickItemBreakdown,quickHistoryStock,quickPrivateReview,quickHistoryOrigin,quickHistoryPayment,quickHistoryError,quickReversalDate,quickHistoryMonth,quickMonthDrafts,quickHistoryPeriods,quickHistoryShifts,quickRevisionField,quickRevisionData,quickRevisionPayment,quickRevisionBalanceError,quickDraftReviewError,quickReviewHolds,quickReviewStops,revisionDescriptionError,reportRow} from "../static/erp/ledger.js";
 {
   const book={id:"b",name:"본사 금고",balance:"10000",opening_date:"2026-01-01"};
   const source={id:"s",quick_entry:true,quick_editable:true,state:"draft",author:5,kind:"sale",trade_date:"2026-12-30",
@@ -2206,6 +2206,15 @@ import {returnPostingIssue,quickHistoryItem,quickItemBreakdown,quickHistoryStock
   assert.equal(quickHistoryItem({...entry,kind:"income"},item),"");
   assert.equal(quickHistoryItem({...entry,sku_id:null},item),"");
   console.log("PASS quick history uses recorded price and signed quantity");
+  for(const kind of ["sale","purchase","sale_return","purchase_return"]){
+    const label=quickHistoryItemLabel({...entry,kind,balju_order:"SO",target:"private"},item);
+    assert.equal(label,"A · 팬 · 수량 "+(kind.endsWith("_return")?"-":"")+"3개");
+  }
+  for(const kind of ["receipt","payment","income","expense"])
+    assert.equal(quickHistoryItemLabel({...entry,kind},item),"");
+  for(const product of [null,undefined,{...item,id:"other"}])
+    assert.equal(quickHistoryItemLabel(entry,product),"품목 정보 없음 · 수량 3");
+  console.log("PASS optional quick history print label excludes price, source order and settlement items");
 }
 import {settlementBalancePreview,creditBalancePreview,creditReloadHTML} from "../static/erp/ledger.js";
 import {reviewedCreditPreview} from "../static/erp/ledger.js";
