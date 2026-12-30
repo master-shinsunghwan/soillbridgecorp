@@ -5961,6 +5961,12 @@ assert.doesNotMatch(slipSaveKeys(true,false),/연속 저장/);
   assert.deepEqual(movementTradeDefaults(db,{...v,moveParty:"",to:""}),{party:"",day:""});
   for(const invalid of [{moveParty:"missing"},{transfers:true},{losses:true},{to:"2026-12-16"}])
     assert.equal(movementTradeDefaults(db,{...v,...invalid}),null);
+  const sale={id:"s",name:"유통",trade_side:"sale",code:"S1"};
+  const purchase={id:"p",name:"유통",trade_side:"purchase",code:"P1"};
+  assert.deepEqual(movementTradeDefaults({...db,parties:[sale,purchase]},v),{party:"p",day:v.from});
+  for(const conflict of [{...sale,id:"p"},{...purchase,id:"another"}])
+    assert.equal(movementTradeDefaults({...db,parties:[sale,purchase,conflict]},v),null);
+  console.log("PASS a stock filter cannot seed a manual trade with an ambiguous partner ID or code");
   assert.equal(movementTradeDefaults({...db,permissions:["erp_manage"]},v),null);
   assert.equal(movementTradeDefaults({...db,finance:null},v),null);
   console.log("PASS manual entry from stock keeps only the explicit party and single day, with write access");

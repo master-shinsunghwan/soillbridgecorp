@@ -596,7 +596,10 @@ const money = n => BigInt(n ?? 0).toLocaleString("ko-KR");
 export function movementTradeDefaults(db,view){
   if(!db.finance||!db.permissions.includes("erp_finance_write")||view.transfers||view.losses)return null;
   const party=view.moveParty||"";
-  if(party&&!db.parties.some(p=>p.id===party))return null;
+  if(party){
+    const selected=uniqueRecord(db.parties,party);
+    if(!selected||!tradePartyMatches(db,db,party,selected.trade_side))return null;
+  }
   if(view.from&&view.to&&view.from>view.to)return null;
   return {party,day:view.from&&view.from===view.to?view.from:""};
 }
@@ -19940,6 +19943,8 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     const manualFields=direct||movementEntry;
     const canResetTradeDate=(manualFields||copyDate)&&!connected&&!needsBook;
     const manualAmountsEntry=manual||movementEntry;
+    // Use the same identity checks for the initial stock filter and both lists on a direction change.
+    const partyOptions=side=>partners(side,movementEntry?db:entrySnapshot);
     const singleReview=copyReview||movementEntry;
     const reviewTradeLinks=manualAmountsEntry&&!connected&&!needsBook;
     const protectInput=movementEntry||manual||quickPayment||copyDate||statementCopy||Boolean(shipment||source);
@@ -20000,7 +20005,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
           html+=`${settlementAccountHint(initial)}${settlementPartyHint(r)}
           <p class="priceNote" data-settlement-available>${originalMoneyHTML(availableSettlement(initial,r.free,r.draft))}</p>`;
         }
-      }else if(!needsBook) html+=select("party","거래처",partners(initial,entrySnapshot),scope)+
+      }else if(!needsBook) html+=select("party","거래처",partyOptions(initial),scope)+
         '<small data-entry-party aria-live="polite"></small>';
       if(connected||!needsBook)html+='<button type="button" data-slip-party-info aria-haspopup="dialog" hidden>거래처 정보</button>';
       if(needsBook)html+=select("book","입출금 장부",
@@ -20394,7 +20399,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     if(quickDay&&draft&&!recoveries.length)$("moneyTitle").textContent="빠른전표입력";
     if(quickDay&&draft)$("moneyFields").append(quickTodayButton(db,api,()=>form.elements.date.value));
     if(regular)form.elements.date.dataset.manualDay="";
-    if(fromMoves)$("moneyTitle").textContent="재고 수불부 · 수기 거래 입력";
+    const movementCaption=movementEntry?"재고 수불부 · 수기 거래 입력":"";
     const applyBookCategory=form.elements.slipCategory&&bindVoucherCategories(form.elements.slipCategory,entryFinance,()=>showRepeatWarning(),async()=>{
       if(writing)return null;
       const fresh=await api();
@@ -20485,10 +20490,10 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       const partyByKind=new Map();
       let previousKind=f.kind.value;
       f.kind.onchange=()=>{
-        if(manual||copyReview)partyByKind.set(previousKind,f.party.value);
+        if(manualAmountsEntry||copyReview)partyByKind.set(previousKind,f.party.value);
         previousKind=f.kind.value;
-        const preferred=partyByKind.get(previousKind)??scope;
-        f.party.innerHTML='<option value="">선택</option>'+opts(partners(previousKind,entrySnapshot),preferred);
+        const preferred=partyByKind.get(previousKind)??(movementEntry?"":scope);
+        f.party.innerHTML='<option value="">선택</option>'+opts(partyOptions(previousKind),preferred);
         if(f.manualStock)f.manualStock.value="";
         if(f.paymentMethod)f.paymentMethod.value="credit";
         form.oninput();
@@ -21824,9 +21829,9 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         memoStatus.hidden=true;
         memoStatus.textContent="";
       }
-      if((direct||copying)&&op==="add"){
+      if((manualFields||copying)&&op==="add"){
         const f=form.elements,id=(needsBook?f.book:f.party).value;
-        const caption=quickDay?"빠른전표입력":view.journalEntry?"거래 입력":"수기 거래 입력";
+        const caption=movementCaption||(quickDay?"빠른전표입력":view.journalEntry?"거래 입력":"수기 거래 입력");
         const title=$("moneyTitle"),heading=copyHeading||caption+" · "+kinds[f.kind.value];
         const selectedBook=needsBook?books.find(b=>b.id===id):db.parties.find(p=>p.id===id);
         const label=selectedBook?manualBookCaption(selectedBook,needsBook):"";
