@@ -4472,6 +4472,9 @@ import {appendItemShortcut,tradeWeekday,journalEntryDay,ledgerEntryDay,slipBookB
   const plan={entry_id:"s",amount:2200,pending:500,remaining:3300,planned_on:"2026-12-26"};
   const check=settlementInputPreview(row,plan,"2200");
   assert.equal(check.suggested,2200);
+  const disputed=settlementInputPreview({...row,balju_line:"A-1",gross:3300,reviewed_amount:3254},plan,"2200");
+  assert.equal(disputed.suggested,null);
+  assert.match(disputed.text,/검토액/);
   assert.match(check.text,/예정액과 일치.*미수 1,100원.*배정 가능 600원/);
   assert.match(settlementInputPreview(row,plan,"2200",2300n).text,/선택일 추가 배정 가능 100원/);
   assert.match(settlementInputPreview(row,plan,"2300",2300n).text,/선택일 추가 배정 가능 0원/);
@@ -4485,6 +4488,7 @@ import {appendItemShortcut,tradeWeekday,journalEntryDay,ledgerEntryDay,slipBookB
   const sale={kind:"sale",state:"posted",remaining:3300,id:"s"};
   const plan={entry_id:"s",planned_on:"2026-12-26",amount:1200,remaining:3300,pending:0,note:"내부"};
   const result=originalSchedule(sale,plan,500n);
+  assert.match(originalSchedule({...sale,balju_line:"A-1",gross:3300,reviewed_amount:3254},plan).schedule,/검토액/);
   assert.match(originalSchedule({...sale,remaining:2500},plan,300n).schedule,/미결 3,300원 → 2,500원.*초안 0원 → 300원/);
   assert.doesNotMatch(originalSchedule(sale,plan).schedule,/재확인|→/);
   assert.doesNotMatch(result.schedule,/미결|내부/);

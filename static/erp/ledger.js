@@ -1941,6 +1941,7 @@ export function originalSchedule(row,plan,draft=0n){
   const schedule=[];
   if(amount){
     schedule.push((row.kind==="sale"?"수금":"지급")+" 예정 "+plan.planned_on+" · "+money(amount)+"원");
+    if(invalidBooking(row))schedule.push(bookingMismatch);
     if(needsReview(plan,row.remaining,draft)){
       schedule.push("잔액 재확인");
       if(plan.remaining!=null&&plan.remaining!==row.remaining)
@@ -2230,6 +2231,7 @@ export function tradeAllocationCheck(source,entries){
 }
 
 export function settlementInputPreview(row,plan,value,limit=BigInt(row.free)){
+  if(invalidBooking(row))return {text:bookingMismatch,suggested:null};
   const {schedule}=originalSchedule(row,plan,row.draft);
   const available=BigInt(row.free);
   const suggested=schedule&&!needsReview(plan,row.remaining,row.draft)&&
@@ -16853,7 +16855,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     const links=linkedTradeRows(r,db.finance.entries);
     const plan=db.finance.plans?.find(p=>p.entry_id===r.id);
     if(!isCash()&&(r.remaining>0||plan)){
-      actions=btn("plan",r.remaining>0&&canWrite()?(r.kind==="sale"?"수금 약속":"지급 예정"):"일정 이력")+actions;
+      actions=btn("plan",r.remaining>0&&canWrite()&&!invalidBooking(r)?(r.kind==="sale"?"수금 약속":"지급 예정"):"일정 이력")+actions;
       if(plan?.amount&&r.remaining>0){
         const draft=links.reduce((n,e)=>e.state==="draft"?n+BigInt(e.gross-e.credit_amount):n,0n);
         lines.push(["등록 일정",originalSchedule(r,plan,draft).schedule]);

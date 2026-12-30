@@ -1,4 +1,4 @@
-import {markAmount} from "./amounts.js";
+import {markAmount,bookingReviewAmount} from "./amounts.js";
 import {openTrades} from "./bank.js";
 import {reminders} from "./collections.js";
 
@@ -37,10 +37,11 @@ export function schedule(db){
   return trades.map(r=>{
     const gap=r.due?days(r.due,today):null;
     const plan=latest.get(r.id);
-    const changed=needsReview(plan,r.remaining,r.draft);
+    const reviewBlocked=bookingReviewAmount(r)===null;
+    const changed=reviewBlocked||needsReview(plan,r.remaining,r.draft);
     const status=!plan?.amount?"none":changed?"check":plan.planned_on<today?"missed":
       plan.planned_on===today?"today":"next";
-    return {...r,gap,band:dueBand(gap),plan,status,
+    return {...r,gap,band:dueBand(gap),plan,status,reviewBlocked,
       promised:changed?0n:BigInt(plan?.amount||0)};
   });
 }
@@ -123,6 +124,7 @@ function grid(parent,headings){
   };
 }
 
+const reviewWarning="발주모아 기장 전 검토액 확인 필요";
 const statusLabel={none:"미등록",check:"잔액 재확인",today:"오늘 예정",next:"예정",missed:"예정일 경과"};
 
 // Mark only the amount input and known currency fields. Book names, codes and
@@ -186,12 +188,34 @@ export function planEnter(e,fields,apply,review){
   if(!apply.disabled)apply.focus();
 }
 
+// Re-read the selected order line. Equal rounded totals can hide a changed review amount.
+export function planSourceCurrent(before,after,source){
+  if(!source?.id||source.reviewBlocked||!after||after.actor!==before.actor||
+     !after.permissions?.includes("erp_finance_view")||!after.permissions.includes("erp_finance_write"))return false;
+  for(const snapshot of [before,after]){
+    if(snapshot.finance?.entries?.filter(e=>e.id===source.id).length!==1||
+       snapshot.finance.plans?.filter(p=>p.entry_id===source.id).length>1)return false;
+  }
+  const current=schedule(after).find(e=>e.id===source.id);
+  return !!current&&!current.reviewBlocked&&
+    ["qty","unit","amount","fee"].every(key=>current.original_booking?.[key]===source.original_booking?.[key])&&
+    ["revision","amount","planned_on","remaining","pending"].every(
+    key=>current.plan?.[key]===source.plan?.[key])&&
+    ["kind","trade_date","reference","party_id","party_code","sku_id","price","quantity","tax","gross",
+      "remaining","draft","due","balju_order","balju_line","balju_link","booking_batch","reviewed_amount",
+      "reviewed_freight","combined_approved","exclusive_delivery","cost_type","movement_id"]
+      .every(key=>current[key]===source[key]);
+}
+
 // One request per editor. A lost reply may follow a committed schedule.
-export function planWriter(api){
+export function planWriter(api,preflight){
   let pending;
   const write=async data=>{
     if(pending&&JSON.stringify(pending)!==JSON.stringify(data))
       throw new Error("저장 결과를 확인하지 못한 일정입니다. 입력을 원래대로 되돌리거나 닫고 새로고침하세요.");
+    // A failed read has not written anything. An uncertain write may already
+    // have changed the plan, so allow the original idempotent retry.
+    if(!pending&&preflight)await preflight();
     try{
       const result=await api(data);
       if(result?.duplicate===true)return "이미 처리된 일정입니다. 최신 내역을 확인하세요.";
@@ -214,19 +238,31 @@ export function planEditor(db,entry,api,after){
   const r=schedule(db).find(t=>t.id===entry.id);
   const plan=db.finance.plans?.find(p=>p.entry_id===entry.id);
   const active=Boolean(plan?.amount);
-  const writable=Boolean(r&&db.permissions.includes("erp_finance_write")&&(r.free>0n||active));
+  const writable=Boolean(r&&!r.reviewBlocked&&db.permissions.includes("erp_finance_write")&&(r.free>0n||active));
   const title=entry.kind==="sale"?"수금 약속":"지급 예정";
   $("planTitle").textContent=title+" · "+entry.reference;
   const info=$("planInfo");
   info.textContent=entry.party+" · "+entry.party_code;
   if(r){
-    info.append("　약정 결제일 "+dateLabel(r.due)+"　미결 ",planMoney(r.remaining),"　초안 ",planMoney(r.draft),
-      "　배정 가능 ",planMoney(r.free>0n?r.free:0n));
-    if(r.status==="check")info.append("　잔액 변경 · 일정 재확인 필요");
+    info.append("　약정 결제일 "+dateLabel(r.due)+"　미결 ",planMoney(r.remaining),"　초안 ",planMoney(r.draft));
+    if(!r.reviewBlocked)info.append("　배정 가능 ",planMoney(r.free>0n?r.free:0n));
+    if(r.reviewBlocked){
+      node(info,"strong","　"+reviewWarning+" · 이력 조회만 가능").className="baljuWarning";
+      node(info,"small",[r.balju_order,r.balju_line].filter(Boolean).join(" · "));
+    }else if(r.status==="check")info.append("　잔액 변경 · 일정 재확인 필요");
   }else info.append("　종료된 전표 · 이력 조회");
   const token=Symbol();
   dialog.planRequest=token;
-  const submit=planWriter(api);
+  const submit=planWriter(api,r?.balju_line?async()=>{
+    let fresh;
+    try{fresh=await api();}
+    catch{throw new Error("원전표를 조회하지 못했습니다. 다시 시도하세요.");}
+    if(!planSourceCurrent(db,fresh,r)){
+      const changed=new Error("원전표 또는 일정이 변경되었습니다. 새로고침 후 다시 확인하세요.");
+      changed.changedEntry=entry.id;
+      throw changed;
+    }
+  }:null);
   let busy=false,request,refreshOnClose=false;
   error.tabIndex=-1;
   function requireRefresh(message){
@@ -400,8 +436,9 @@ export function outstanding(getDb,focus,api,refresh,alerts=false){
     note.textContent="단위 원 · 연체는 약정 결제일 다음 날부터 계산합니다. 초안은 배정 가능액에서만 차감합니다.";
     if(view==="plan"){
       const amount=s=>won(s.promised)+(s.missed?" (예정일 경과 "+won(s.missed)+")":"");
+      const review=filtered.some(r=>r.reviewBlocked&&r.plan?.amount)?"잔액·검토액 재확인 ":"잔액 재확인 ";
       note.textContent="등록한 수금 약속 "+amount(totals.sale)+" · 지급 예정 "+amount(totals.purchase)+
-        "　잔액 재확인 "+(totals.sale.check+totals.purchase.check)+"건은 예정액 합계에서 제외합니다. 상단은 약정 결제일 기준입니다.";
+        "　"+review+(totals.sale.check+totals.purchase.check)+"건은 예정액 합계에서 제외합니다. 상단은 약정 결제일 기준입니다.";
     }
     if(!filtered.length){rows.textContent="조건에 맞는 미결 전표가 없습니다.";return;}
     if(view==="party"||view==="date"){
@@ -434,16 +471,17 @@ export function outstanding(getDb,focus,api,refresh,alerts=false){
       if(planning){
         const cells=append([[r.party,r.party_code+" · "+r.reference],side(r),[dateLabel(r.due),r.note],
           balance,r.plan?.planned_on||"—",r.plan?.amount?fmt(r.plan.amount):"—",
-          [statusLabel[r.status],r.plan?.amount?r.plan.note:""],""]);
-        if(["check","missed"].includes(r.status))cells[6].className="low";
-        const write=db.permissions.includes("erp_finance_write");
+          [r.reviewBlocked?reviewWarning:statusLabel[r.status],r.plan?.amount?r.plan.note:""],""]);
+        if(r.reviewBlocked||["check","missed"].includes(r.status))cells[6].className="low";
+        const write=!r.reviewBlocked&&db.permissions.includes("erp_finance_write");
         node(cells[7],"button",write&&(r.free>0n||r.plan?.amount)?"일정 관리":"이력 보기").onclick=()=>planEditor(db,r,api,reload);
       }else{
         const cells=append([[r.trade_date,r.age+"일 경과"],[dateLabel(r.due),r.note],[r.party,r.party_code],side(r),
-          balance,fmt(r.draft),r.free<0n?"초안 초과":fmt(r.free),""]);
+          balance,fmt(r.draft),r.reviewBlocked?"배정 보류":r.free<0n?"초안 초과":fmt(r.free),""]);
         if(r.state==="late")cells[1].className="low";
         node(cells[7],"button",r.reference).onclick=()=>{dialog.close();focus(r.id);};
-        if(r.plan?.amount)node(cells[7],"small",r.status==="check"?"잔액 재확인":"예정 "+r.plan.planned_on);
+        if(r.reviewBlocked)node(cells[7],"small",reviewWarning).className="low";
+        else if(r.plan?.amount)node(cells[7],"small",r.status==="check"?"잔액 재확인":"예정 "+r.plan.planned_on);
       }
     }
   }

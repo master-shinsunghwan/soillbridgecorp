@@ -1,4 +1,4 @@
-import {comparePlans,planWriter,plannedDateIssue} from "../static/erp/receivables.js";
+import {comparePlans,planWriter,planSourceCurrent,plannedDateIssue} from "../static/erp/receivables.js";
 import assert from "node:assert/strict";
 import {dueBand,filterSchedule,grouped,schedule,summarize,planAmountReview} from "../static/erp/receivables.js";
 {
@@ -113,4 +113,63 @@ console.log("PASS aging, separate balances, leap month, due dates, draft handlin
   rows[1].reversal_id="cancelled";
   assert.equal(active(),0n);
   console.log("PASS per-line scheduled totals exclude draft proposals, changed balances and reversals");
+}
+{
+  for(const kind of ["sale","purchase"]){
+    const row={...sale,kind,balju_order:"S-101",balju_line:"A-1",sku_id:"pan",quantity:1,price:2961,
+      gross:3260,tax:299,remaining:3260,reviewed_amount:3257};
+    const other={...row,id:"other",reference:"S2",balju_line:"A-2"};
+    const plan={entry_id:row.id,planned_on:db.asOf,amount:3260,revision:1,remaining:3260,pending:0};
+    const fresh=(change={},extra=[],due=[plan])=>({...db,actor:5,permissions:["erp_finance_view","erp_finance_write"],
+      finance:{terms,entries:[{...row,...change},...extra],plans:due}});
+    const current=fresh();
+    const source=schedule(current)[0];
+    for(const reviewed_amount of [3254,2950,0,"3257"]){
+      const sample=fresh({reviewed_amount},[other],[plan,{...plan,entry_id:other.id}]);
+      const result=schedule(sample);
+      const total=summarize(result)[kind];
+      assert.equal(total.total,6520n);
+      assert.equal(total.promised,3260n);
+      assert.equal(total.check,1);
+      assert.deepEqual(filterSchedule(result,{plan:"check",query:"A-1"}).map(e=>e.id),[row.id]);
+      assert.deepEqual(filterSchedule(result,{plan:"active",query:"S-101"}).map(e=>e.id),[other.id]);
+      assert.equal(result.find(e=>e.id===row.id).plan,plan);
+      const unplanned=schedule(fresh({reviewed_amount},[],[]))[0];
+      assert.equal(unplanned.status,"none");
+      assert.ok(unplanned.reviewBlocked);
+    }
+    for(const change of [{},{reviewed_amount:null},{reviewed_amount:undefined},
+        {balju_line:null,reviewed_amount:3254},{cost_type:"shipping",reviewed_amount:3254}]){
+      const active=schedule(fresh(change))[0];
+      assert.equal(active.promised,3260n);
+      assert.ok(!active.reviewBlocked);
+    }
+    assert.ok(planSourceCurrent(current,fresh(),source));
+    for(const change of [{balju_line:"A-2"},{balju_order:"S-102"},{reviewed_amount:3258},
+        {reviewed_amount:3254},{party_id:"another"},{sku_id:"other"},{state:"draft"},{reversal_id:"rev"},{remaining:123},
+        {original_booking:{fee:3000}},{combined_approved:true},{reviewed_freight:0}])
+      assert.ok(!planSourceCurrent(current,fresh(change),source));
+    assert.ok(!planSourceCurrent(current,{...fresh(),actor:9},source));
+    assert.ok(!planSourceCurrent(current,{...fresh(),permissions:["erp_finance_view"]},source));
+    assert.ok(!planSourceCurrent(current,fresh({},[row]),source));
+    assert.ok(!planSourceCurrent(current,fresh({},[],[plan,plan]),source));
+    assert.ok(!planSourceCurrent(current,fresh({},[],[{...plan,revision:2}]),source));
+    assert.ok(!planSourceCurrent(current,fresh({},[{state:"draft",target_id:row.id,gross:10}]),source));
+  }
+  console.log("PASS schedule holds inconsistent imports, keeps posted balances, and rechecks the actual order line");
+}
+{
+  const data={request:"retry",amount:3260};
+  let reads=0,writes=0;
+  const send=planWriter(async()=>++writes===1?null:{duplicate:true},async()=>{
+    if(++reads===1)throw new TypeError("재조회 실패");
+  });
+  await assert.rejects(send(data),/재조회 실패/);
+  assert.equal(writes,0);
+  await assert.rejects(send(data),/저장 결과/);
+  await assert.rejects(send({...data,amount:2000}),/원래대로/);
+  assert.match(await send({...data}),/이미 처리/);
+  assert.equal(reads,2);
+  assert.equal(writes,2);
+  console.log("PASS plan preflight failure is not a lost write and exact retries retain their original request");
 }

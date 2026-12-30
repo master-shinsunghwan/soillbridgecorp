@@ -6164,6 +6164,7 @@ export function orderDayRows(rows,order){
 
 export function journalPlanLabel(entry,factor,plan,write,free){
   if(!entry||!["sale","purchase"].includes(entry.kind)||entry.state!=="posted")return "";
+  if(write&&factor===1&&!entry.reversal_id&&entry.remaining>0&&bookingReviewAmount(entry)===null)return "일정 이력";
   if(write&&factor===1&&!entry.reversal_id&&entry.remaining>0&&(free>0n||plan?.amount))
     return entry.kind==="sale"?"수금 약속":"지급 예정";
   return plan?"일정 이력":"";

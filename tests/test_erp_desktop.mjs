@@ -144,6 +144,9 @@ import {journalPlanLabel} from "../static/erp/desktop.js";
 {
   const sale={kind:"sale",state:"posted",remaining:3300},plan={amount:1500};
   assert.equal(journalPlanLabel(sale,1,null,true,2500n),"수금 약속");
+  const blocked={...sale,balju_line:"A-1",gross:3300,reviewed_amount:3254};
+  assert.equal(journalPlanLabel(blocked,1,plan,true,3300n),"일정 이력");
+  assert.equal(journalPlanLabel(blocked,1,null,true,3300n),"일정 이력");
   assert.equal(journalPlanLabel({...sale,kind:"purchase"},1,null,true,2500n),"지급 예정");
   assert.equal(journalPlanLabel(sale,1,null,true,0n),"");
   assert.equal(journalPlanLabel(sale,1,plan,false,2500n),"일정 이력");
