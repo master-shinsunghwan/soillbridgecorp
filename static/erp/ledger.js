@@ -106,11 +106,11 @@ function latestPrice(entries,scope){
   return best;
 }
 
-function uniqueRecord(rows,id){
+function uniqueRecord(rows,id,field="id"){
   if(!id||!Array.isArray(rows))return null;
   let match=null;
   for(const row of rows){
-    if(row?.id!==id)continue;
+    if(row?.[field]!==id)continue;
     if(match)return null;
     match=row;
   }
@@ -1971,10 +1971,17 @@ function sameCashBook(old,book){
 }
 
 // An ambiguous ID must not silently resolve to the first or last record.
-function uniqueRowsById(rows){
+function uniqueRowsByKey(rows,field){
   const index=new Map();
-  for(const row of rows||[])if(row?.id)index.set(row.id,index.has(row.id)?null:row);
+  for(const row of rows||[]){
+    const key=row?.[field];
+    if(key)index.set(key,index.has(key)?null:row);
+  }
   return index;
+}
+
+function uniqueRowsById(rows){
+  return uniqueRowsByKey(rows,"id");
 }
 
 // A balance refresh must not change the available choices, account metadata
@@ -5530,7 +5537,7 @@ export function voucherProducts(db,kind,partyId,selectedId=null){
   const visible=db.permissions.includes("erp_view");
   const showHolds=visible&&kind==="sale"&&partyId;
   const holds=showHolds?partyHoldBalances(db.holds===undefined?[]:db.holds,partyId):null;
-  const profiles=new Map(visible?(db.itemProfiles||[]).map(p=>[p.code,p]):[]);
+  const profiles=uniqueRowsByKey(visible?db.itemProfiles:[],"code");
   const stock=new Map();
   if(visible)for(const s of db.stock){
     if(!stock.has(s.code))stock.set(s.code,[]);
@@ -5546,6 +5553,7 @@ export function voucherProducts(db,kind,partyId,selectedId=null){
     const p=profiles.get(code),locations=stock.get(code);
     const fields=[code,name,unit,p?.alias,p?.brand,p?.specification].filter(Boolean);
     const labels=[];
+    if(p===null)labels.push("품목대장 확인 필요 · 동일 품목코드 중복");
     if(p?.specification)labels.push("규격 "+p.specification);
     if(p?.item_type)labels.push(p.item_type);
     if(p?.tax_free)labels.push("면세 품목");
@@ -5554,7 +5562,7 @@ export function voucherProducts(db,kind,partyId,selectedId=null){
     if(p?.quantity!=null)labels.push("표준수량 "+money(p.quantity)+unit);
     const rank=grade?p?.grades?.[grade-1]:null;
     if(rank?.qty!=null)labels.push(gradeName+" 수량 "+money(rank.qty)+unit);
-    if(grade)labels.push(gradeName+" 매출단가 "+(rank?.price==null?"미등록":money(rank.price)+"원"));
+    if(grade&&p!==null)labels.push(gradeName+" 매출단가 "+(rank?.price==null?"미등록":money(rank.price)+"원"));
     if(kind==="purchase"&&p?.purchase_price!=null)labels.push("매입단가 "+money(p.purchase_price)+"원");
     let hasAvailable=false;
     const inventory=locations?.map(s=>{
@@ -5590,9 +5598,9 @@ export function voucherProducts(db,kind,partyId,selectedId=null){
 export function gradeReference(db,{party_id,sku_id,kind},allowQuantityOnly=false){
   if(kind!=="sale"||!sku_id||!db.itemProfiles)return null;
   const grade=customerGrade(db,party_id);
-  const item=db.finance.products.find(p=>p.id===sku_id);
+  const item=uniqueRecord(db.finance.products,sku_id);
   if(!item||!grade)return null;
-  const row=db.itemProfiles.find(p=>p.code===item.code)?.grades?.[grade-1];
+  const row=uniqueRecord(db.itemProfiles,item.code,"code")?.grades?.[grade-1];
   if(!row||row.price==null&&(!allowQuantityOnly||row.qty==null))return null;
   return {label:gradeLabel(db.finance,grade),price:row.price,qty:row.qty,unit:item.unit};
 }
@@ -6331,16 +6339,21 @@ export function privateItemDefaults(db,party,side,product){
   if(!product||!db.permissions.includes("erp_view"))return null;
   if(side==="sale")return gradeReference(db,{party_id:party,sku_id:product.id,kind:side},true);
   if(side!=="purchase"||!db.parties.some(p=>p.id===party&&p.trade_side===side))return null;
-  const profile=db.itemProfiles?.find(p=>p.code===product.code);
+  const profile=uniqueRecord(db.itemProfiles,product.code,"code");
   return profile?{label:"품목대장 매입",qty:profile.quantity,price:profile.purchase_price,unit:product.unit}:null;
 }
 
 // Manual trade references are opt-in. Never infer a supplier's price from a different ledger.
 export function manualItemReference(db,{party_id,sku_id,kind}){
   if(!trades.includes(kind)||!party_id||!sku_id||!db.permissions.includes("erp_view")||
-      !db.parties.some(p=>p.id===party_id&&p.trade_side===kind))return null;
-  const product=db.finance.products.find(p=>p.id===sku_id);
+      !tradePartyMatches(db,db,party_id,kind,true))return null;
+  const product=uniqueRecord(db.finance.products,sku_id);
   if(!product)return null;
+  // Never preview one of two conflicting prices while the picker displays the other.
+  if(!product.code||uniqueRecord(db.finance.products,product.code,"code")!==product||
+      (db.itemProfiles!==undefined&&(!Array.isArray(db.itemProfiles)||
+        db.itemProfiles.filter(p=>p?.code===product.code).length>1)))
+    return {label:kind==="purchase"?"품목대장 매입":"매출 등급",warning:"품목대장 확인 필요"};
   const ref=privateItemDefaults(db,party_id,kind,product);
   const grade=!ref&&kind==="sale"?customerGrade(db,party_id):null;
   const label=ref?.label||(kind==="purchase"?"품목대장 매입":grade?gradeLabel(db.finance,grade):"매출 등급");
@@ -13905,6 +13918,38 @@ function draftStockBalanced(stock){
   // Safety stock can make availability negative without invalidating the snapshot.
   return blocked>=0n&&held>=0n&&reserved>=0n&&safety>=0n&&
     available===actual-blocked-held-reserved-safety;
+}
+
+// Each action consumes a different balance. An existing reservation can be
+// shipped or cancelled even when nothing is available for a new order.
+export function orderInputLimit(db,{op,stock,hold,order}){
+  if(!Array.isArray(db.stock)||!Array.isArray(db.orders))return null;
+  const item=uniqueRowsById(db.stock).get(stock);
+  if(!item||!knownStockCount(item.reserved))return null;
+  // The full list includes cancelled lines and individual kit components.
+  // Compare only the open units assigned to this exact warehouse and SKU.
+  const orders=uniqueRowsById(db.orders);
+  let reserved=0n;
+  for(const row of db.orders){
+    if(row?.stock_id!==stock)continue;
+    if(!orders.get(row.id)||![row.quantity,row.remaining,row.shipped,row.returned].every(n=>Number.isSafeInteger(n)&&n>=0)||
+        row.quantity<1||row.remaining>row.quantity-row.shipped||row.returned>row.shipped)return null;
+    reserved+=BigInt(row.remaining);
+  }
+  if(reserved!==BigInt(item.reserved))return null;
+  if(op==="reserve"){
+    if(!Array.isArray(db.holds))return null;
+    if(hold){
+      const row=uniqueRowsById(db.holds).get(hold);
+      return row?.stock_id===stock&&row.status==="approved"&&Number.isSafeInteger(row.remaining)&&
+        row.remaining>0&&row.remaining<=row.quantity?row.remaining:null;
+    }
+    if(!draftStockBalanced(item))return null;
+    return Math.max(0,Math.min(99999999,Number(item.available)));
+  }
+  if(!["ship","cancel"].includes(op))return null;
+  const row=orders.get(order);
+  return row?.stock_id===stock?row.remaining:null;
 }
 
 // Refuse a partial refresh: no chosen warehouse may become ledger-only or

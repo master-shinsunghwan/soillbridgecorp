@@ -7897,7 +7897,38 @@ import {manualKitAvailability,warehouseKitCapacity,manualKitRequirements,manualS
   assert.equal(manualKitAvailability(stocks,parts,"4"),null);
   console.log("PASS manual kit capacity uses only available units by component warehouse");
 }
-import {checkedInventoryHolds,gradeReference,manualItemReference,manualPriceError,batchItemReference,batchCatalogError,draftStockError,manualDecisionStockError,manualStockPreview,manualStockWarnings,manualHoldHint,returnStockLimit,returnQuantityOptions} from "../static/erp/ledger.js";
+import {orderInputLimit,checkedInventoryHolds,gradeReference,manualItemReference,manualPriceError,batchItemReference,batchCatalogError,draftStockError,manualDecisionStockError,manualStockPreview,manualStockWarnings,manualHoldHint,returnStockLimit,returnQuantityOptions} from "../static/erp/ledger.js";
+{
+  const stock={id:"W",actual:23,held:6,reserved:8,blocked:1,safety:1,available:7};
+  const hold={id:"H",stock_id:"W",status:"approved",quantity:6,remaining:4};
+  const order={id:"O",stock_id:"W",quantity:7,shipped:2,remaining:4,returned:1};
+  const second={...order,id:"O2"};
+  const db={stock:[stock],holds:[hold],orders:[order,second]};
+  const limit=(op,fields={},patch={})=>orderInputLimit({...db,...patch},{op,stock:"W",...fields});
+  assert.equal(limit("reserve"),7);
+  for(const orders of [null,[],[order],[order,order],[order,{...second,remaining:2}]])
+    assert.equal(limit("reserve",{},{orders}),null);
+  assert.equal(limit("reserve",{},{orders:[order,second,{...second,id:"other",stock_id:"other"}]}),7);
+  assert.equal(limit("reserve",{},{holds:null}),null);
+  assert.equal(limit("reserve",{},{stock:[stock,stock]}),null);
+  assert.equal(limit("reserve",{},{stock:[{...stock,available:8}]}),null);
+  assert.equal(limit("reserve",{},{stock:[{...stock,available:"7"}]}),7);
+  assert.equal(limit("reserve",{},{stock:[{...stock,actual:100000020,available:100000004}]}),99999999);
+  const empty={stock:[{...stock,safety:9,available:-1}]};
+  assert.equal(limit("reserve",{},empty),0);
+  assert.equal(limit("reserve",{hold:"H"},empty),4);
+  for(const holds of [[],[hold,hold],[{...hold,status:"expired"}],[{...hold,stock_id:"other"}]])
+    assert.equal(limit("reserve",{hold:"H"},{holds}),null);
+  for(const op of ["ship","cancel"]){
+    const row={order:"O"};
+    assert.equal(limit(op,row,empty),4);
+    assert.equal(limit(op,row,{stock:[{...stock,reserved:4}],orders:[{...order,remaining:0},second]}),0);
+    for(const orders of [[],[order,order],[{...order,stock_id:"other"}],[{...order,remaining:6}],
+        [{...order,remaining:-1}],[{...order,returned:3}],[{...order,shipped:"2"}]])
+      assert.equal(limit(op,row,{orders:[...orders,second]}),null);
+  }
+  console.log("PASS new orders, hold conversions and fulfilment use separate warehouse and line balances");
+}
 {
   const asOf="2026-12-30T13:00:00+09:00",parties=[{id:"A",name:"거래처"},{id:"B",name:"다른 업체"}];
   const hold={id:"H",party_id:"A",party:"거래처",stock_id:"W",quantity:5,remaining:3,state:"approved",
@@ -8223,6 +8254,32 @@ import {batchReferenceValues,batchPriceOnly,batchAdjustmentTotals,normalizePrice
   assert.equal(ref("S","sale"),null);
   assert.equal(ref("B","purchase"),null);
   console.log("PASS manual reference separates purchase and sales grade, missing and zero prices, scope and permission");
+}
+{
+  const product={id:"k",code:"K",name:"냄비",unit:"개"};
+  const p={code:"K",quantity:3,purchase_price:3000,grades:[{qty:4,price:4000}]};
+  const other={code:"K",quantity:7,purchase_price:5000,grades:[{qty:6,price:6400}]};
+  for(const kind of ["purchase","sale"]){
+    const scope={party_id:"P",kind,sku_id:"k"};
+    const db={permissions:["erp_view"],stock:[],finance:{products:[product],privateItems:[]},
+      parties:[{id:"P",code:"A",trade_side:kind}],itemProfiles:[p]};
+    for(const itemProfiles of [[p,other],[other,p]]){
+      const invalid={...db,itemProfiles};
+      assert.equal(manualItemReference(invalid,scope).warning,"품목대장 확인 필요");
+      assert.equal(batchItemReference(invalid,scope),null);
+      assert.equal(gradeReference(invalid,scope),null);
+      for(const selection of [null,"k"]){
+        const [entry]=voucherProducts(invalid,kind,"P",selection);
+        assert.deepEqual(entry[3].labels,["품목대장 확인 필요 · 동일 품목코드 중복"]);
+      }
+    }
+    const unrelated={...db,itemProfiles:[p,{...p,code:"X"},{...other,code:"X"}]};
+    assert.equal(batchItemReference(unrelated,scope).price,kind==="purchase"?3000:4000);
+    assert.equal(batchItemReference({...db,parties:[...db.parties,...db.parties]},scope),null);
+    const duplicate={...db,finance:{...db.finance,products:[product,{...product,id:"other"}]}};
+    assert.equal(batchItemReference(duplicate,scope),null);
+  }
+  console.log("PASS conflicting catalogue rows cannot supply the picker, single or batch trade prices");
 }
 {
   const item={id:"p",code:"PAN",name:"팬",unit:"개"};

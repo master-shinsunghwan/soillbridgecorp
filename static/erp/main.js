@@ -1,6 +1,6 @@
 import {planEditor} from "./receivables.js";
 import * as lucide from "/lucide/dist/esm/lucide.js";
-import {checkedInventoryHolds,ledgerUI,setParentVouchers,ledgerEntryShortcut,copySelectedSlips,journalCopyBook,partyInfo,showEntryHistory,discardedPreview,movementTradeDefaults,slipMemos,privateSlipAction,warehouseKitCapacity,voucherStockLabels} from "./ledger.js";
+import {orderInputLimit,checkedInventoryHolds,ledgerUI,setParentVouchers,ledgerEntryShortcut,copySelectedSlips,journalCopyBook,partyInfo,showEntryHistory,discardedPreview,movementTradeDefaults,slipMemos,privateSlipAction,warehouseKitCapacity,voucherStockLabels} from "./ledger.js";
 import {alignLedgerSelection,menus,tree,daybook,journalActionKey,focusJournalTree,setPeriod,bindSearchInput,bindColumns,columnRow,matchesColumns,slipSearch,productPrint,productTypeMatch,itemReport,checkedPartyBalances,productAliasIndex,productAliases,productBrandMatch,productCatalogMatch,openBookFavorites,ledgerMatcher,bindLookupSteps} from "./desktop.js";
 import {componentPreview,componentFulfilment,orderVouchers,voucherReview,journalVoucherReview,sortVoucherReview,voucherAmounts,shippingState,orderMatches,orderRowSearch,transferRowSearch,orderStatus,orderReturnLimit,reviewedOrderReturn,sortOrderRows,copyOrder,
   movementPreferences,movementScope,movementPrintRows,movementFields,movementField,movementMeasure} from "./stock.js";
@@ -1829,6 +1829,29 @@ function selectMovementPrintRows(modal,headers,focused,selection){
   modal.querySelector("tbody").onchange=update;
   update();
 }
+function bindOrderQuantity(data,unit){
+  const limit=orderInputLimit(db,data),qty=$("entry").elements.qty;
+  const reserve=data.op==="reserve";
+  const balance=$("orderBalance");
+  if(limit===null)balance.textContent="수량 확인 필요";
+  const warning=$(data.hold?"holdWarning":reserve?"reserveWarning":"orderWarning");
+  const basis=data.hold?"홀딩 잔량":reserve?"판매가능 수량":"미출고 수량";
+  const action=data.hold?"주문으로 전환":reserve?"예약":data.op==="ship"?"출고":"예약을 취소";
+  qty.max=String(limit??0);
+  qty.setAttribute("aria-describedby",warning.id);
+  const check=()=>{
+    const message=limit===null?"수량 확인 필요 · 창을 닫고 다시 조회하세요.":
+      !limit?(reserve?"예약할 수 있는 판매가능 수량이 없습니다.":"미출고 수량이 없습니다."):
+      qty.validity.rangeOverflow?basis+" "+fmt(limit)+unit+"까지 "+action+"할 수 있습니다.":"";
+    warning.hidden=!message;
+    if(warning.textContent!==message)warning.textContent=message;
+    qty.setCustomValidity(message);
+    qty.setAttribute("aria-invalid",String(!!message));
+  };
+  qty.oninput=qty.onblur=check;
+  check();
+  $("save").disabled=!limit;
+}
 function showOrderReturnBalance(row,unit){
   const qty=$("entry").elements.qty,warning=$("returnWarning"),limit=orderReturnLimit(row);
   const count=n=>fmt(n)+escapeHTML(unit);
@@ -1997,9 +2020,11 @@ function openEntry(op,skuMode){
     if(op==="return"){
       html=`<p>${itemLabel}</p><p id="returnBalance" role="status"></p>
         <button type="button" id="retryReturn" hidden>반품 가능 수량 다시 조회</button>`;
-    }else if(op==="reserve"&&active==="holds"){
-      if(r.status!=="approved"||db.holds===null)return;
-      html=`<p>${itemLabel} · 확정 잔량 ${fmt(r.remaining)}${escapeHTML(s.unit)}</p>`;
+    }else if(["reserve","ship","cancel"].includes(op)){
+      if(active==="holds"&&(r.status!=="approved"||db.holds===null))return;
+      const label=active==="holds"?"확정 잔량":op==="reserve"?"판매가능":"미출고";
+      const count=active==="holds"||op!=="reserve"?r.remaining:s.available;
+      html=`<p>${itemLabel} · <span id="orderBalance">${label} ${fmt(count)}${escapeHTML(s.unit)}</span></p>`;
     }else html=`<p>${itemLabel} · 판매가능 ${fmt(s.available)}${escapeHTML(s.unit)}</p>`;
     if(active==="holds") request.hold=r.id;
     if(active==="orders") request.order=r.id;
@@ -2014,7 +2039,10 @@ function openEntry(op,skuMode){
     }
     if(op==="reserve") html+=input("line","주문행 번호","","text",64)+input("shipBy","출고요망일 (선택)","","date",10,false);
     if(!["approve","release"].includes(op)) html+=input("qty","수량 ("+escapeHTML(s.unit)+")","","number");
-    if(op==="reserve"&&request.hold)html+='<div id="holdWarning" class="baljuWarning" role="alert" hidden></div>';
+    if(["reserve","ship","cancel"].includes(op)){
+      const id=request.hold?"holdWarning":op==="reserve"?"reserveWarning":"orderWarning";
+      html+=`<div id="${id}" class="baljuWarning" role="alert" hidden></div>`;
+    }
     if(op==="return")html+='<div id="returnWarning" class="baljuWarning" role="alert" hidden></div>';
     if(op==="hold") html+=input("expiry","만료 (한국)",kst(Date.now()+86400000).slice(0,10)+"T17:00","datetime-local");
     const required=["hold","receive","return"].includes(op);
@@ -2145,17 +2173,6 @@ function openEntry(op,skuMode){
         `실재고　${s.warehouse} ${fmt(s.actual)} → ${fmt(s.actual-q)}　·　${dest.warehouse} ${fmt(dest.actual)} → ${fmt(dest.actual+q)}`;
     };
   }
-  if(op==="reserve"&&request.hold){
-    const qty=$("entry").elements.qty,warning=$("holdWarning");
-    qty.max=String(Math.min(99999999,r.remaining));
-    qty.setAttribute("aria-describedby",warning.id);
-    qty.oninput=qty.onblur=()=>{
-      const exceeded=qty.validity.rangeOverflow;
-      warning.hidden=!exceeded;
-      warning.textContent=exceeded?"홀딩 잔량 "+fmt(r.remaining)+s.unit+"까지 주문으로 전환할 수 있습니다.":"";
-      qty.setCustomValidity(warning.textContent);
-    };
-  }
   if(op==="return"){
     showOrderReturnBalance(r,s.unit);
     const original=request;
@@ -2171,6 +2188,7 @@ function openEntry(op,skuMode){
   if(op==="item_profile")$("save").textContent="기본정보 저장";
   $("error").textContent="";
   $("save").disabled=false;
+  if(["reserve","ship","cancel"].includes(op))bindOrderQuantity(request,s.unit);
   $("dialog").showModal();
   if(op==="sku"||op==="party"||op==="item_profile"){
     const fields=registrationFields();
