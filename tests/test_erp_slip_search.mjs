@@ -1814,6 +1814,20 @@ import {quickHistoryItem,quickItemBreakdown,quickHistoryStock,quickPrivateReview
   for(const extra of [{},{id:""},{id:"b",reference:"other"},null])
     assert.match(check([...pair,extra]),/누락되거나 중복/);
   console.log("PASS quick history rejects missing or duplicate row identities before totals and focus restoration");
+  for(const asOf of ["2026-12-30","2026-12-30T08:00:00","2026-02-29T08:00:00Z","2026-12-30T24:00:00Z","not-a-date"])
+    assert.match(quickHistoryError(db,{...db,asOf}),/조회 시각/);
+  assert.equal(quickHistoryError(db,{...db,asOf:"2026-12-29T23:52:11Z"}),"");
+  const row={id:"quick",kind:"sale",author:1,quick_entry:true,state:"posted",trade_date:"2026-12-30",
+    quantity:1,price:2961,tax:299,gross:3260};
+  assert.equal(check([row]),"");
+  assert.equal(check([{...row,kind:"sale_return",reversal_id:"C"}]),"");
+  assert.equal(check([{...row,kind:"income",price:3257,tax:0,gross:3257}]),"");
+  for(const change of [{tax:null},{gross:3257},{price:0},{quantity:2},{gross:"3260"},{kind:"income"},
+      {state:"unknown"},{kind:"unknown"},{trade_date:"2026-02-30"},{state:"draft",reversal_id:"C"}])
+    assert.match(check([{...row,...change}]),/빠른전표/);
+  for(const change of [{author:2},{state:"discarded"},{quick_entry:false}])
+    assert.equal(check([{...row,...change,gross:null}]),"");
+  console.log("PASS quick history validates dated totals in the active author scope before printing");
 }
 {
   const books=new Map([["b1",{name:"본점",profile:{book_no:"102"},balance:987654}]]);

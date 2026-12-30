@@ -3567,7 +3567,7 @@ function showQuickItemDetail(list,index,report){
     index=i;
     const {row}=list[i];
     status.textContent=caption(row)+" · "+(i+1)+" / "+list.length+" · "+
-      String(report.asOf).slice(0,19).replace("T"," ")+" 조회 기준";
+      historyTime(report.asOf)+" 조회 기준";
     body.innerHTML=quickItemBreakdown(row,report.finance,positions,report.stockLabel);
     showQuickTerms(body,row,report);
     prev.disabled=i===0;
@@ -3621,7 +3621,23 @@ function quickSnapshotError(db,fresh){
 }
 
 export function quickHistoryError(db,fresh){
-  return quickSnapshotError(db,fresh)||(uniqueEntryIds(fresh.finance.entries)?"":invalidEntryIds);
+  const issue=quickSnapshotError(db,fresh);
+  if(issue)return issue;
+  const {asOf,finance:{entries}}=fresh;
+  if(typeof asOf!=="string"||!/^\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/.test(asOf)||
+      !tradeWeekday(asOf.slice(0,10))||!Number.isFinite(Date.parse(asOf)))
+    return "조회 시각을 확인할 수 없습니다. 다시 조회하세요.";
+  if(!uniqueEntryIds(entries))return invalidEntryIds;
+  for(const row of entries){
+    if(row.quick_entry!==true||row.author!==db.actor||row.state==="discarded")continue;
+    const {quantity:qty,price,tax,gross,kind,state}=row;
+    // Check stored amounts before applying return signs. Never reprice historical entries.
+    if(!["posted","draft"].includes(state)||row.reversal_id&&state!=="posted"||!tradeWeekday(row.trade_date)||
+        ![qty,price,tax,gross].every(Number.isSafeInteger)||entryAmountIssue({qty,price,tax})||qty*price+tax!==gross||
+        !Object.hasOwn(kinds,kind)||["income","expense","receipt","payment"].includes(kind)&&(qty!==1||tax!==0))
+      return "빠른전표의 거래일·상태·금액을 확인할 수 없습니다. 다시 조회하세요.";
+  }
+  return "";
 }
 
 // Reject malformed groups before removing separators. Never let maxlength
@@ -4098,7 +4114,9 @@ function quickHistory(db,day,onSaved,api,report,inputDay){
     print.disabled=true;
     month.disabled=!f.from.validity.valid;
     reload.disabled=loading||!form.checkValidity()||from>to;
-    status.textContent=loading?"다시 조회 중…":report.error||String(report.asOf).slice(0,19).replace("T"," ")+" 기준";
+    const basis=report.error?"":historyTime(report.asOf)+" 기준";
+    section.toggleAttribute("data-history-unverified",!!report.printIssue);
+    status.textContent=loading?"다시 조회 중…":report.error||report.printIssue||basis;
     if(loading||report.error){
       section.replaceChildren();
       return;
@@ -4128,7 +4146,7 @@ function quickHistory(db,day,onSaved,api,report,inputDay){
       <span>세액 ${amountHTML(t.tax,true)}</span>
       <span>합계 ${amountHTML(t.gross,true)}</span></p>`).join("");
     section.innerHTML=`<h2>빠른전표 발행내역</h2>
-      <p>${esc(from)} ~ ${esc(to)}　내 입력 · ${esc(labels[f.state.value]||"전체")}　${rows.length}건</p>
+      <p>${esc(from)} ~ ${esc(to)}　내 입력 · ${esc(labels[f.state.value]||"전체")}　${rows.length}건<small data-history-asof>　${esc(basis)} (한국)</small></p>
       ${body?`<div><table><thead><tr>${columns.map(c=>"<th>"+c+"</th>").join("")}</tr></thead>${body}</table></div>${sums}`:
         '<p role="status">조건에 맞는 빠른전표가 없습니다.</p>'}
       <small>빠른전표로 저장한 거래만 원래 거래일과 현재 상태로 표시합니다. 경로 기록 전 자료와 폐기 건은 제외합니다.<br>
@@ -4226,7 +4244,7 @@ function quickHistory(db,day,onSaved,api,report,inputDay){
       const originals=entries===db.finance.entries?null:new Map(db.finance.entries.map(entry=>[entry.id,entry]));
       refreshFavorites=historyFavorites(section,rows,db.actor,onSaved,originals);
     }
-    print.disabled=!rows.length;
+    print.disabled=!rows.length||!!report.printIssue||section.inert;
     const current=selected&&links.find(link=>link.dataset.historyEntry===selected.id);
     if(!current)selected=null;
     if(restore){
@@ -4261,7 +4279,11 @@ function quickHistory(db,day,onSaved,api,report,inputDay){
     }
     if(!modal.open||!parent.open||!button.isConnected)return;
     if(issue){
-      status.textContent=issue;
+      // Keep the review action available, but do not print a disputed snapshot.
+      report.printIssue="인쇄 보류 · "+issue;
+      status.textContent=report.printIssue;
+      section.setAttribute("data-history-unverified","");
+      print.disabled=true;
       reload.focus();
       return;
     }
@@ -4285,6 +4307,7 @@ function quickHistory(db,day,onSaved,api,report,inputDay){
       if(!modal.open)return;
       report.error=saved&&!fresh?"수정 초안 저장 완료 · 다시 조회하세요.":quickHistoryError(db,fresh);
       if(!report.error){
+        report.printIssue="";
         report.finance=fresh.finance;
         report.stockLabel=quickHistoryStock(fresh);
         report.parties=fresh.parties;

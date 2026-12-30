@@ -2120,7 +2120,7 @@ body:has(#moneyDialog[open] #moneyClose[aria-keyshortcuts],#slipMemos[open] form
 #tradePreview.quickHistory :is([data-history-item],[data-history-hint]){display:block;color:var(--muted);margin-top:4px}
 #tradePreview.quickHistory [data-history-entry]{min-width:0;max-width:100%;padding:3px 0;border:0;background:transparent;color:var(--green);white-space:normal;overflow-wrap:anywhere;text-decoration:underline;text-align:left}
 @media screen{
- #tradePreview.quickHistory td[data-label="전표번호"]>span{display:none}
+ #tradePreview.quickHistory td[data-label="전표번호"]>span,#tradePreview.quickHistory [data-history-asof]{display:none}
  #tradePreview.quickHistory .quickRows tr:focus-within td{background:var(--selected)}
  #tradePreview.quickHistory :is([data-history-entry],[data-history-detail]):focus-visible{outline:2px solid var(--green);outline-offset:1px}
 }
@@ -2214,6 +2214,7 @@ body:has(#moneyDialog[open] #moneyClose[aria-keyshortcuts],#slipMemos[open] form
  #tradePreview.journalPrint .journalCompact td:nth-child(5){grid-column:1/-1;background:var(--soft)}
 }
 @media print{
+ #tradePreview.quickHistory .quickRows:is([data-history-unverified],[inert]){display:none}
  #tradePreview.quickHistory :is([data-history-favorite],[data-history-item],[data-history-entry],[data-history-hint],[data-edit-quick],[data-quick-review]){display:none}
  #dayList input[type=checkbox]{display:none}
  #tradePreview.journalPrint section+section{break-before:page;border:none}
