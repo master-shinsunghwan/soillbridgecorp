@@ -5528,7 +5528,8 @@ function saleKitLookup(db){
 
 export function voucherProducts(db,kind,partyId,selectedId=null){
   const visible=db.permissions.includes("erp_view");
-  const holds=visible&&kind==="sale"&&partyId?partyHoldBalances(db.holds,partyId):null;
+  const showHolds=visible&&kind==="sale"&&partyId;
+  const holds=showHolds?partyHoldBalances(db.holds??[],partyId):null;
   const profiles=new Map(visible?(db.itemProfiles||[]).map(p=>[p.code,p]):[]);
   const stock=new Map();
   if(visible)for(const s of db.stock){
@@ -5567,12 +5568,12 @@ export function voucherProducts(db,kind,partyId,selectedId=null){
         if(s.available>0)hasAvailable=true;
         availability="판매가능 "+money(s.available)+unit;
       }
-      const balance=holds?.get(s.id);
+      const balance=showHolds?holdBalanceFor(holds,s):undefined;
       const exclusions=[["창고 전체 홀딩",s.held],["출고예약",s.reserved],["검수 대기",s.blocked],["안전재고",s.safety]]
         .filter(([,qty])=>qty>0).map(([label,qty])=>label+" "+money(qty)+unit);
       return s.warehouse+" · 현재고 "+money(s.actual)+" · "+availability+
         (exclusions.length?" · 판매가능 제외 · "+exclusions.join(" / "):"")+
-        (balance?(balance.approved&&s.held>0?" · 홀딩 중 선택 매출처 ":" · 선택 매출처 ")+holdBalanceText(balance,unit):"");
+        (balance===null?" · "+holdWarning:balance?(balance.approved&&s.held>0?" · 홀딩 중 선택 매출처 ":" · 선택 매출처 ")+holdBalanceText(balance,unit):"");
     })||[];
     const info={labels,inventory};
     const alias=privateAliases?.get(id);
@@ -13485,16 +13486,61 @@ function bindDueDraft(form,payload,batch,db){
 // One shared editor keeps item lookup, private terms and stock selection identical on every row.
 // Mirror manual_stock for one warehouse at the last refresh. The server rechecks
 // under lock at posting time, so a shortage must never prevent saving a draft.
-function partyHoldBalances(holds,party,stockId=null){
-  const balances=new Map();
-  for(const h of holds||[]){
-    if(!h.stock_id||(stockId&&h.stock_id!==stockId)||h.party_id!==party||
-       !["approved","pending"].includes(h.status)||!/^\d+$/.test(h.remaining)||!BigInt(h.remaining))continue;
+const holdWarning="업체별 홀딩 확인 필요 · 재고를 다시 조회하세요.";
+
+// The server determines expiry at the same instant as stock. Count remaining
+// units across all customers before showing the selected customer's portion.
+function partyHoldBalances(holds,party,stocks,parties){
+  if(!uniqueEntryIds(holds))return null;
+  const totals=new Map(),balances=new Map();
+  for(const h of holds){
+    if(!h.stock_id||!h.party_id||stocks&&!stocks.has(h.stock_id)||parties&&!parties.get(h.party_id)||
+        !Number.isSafeInteger(h.quantity)||h.quantity<=0||!Number.isSafeInteger(h.remaining)||
+        h.remaining<0||h.remaining>h.quantity)return null;
+    if(h.state==="released"){
+      if(h.status!=="released")return null;
+      continue;
+    }
+    if(!["approved","pending"].includes(h.state))return null;
+    if(h.remaining===0){
+      if(h.status!=="used"||h.state!=="approved")return null;
+      continue;
+    }
+    if(h.status==="expired")continue;
+    if(h.status!==h.state)return null;
+    const qty=BigInt(h.remaining);
+    if(h.status==="approved")totals.set(h.stock_id,(totals.get(h.stock_id)||0n)+qty);
+    if(h.party_id!==party)continue;
     const balance=balances.get(h.stock_id)||{approved:0n,pending:0n};
-    balance[h.status]+=BigInt(h.remaining);
+    balance[h.status]+=qty;
     balances.set(h.stock_id,balance);
   }
-  return balances;
+  return {totals,balances};
+}
+
+function holdBalanceFor(index,stock){
+  if(!index||stock.held!==undefined&&(!knownStockCount(stock.held)||
+      BigInt(stock.held)!==(index.totals.get(stock.id)||0n)))return null;
+  return index.balances.get(stock.id);
+}
+
+function stockHoldsMatch(data,stocks){
+  if(!Array.isArray(data.parties))return false;
+  const index=partyHoldBalances(data.holds,null,stocks,uniqueRowsById(data.parties));
+  return !!index&&data.stock.every(s=>knownStockCount(s.held)&&BigInt(s.held)===(index.totals.get(s.id)||0n));
+}
+
+// The full list retains released and exhausted holds. Approval, release,
+// reservation and cancellation can change status or remaining, not identity.
+function holdsRetained(previous,fresh){
+  if(!previous.holds?.length)return true;
+  const before=uniqueRowsById(previous.stock);
+  if(!stockHoldsMatch(previous,before))return true; // Allow recovery from an invalid first load.
+  const current=uniqueRowsById(fresh.holds);
+  return previous.holds.every(h=>{
+    const next=current.get(h.id);
+    return next&&next.stock_id===h.stock_id&&next.party_id===h.party_id&&next.quantity===h.quantity;
+  });
 }
 
 function holdBalanceText({approved,pending},unit=""){
@@ -13510,7 +13556,8 @@ function manualHoldMessage(balance,unit){
 
 export function manualHoldHint(stock,kind,party,holds){
   if(!stock?.id||!party||!["sale","sale_return"].includes(kind))return "";
-  const balance=partyHoldBalances(holds,party,stock.id).get(stock.id);
+  const balance=holdBalanceFor(partyHoldBalances(holds,party),stock);
+  if(balance===null)return "\n"+holdWarning;
   return balance?"\n"+manualHoldMessage(balance,stock.unit):"";
 }
 
@@ -13620,19 +13667,20 @@ function manualLineStock(line,catalog,stocks,recipes){
 // warehouse item, separately from the quantity being sold.
 export function manualLineHoldHints(lines,kind,party,catalog,stocks,recipes,holds){
   const hints=new Map();
-  if(kind!=="sale"||!party||!stocks.size||!holds?.length)return hints;
+  if(kind!=="sale"||!party||!stocks.size)return hints;
   const balances=partyHoldBalances(holds,party);
   const seen=new Map();
   for(const line of lines){
     const stock=manualLineStock(line,catalog,stocks,recipes);
-    const balance=stock&&balances.get(line.manualStock);
-    if(!balance)continue;
+    if(!stock)continue;
+    const balance=holdBalanceFor(balances,stock);
+    if(balance===undefined)continue;
     if(seen.has(line.manualStock)){
       hints.delete(seen.get(line.manualStock));
       continue;
     }
     seen.set(line.manualStock,line);
-    hints.set(line,manualHoldMessage(balance,stock.unit));
+    hints.set(line,balance===null?holdWarning:manualHoldMessage(balance,stock.unit));
   }
   return hints;
 }
@@ -13843,6 +13891,10 @@ export function draftStockError(previous,fresh,party,kind,rows){
     return "재고 권한이 변경되었습니다. 장부를 다시 조회하세요.";
   if(!trades.includes(kind)||!tradePartyMatches(previous,fresh,party,kind,true))
     return "거래처와 거래 구분을 다시 확인하세요.";
+  return stockSelectionError(previous,fresh,rows);
+}
+
+function stockSelectionError(previous,fresh,rows){
   if(!fresh.finance||!uniqueEntryIds(fresh.stock)||!Array.isArray(fresh.holds)||!fresh.componentRecipes||
       typeof fresh.componentRecipes!=="object"||Array.isArray(fresh.componentRecipes))
     return "재고와 홀딩을 모두 조회하지 못했습니다.";
@@ -13884,12 +13936,14 @@ export function draftStockError(previous,fresh,party,kind,rows){
       return prefix+code+" 창고가 세트 본품으로 변경되었습니다. 장부만 선택한 뒤 구성품을 확인하세요.";
   }
   const locations=new Set();
-  for(const {warehouse,code} of fresh.stock){
+  for(const stock of fresh.stock){
+    if(!draftStockBalanced(stock))return "창고별 실재고와 판매가능 수량을 확인하세요.";
+    const {warehouse,code}=stock;
     const key=JSON.stringify([warehouse,code]);
     if(!warehouse||!code||locations.has(key))return "창고와 품목코드가 누락되거나 중복됐습니다. 다시 조회하세요.";
     locations.add(key);
   }
-  return "";
+  return stockHoldsMatch(fresh,stocks)&&holdsRetained(previous,fresh)?"":holdWarning;
 }
 
 export function manualStockPreview(stock,kind,qty,undo=false){
@@ -19951,7 +20005,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
               throw error;
             });
             if(!dialog.open||!reload.isConnected)return;
-            if(fresh.actor!==db.actor||!["erp_finance_view","erp_finance_write"].every(p=>fresh.permissions.includes(p)))
+            if(priceAccessError(db,fresh))
               throw Error("사용자 또는 반품 입력 권한을 확인할 수 없습니다. 다시 조회하세요.");
             if(!validClosingPeriods(fresh.finance?.closedPeriods))
               throw Error("정산 마감 기간을 확인하지 못했습니다. 반품 잔여를 다시 조회하세요.");
@@ -19959,10 +20013,15 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
                 !Array.isArray(fresh.parties)||
                 (fresh.permissions.includes("erp_manage")&&fresh.permissions.includes("erp_view")&&!Array.isArray(fresh.stock)))
               throw Error("원전표 목록과 마감 정보를 확인하지 못했습니다. 반품 잔여를 다시 조회하세요.");
-            if(!uniqueEntryIds(fresh.finance.entries))throw Error(invalidEntryIds);
-            const issue=sourceCatalogIssue(fresh);
+            const issue=linkReviewError(fresh.finance)||sourceCatalogIssue(fresh);
             if(issue)throw Error(issue);
+            // The picker can reopen even when this source was cancelled. Do not
+            // pass an inconsistent warehouse or hold list to the new selection.
             if(reselect){
+              if(fresh.permissions.includes("erp_view")&&fresh.permissions.includes("erp_manage")){
+                const error=stockSelectionError(db,fresh,[]);
+                if(error)throw Error(error);
+              }
               if(hasReturnSource(fresh,selection.kind,view.scope))returnSnapshot=fresh;
               else noSource.hidden=false;
             }
@@ -19973,15 +20032,11 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
             const changeNotice=voucherCatalogChange(r,db,fresh);
             if(changeNotice)throw Error(changeNotice+" 원전표를 다시 선택하세요.");
             if(f.manualStock){
-              const product=db.finance.products.find(p=>p.id===r.sku_id);
-              const selected=f.manualStock.value;
               if(!["erp_view","erp_manage"].every(p=>fresh.permissions.includes(p))||
-                  !Array.isArray(fresh.stock)||!fresh.componentRecipes||!product||
-                  !fresh.finance.products.some(p=>p.id===product.id&&p.code===product.code&&p.unit===product.unit)||
-                  entry.balju_line||entry.balju_link||entry.movement_id||
-                  selected&&(!fresh.stock.some(s=>s.id===selected&&s.code===product.code)||
-                    fresh.componentRecipes[selected]?.parts.length))
+                  entry.balju_line||entry.balju_link||entry.movement_id)
                 throw Error("창고·품목 또는 재고 반영 권한이 변경되었습니다. 원전표를 다시 선택하세요.");
+              const error=stockSelectionError(db,fresh,[{sku:r.sku_id,manualStock:f.manualStock.value}]);
+              if(error)throw Error(error);
               stockData=fresh;
               delete f.manualStock.dataset.sku;
             }

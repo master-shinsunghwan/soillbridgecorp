@@ -7507,6 +7507,7 @@ import {voucherProducts,privateStockTotals,privateItemOrder,privateItemSort,priv
   db.holds=[{stock_id:"main",party_id:"S1",status:"approved",remaining:4},
     {stock_id:"branch",party_id:"S1",status:"pending",remaining:2},
     {stock_id:"main",party_id:"S2",status:"approved",remaining:1}];
+  db.holds=db.holds.map((h,i)=>({...h,id:"H"+i,state:h.status,quantity:h.remaining}));
   const picker=voucherProducts(db,"sale","S1")[0];
   assert.deepEqual(picker[3].inventory,["본사 · 현재고 8 · 판매가능 2개 · 선택 매출처 확정 홀딩 4개 (판매가능에서 제외)",
     "지점 · 현재고 2 · 판매가능 0개 · 선택 매출처 승인 대기 2개 (미차감)"]);
@@ -7518,6 +7519,11 @@ import {voucherProducts,privateStockTotals,privateItemOrder,privateItemSort,priv
     {...s,held:0,reserved:"0",blocked:1,safety:1})};
   const [main,branch]=voucherProducts(splitStock,"sale","S1")[0][3].inventory;
   assert.match(main,/창고 전체 홀딩 5개 \/ 출고예약 1개 · 홀딩 중 선택 매출처 확정 홀딩 4개/);
+  for(const holds of [[...db.holds,db.holds[0]],db.holds.slice(0,2)]){
+    const [label]=voucherProducts({...splitStock,holds},"sale","S1")[0][3].inventory;
+    assert.match(label,/홀딩 확인 필요/);
+    assert.doesNotMatch(label,/확정 홀딩/);
+  }
   assert.match(branch,/검수 대기 1개 \/ 안전재고 1개 · 선택 매출처 승인 대기 2개/);
   assert.doesNotMatch(branch,/창고 전체 홀딩|출고예약/);
   const purchaseStock=voucherProducts(splitStock,"purchase","P1")[0][3].inventory.join(" ");
@@ -7922,21 +7928,29 @@ import {gradeReference,manualItemReference,manualPriceError,batchItemReference,b
   console.log("PASS purchase return ceiling respects available stock and unreturned quantity");
 }
 {
-  const stock={id:"warehouse-a",unit:"개"};
+  const stock={id:"warehouse-a",unit:"개",held:10};
   const hold={stock_id:stock.id,party_id:"s1",status:"approved",remaining:4,quantity:20};
   const holds=[hold,{...hold,remaining:2},{...hold,status:"pending",remaining:3},
     {...hold,party_id:"s2"},{...hold,stock_id:"warehouse-b"},
-    ...["expired","used","released"].map(status=>({...hold,status}))];
+    ...["expired","used","released"].map(status=>({...hold,status}))]
+    .map((h,i)=>({...h,id:"H"+i,state:["expired","used"].includes(h.status)?"approved":h.status,
+      remaining:h.status==="used"?0:h.remaining}));
   for(const kind of ["sale","sale_return"]){
     assert.match(manualHoldHint(stock,kind,"s1",holds),/확정 홀딩 6개.*승인 대기 3개/);
     assert.equal(manualHoldHint(stock,kind,"s3",holds),"");
     assert.equal(manualHoldHint(stock,kind,null,holds),"");
   }
   assert.equal(manualHoldHint(stock,"purchase","s1",holds),"");
+  for(const invalid of [[],null,[null],holds.slice(1),[...holds,holds[0]]]){
+    const hint=manualHoldHint(stock,"sale","s1",invalid);
+    assert.match(hint,/홀딩 확인 필요/);
+    assert.doesNotMatch(hint,/확정 홀딩/);
+  }
   console.log("PASS manual sales show only the current stock and party's active hold balances");
   const catalog=new Map([["pan",{code:"PAN"}]]);
-  const stocks=new Map([[stock.id,{...stock,code:"PAN"}],["warehouse-b",{code:"PAN",unit:"개"}]]);
+  const stocks=new Map([[stock.id,{...stock,code:"PAN"}],["warehouse-b",{id:"warehouse-b",code:"PAN",unit:"개",held:4}]]);
   const a={sku:"pan",manualStock:stock.id},b={sku:"pan",manualStock:"warehouse-b"},book={sku:"pan"};
+  assert.match(manualLineHoldHints([a],"sale","s1",catalog,stocks,{},[]).get(a),/홀딩 확인 필요/);
   const review=(rows,kind="sale",party="s1",kits)=>manualLineHoldHints(rows,kind,party,catalog,stocks,kits,holds);
   const hints=review([b,book,a]);
   assert.equal(hints.size,2);
@@ -7958,7 +7972,31 @@ import {gradeReference,manualItemReference,manualPriceError,batchItemReference,b
     parties:[{id:"S",trade_side:"sale"}],finance:{products:[item,lid]},stock:[a,b],holds:[],componentRecipes:{}};
   const rows=[{sku:"p",manualStock:"a"},{sku:"l",manualStock:"b"}];
   const check=(patch,lines=rows)=>draftStockError(db,{...db,...patch},"S","sale",lines);
-  assert.equal(check({stock:[{...a,held:6,available:6},b]}),"");
+  const hold={id:"h1",stock_id:"a",party_id:"S",state:"approved",status:"approved",quantity:8,remaining:6};
+  const stock=[{...a,held:6,available:6},b];
+  assert.equal(check({stock,holds:[hold]}),"");
+  const pending={...hold,id:"h2",status:"pending",state:"pending",remaining:8};
+  const parties=[...db.parties,{id:"other",trade_side:"sale"}];
+  const split=[{...hold,remaining:4},{...hold,id:"h3",party_id:"other",remaining:2},pending];
+  assert.equal(check({stock,parties,holds:[...split,{...hold,id:"h4",status:"expired"},
+    {...hold,id:"h5",status:"used",remaining:0},{...pending,id:"h6",state:"released",status:"released"}]}),"");
+  for(const holds of [[],[null],[hold,hold],[hold,pending,pending],split.slice(1),
+      ...[{id:""},{stock_id:"unknown"},{party_id:"unknown"},{quantity:5},{remaining:5},{remaining:-1},
+        {remaining:6.5},{state:"pending"},{status:"unknown"},{status:"used"},{status:"pending"}]
+        .map(change=>[{...hold,...change}])])
+    assert.match(check({stock,parties,holds}),/홀딩/);
+  const initial={...db,stock,parties,holds:split};
+  const update=patch=>draftStockError(initial,{...initial,...patch},"S","sale",rows);
+  assert.equal(update({holds:[...split].reverse()}),"");
+  assert.equal(update({holds:[...split.slice(0,2),{...pending,state:"approved",status:"approved"}],
+    stock:[{...a,held:14,available:-2},b]}),"");
+  assert.equal(update({holds:[{...split[0],remaining:2},...split.slice(1)],
+    stock:[{...a,held:4,reserved:2,available:6},b]}),"");
+  for(const holds of [split.slice(0,2),[...split.slice(0,2),{...pending,stock_id:"b"}],
+      [{...split[0],party_id:"other"},...split.slice(1)],[{...split[0],quantity:9},...split.slice(1)]])
+    assert.match(update({holds}),/홀딩/);
+  assert.equal(draftStockError({...initial,holds:[...split,pending]},initial,"S","sale",rows),"");
+  console.log("PASS manual stock reload matches active hold remainders across parties and excludes pending, used, expired and released holds");
   assert.match(check({stock:[a]}),/2번째 품목 · LID/);
   for(const change of [{warehouse:"외부"},{unit:"박스"},{code:"PAN"},{available:null}])
     assert.match(check({stock:[a,{...b,...change}]}),/2번째 품목/);
@@ -7966,7 +8004,8 @@ import {gradeReference,manualItemReference,manualPriceError,batchItemReference,b
   assert.match(check(kit),/세트 본품/);
   assert.equal(check(kit,[rows[0],{sku:"l"}]),"");
   const refreshKit=patch=>draftStockError({...db,...kit},{...db,...kit,...patch},"S","sale",[{sku:"l"}]);
-  assert.equal(refreshKit({stock:[{...a,held:4,available:8},b]}),"");
+  assert.equal(refreshKit({stock:[{...a,held:4,available:8},b],holds:[{...hold,remaining:4}]}),"");
+  assert.match(refreshKit({stock:[{...a,held:4,available:8},b],holds:[]}),/홀딩/);
   assert.equal(refreshKit({componentRecipes:{b:{parts:[]}}}),"");
   assert.equal(refreshKit({componentRecipes:{b:{parts:[{stock:"a",qty:4}]}}}),"");
   for(const patch of [{stock:[a]},{stock:[b]},{stock:[{...a,available:null},b]},{stock:[{...a,warehouse:"외부"},b]},
