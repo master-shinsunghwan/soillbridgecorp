@@ -4745,6 +4745,15 @@ import {closedDateChoice,copiedTradeDateChoice,rejectedTradeDay,tradeDateReview,
 {
   const a={id:"a",reference:"A1",state:"draft",trade_date:"2026-12-23",kind:"sale",party_id:"P",gross:1100};
   assert.match(previousDraftReview([a],a),/A1.*1,100원/);
+  const stockSlip={...a,sku_id:"S",manual_stock_id:"W",memo:"거래 적요",quantity:1,price:1000,tax:100,
+    item_note:"<창고 검수>",slip_note:"공통 사항",payment_plan:{method:"cash",book:"B"}};
+  const prior=previousDraftReview([stockSlip],stockSlip,new Map(),()=>"본창고",()=>"현금 장부");
+  assert.match(prior,/직전 품목 비고.*&lt;창고 검수&gt;/);
+  assert.match(prior,/직전 전표 참고사항.*공통 사항/);
+  assert.match(prior,/결제 예정.*현금 장부/);
+  assert.equal(prior.split("&lt;창고 검수&gt;").length,2);
+  assert.ok(!prior.includes("<창고 검수>"));
+  console.log("PASS stock slip review keeps item notes separate from voucher notes and planned payment");
   assert.equal(previousDraftReview([a],{...a,state:"posted"}),"");
   const cash={...a,kind:"income",book_id:"B",book:"<장부>",memo:"<배송비>"};
   const fields={book:{value:"B"},kind:{value:"income"},date:{value:a.trade_date},price:{value:"1100"},memo:{value:" <배송비> "}};

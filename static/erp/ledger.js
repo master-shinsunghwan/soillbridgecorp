@@ -15372,6 +15372,18 @@ export function copiedStatementItem(row,product,scope){
     taxBasis:{scope,qty,price,tax,method:"전표 복사",sourceDay:row.trade_date}};
 }
 
+const itemNoteField='<label hidden data-internal-note>품목 비고 · 내부용<input type="text" data-item-note maxlength="160" placeholder="이 품목에만 저장 · 명세서 제외"></label>';
+
+function bindItemNote(form){
+  const note=form.querySelector("[data-item-note]");
+  note.onkeydown=e=>{
+    if(e.key!=="Enter"||!plainEntryKey(e,true))return;
+    e.preventDefault();
+    if(!e.repeat)form.elements.reference.focus();
+  };
+  return note;
+}
+
 function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,{inspectHistory,linkData,linkedReturnNote,priceContext,entryOffers},focusSlipField,copyExtras,refreshInput,verifyPrice,verifyTax,finishAmount){
   const hasExemptTax=row=>taxFreeItems.has(row.sku)&&/^\d{1,12}$/.test(row.tax)&&Number(row.tax)>0;
   let catalog,lineSpecs;
@@ -15414,7 +15426,7 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,{i
     stockById=new Map(snapshot.stock.map(s=>[s.id,s]));
     for(const row of lines)if(row.manualStock)row.warehouse=warehouseOption(stockById.get(row.manualStock));
   }
-  const note=form.querySelector("[data-item-note]");
+  const note=bindItemNote(form);
   const taxNote=form.querySelector("[data-tax-note]");
   const batchNotes=form.querySelector("[data-exempt-notes]");
   const taxButtons=form.querySelectorAll("[data-blank-taxes]");
@@ -15516,12 +15528,6 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,{i
     form.oninput();
     note.focus();
     finishTaxReview();
-  };
-  note.onkeydown=e=>{
-    if(e.key==="Enter"&&!e.ctrlKey&&!e.altKey&&!e.shiftKey&&!e.isComposing){
-      e.preventDefault();
-      if(!e.repeat)f.reference.focus();
-    }
   };
   const display=$("manualLineDisplay");
   const find=$("findItem"),findTitle=find?.title;
@@ -20076,7 +20082,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
           '<button type="button" id="previewManualItems" aria-haspopup="dialog" aria-keyshortcuts="F9" hidden>명세 미리보기 (F9)</button>'+
           '<label class="priceCheck" hidden><input type="checkbox" id="manualVoucher" checked>한 전표로 저장 · 해제하면 품목별로 분리</label>'+
           '<div id="manualLineDisplay" role="group" aria-label="품목 목록 표시" hidden><strong></strong><span data-slip-display></span></div>'+
-          '<label hidden data-internal-note>품목 비고 · 내부용<input type="text" data-item-note maxlength="160" placeholder="이 품목에만 저장 · 명세서 제외"></label>'+
+          itemNoteField+
           '<button type="button" data-zero-exempt hidden title="선택한 면세 표시 품목의 빈 세액만 입력합니다. 단가와 비고는 유지합니다.">면세 품목 · 세액 0원 입력</button>'+
           '<button type="button" data-tax-note hidden title="세액은 변경하지 않고 내부 비고에만 입력합니다">면세 비고 입력</button>'+
           '<button type="button" data-exempt-notes hidden title="품목대장 면세 표시 중 세액이 비어 있거나 0원인 행만 적용합니다. 세액과 기존 비고는 유지합니다."></button>'+
@@ -20084,6 +20090,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
           '<button type="button" data-blank-taxes="truncate" hidden title="품목별 계산 · 면세 표시와 입력된 세액은 유지합니다."></button>'+
           '<button type="button" data-blank-taxes="zero" hidden title="품목대장 면세 표시 중 빈 세액만 0원으로 채웁니다. 기존 세액과 비고는 유지합니다."></button>'+
           '<section id="manualItemList" hidden aria-label="품목별 초안" aria-keyshortcuts="F2 F5"></section>';
+        if(movementEntry&&!needsBook)html+=itemNoteField;
         html+='<div data-repeat-options><label class="priceCheck"><input type="checkbox" data-continue-entry'+(quickDay?' data-quick-repeat':'')+'>초안 저장 후 연속 입력</label>'+
           '<small>거래일·구분·'+(isCash()?"장부":"거래처")+'를 이어 받습니다. 전표번호는 매번 새로 지정합니다. 적요와 고정 상태는 다음 전표로 이어지지 않습니다.'+
           (allowStock?' 다음 전표의 품목과 재고 반영 창고는 다시 선택하세요.':'')+'</small>'+
@@ -21483,6 +21490,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     const updatePayment=form.elements.planBook?bindPaymentFields(true,null,planDb):null;
     const planBalance=form.querySelector("[data-plan-balance]");
     const updateDue=batch&&$("setDuePlan")?bindDueDraft(form,payload,batch,db):null;
+    const movementNote=movementEntry&&!needsBook?bindItemNote(form):null;
     const movementPhrase=movementEntry?source=>selectMemoSource(form.elements.memo,historyDb,source):null;
     const updateDescription=$("findDescription")?
       bindDescription(form,historyDb,api,terms,reviewSide,movementPhrase):null;
@@ -21921,6 +21929,13 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
           if(terms.notice.textContent!==text)terms.notice.textContent=text;
         }
         const scopeKey=missing?null:taxScope(f);
+        if(movementNote){
+          // A stock-ledger note belongs only to the current party, direction and product.
+          const scope=!missing&&!charge&&f.sku.value?scopeKey:"";
+          if(!scope||movementNote.dataset.scope!==scope)movementNote.value="";
+          movementNote.dataset.scope=scope;
+          movementNote.parentElement.hidden=movementNote.disabled=!scope;
+        }
         terms.priceBasis=retainedPriceBasis(terms.priceBasis,scopeKey,f.price.value);
         const review=scopeKey&&terms.priceBasis&&terms.priceBasis.scope!==scopeKey;
         terms.priceHint.hidden=!review;
@@ -23029,6 +23044,11 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         data.manualLines[Number(box.dataset.priceRow)].priceChecked="yes";
     }
     if(batch&&!batch.collect(data))return;
+    if(!batch&&data.sku&&data.party&&!data.costType){
+      const note=form.querySelector("[data-item-note]");
+      if(note&&!note.disabled&&note.dataset.scope===taxScope(form.elements)&&note.value.trim())
+        data.itemNote=note.value.trim();
+    }
     if(form.elements.tax?.hasAttribute("data-round-trade")&&!data.costType){
       for(const [index,row] of [data,...(data.extraItems||[])].entries()){
         const change=roundItemGross(row.qty,row.price,row.tax,taxFreeItems.has(row.sku));
