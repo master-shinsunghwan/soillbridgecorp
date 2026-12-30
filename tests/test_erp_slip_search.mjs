@@ -2886,7 +2886,26 @@ import {calculatorAmount,calculatorKey,categoryPrefix,categoryPickerRevision,cat
   }
   console.log("PASS bulk item selection caps new rows at ten and preserves partial manual input");
 }
-import {taxFreeProductIds,emptyExemptNotes} from "../static/erp/ledger.js";
+import {taxFreeProductIds,singleExemptActions,emptyExemptNotes} from "../static/erp/ledger.js";
+{
+  const field=value=>({value});
+  const f={kind:field("purchase"),party:field("B"),sku:field("PAN"),costType:field(""),
+    qty:field("3"),price:field("3000"),tax:{value:"",validity:{badInput:false}}};
+  const check=(fields={},note="")=>singleExemptActions({...f,...fields},field(note),new Set(["PAN"]));
+  const neither={zero:false,annotate:false};
+  assert.deepEqual(check(),{zero:true,annotate:true});
+  assert.deepEqual(check({kind:field("sale")},"창고 비고"),{zero:true,annotate:false});
+  assert.deepEqual(check({qty:field("")}),{zero:false,annotate:true});
+  for(const changed of [{sku:field("LID")},{costType:field("fee")},{party:field("")},
+    {kind:field("sale_return")},{tax:{value:"",validity:{badInput:true}}}])
+    assert.deepEqual(check(changed),neither);
+  f.tax.value="0";
+  assert.deepEqual(check(),{zero:false,annotate:true});
+  assert.deepEqual(check({},"면세"),neither);
+  f.tax.value="100";
+  assert.deepEqual(check(),neither);
+  console.log("PASS single exempt item edits preserve existing tax and private notes independently");
+}
 {
   const rows=[{sku:"a",tax:""},{sku:"a",tax:"0"},{sku:"a",tax:"15"},
     {sku:"a",tax:"0",itemNote:"직접 입력"},{sku:"b",tax:"0"},{sku:"a",tax:"-1"}];

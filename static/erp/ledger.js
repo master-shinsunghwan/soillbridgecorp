@@ -15384,6 +15384,79 @@ function bindItemNote(form){
   return note;
 }
 
+const itemNoteControls=itemNoteField+
+  '<button type="button" data-zero-exempt hidden title="선택한 면세 표시 품목의 빈 세액만 입력합니다. 단가와 비고는 유지합니다.">면세 품목 · 세액 0원 입력</button>'+
+  '<button type="button" data-tax-note hidden title="세액은 변경하지 않고 내부 비고에만 입력합니다">면세 비고 입력</button>';
+
+export function singleExemptActions(f,note,taxFreeItems){
+  const eligible=trades.includes(f.kind.value)&&!!f.party.value&&!f.costType.value&&
+    !f.sku.disabled&&taxFreeItems.has(f.sku.value)&&!f.tax.validity.badInput;
+  return {
+    zero:eligible&&!f.tax.disabled&&!f.tax.readOnly&&f.tax.value===""&&
+      /^[1-9]\d{0,7}$/.test(f.qty.value)&&/^[1-9]\d{0,11}$/.test(f.price.value),
+    annotate:eligible&&!note.disabled&&!note.value&&emptyOrZeroTax(f.tax.value)
+  };
+}
+
+function bindItemTax(form,note,taxFreeItems,verifyTax,currentIndex=()=>0,skuAt){
+  const f=form.elements,save=$("moneySubmit");
+  const taxNote=form.querySelector("[data-tax-note]");
+  // Opening a second dialog invalidates an in-flight tax check. Defer only
+  // the last requested review or calculator until the verified edit has landed.
+  let pendingTax=null;
+  async function checkTaxItems(button,indices){
+    if(!indices.length||save.disabled||button.hasAttribute("data-price-checking"))return false;
+    const current=currentIndex();
+    const targets=indices.map(index=>({index,sku:index===current?f.sku.value:skuAt(index)}));
+    const scope=taxScope(f),before=[f.qty.value,f.price.value,f.tax.value,note.value];
+    const check=pendingTax={button};
+    const ok=await verifyTax(button,targets);
+    if(check!==pendingTax)return false;
+    const valid=ok&&current===currentIndex()&&taxScope(f)===scope&&
+      [f.qty.value,f.price.value,f.tax.value,note.value].every((v,i)=>v===before[i]);
+    if(!valid)pendingTax=null;
+    return valid;
+  }
+  function deferTaxReview(target){
+    if(!pendingTax?.button.hasAttribute("data-price-checking"))return false;
+    pendingTax.review=target;
+    const status=form.querySelector("[data-tax-check]");
+    const action=target.id==="previewManualItems"?"명세 미리보기를":target.id==="sortManualItems"?"순서 변경을":
+      target.id==="pricePad"?"단가 계산기를":"세액 계산을";
+    if(status)status.textContent="과세 구분을 확인한 뒤 "+action+" 엽니다.";
+    return true;
+  }
+  function finishTaxReview(){
+    const review=pendingTax?.review;
+    pendingTax=null;
+    if(review?.isConnected&&!review.hidden&&!review.disabled)review.click();
+  }
+  const zeroTax=form.querySelector("[data-zero-exempt]");
+  const actions=()=>singleExemptActions(f,note,taxFreeItems);
+  zeroTax.onclick=async()=>{
+    if(!actions().zero||!await checkTaxItems(zeroTax,[currentIndex()])||!actions().zero)return;
+    f.tax.value="0";
+    f.tax.dispatchEvent(new Event("input",{bubbles:true}));
+    f.tax.focus();
+    f.tax.select();
+    finishTaxReview();
+  };
+  taxNote.onclick=async()=>{
+    if(!actions().annotate||!await checkTaxItems(taxNote,[currentIndex()])||!actions().annotate)return;
+    note.value="면세";
+    form.oninput();
+    note.focus();
+    finishTaxReview();
+  };
+  function updateItemTax(){
+    const {zero,annotate}=actions();
+    zeroTax.hidden=!zero;
+    taxNote.hidden=!annotate;
+    note.placeholder=taxNote.hidden?"이 품목에만 저장 · 명세서 제외":"면세 품목 · 내부 비고 선택 입력";
+  }
+  return {updateItemTax,checkTaxItems,deferTaxReview,finishTaxReview};
+}
+
 function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,{inspectHistory,linkData,linkedReturnNote,priceContext,entryOffers},focusSlipField,copyExtras,refreshInput,verifyPrice,verifyTax,finishAmount){
   const hasExemptTax=row=>taxFreeItems.has(row.sku)&&/^\d{1,12}$/.test(row.tax)&&Number(row.tax)>0;
   let catalog,lineSpecs;
@@ -15427,39 +15500,14 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,{i
     for(const row of lines)if(row.manualStock)row.warehouse=warehouseOption(stockById.get(row.manualStock));
   }
   const note=bindItemNote(form);
-  const taxNote=form.querySelector("[data-tax-note]");
+  const {updateItemTax,checkTaxItems,deferTaxReview,finishTaxReview}=
+    bindItemTax(form,note,taxFreeItems,verifyTax,()=>current,index=>lines[index].sku);
   const batchNotes=form.querySelector("[data-exempt-notes]");
   const taxButtons=form.querySelectorAll("[data-blank-taxes]");
   function taxTargets(mode){
     if(lines.length<2||!["purchase","sale"].includes(f.kind.value)||!f.party.value||f.costType.value||
         f.tax.disabled||f.tax.readOnly)return [];
     return blankTradeTaxes(lines,taxFreeItems,mode,f.tax.validity.badInput?current:-1);
-  }
-  // Opening a second dialog invalidates an in-flight tax check. Defer only
-  // the last requested review or calculator until the verified edit has landed.
-  let pendingTax=null;
-  async function checkTaxItems(button,indices){
-    if(!indices.length||save.disabled||button.hasAttribute("data-price-checking"))return false;
-    const targets=indices.map(index=>({index,sku:index===current?f.sku.value:lines[index].sku}));
-    const check=pendingTax={button};
-    const ok=await verifyTax(button,targets);
-    if(check!==pendingTax)return false;
-    if(!ok)pendingTax=null;
-    return ok;
-  }
-  function deferTaxReview(target){
-    if(!pendingTax?.button.hasAttribute("data-price-checking"))return false;
-    pendingTax.review=target;
-    const status=form.querySelector("[data-tax-check]");
-    const action=target===preview?"명세 미리보기를":target===sort?"순서 변경을":
-      target.id==="pricePad"?"단가 계산기를":"세액 계산을";
-    if(status)status.textContent="과세 구분을 확인한 뒤 "+action+" 엽니다.";
-    return true;
-  }
-  function finishTaxReview(){
-    const review=pendingTax?.review;
-    pendingTax=null;
-    if(review?.isConnected&&!review.hidden&&!review.disabled)review.click();
   }
   for(const button of taxButtons)button.onclick=async()=>{
     if(save.disabled)return;
@@ -15505,28 +15553,6 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,{i
       else lines[i].itemNote="면세";
     }
     form.oninput();
-    finishTaxReview();
-  };
-  const zeroTax=form.querySelector("[data-zero-exempt]");
-  function canEnterZero(){
-    return ["purchase","sale"].includes(f.kind.value)&&!!f.party.value&&!f.costType.value&&
-      taxFreeItems.has(f.sku.value)&&!f.tax.disabled&&!f.tax.readOnly&&!f.tax.value&&!f.tax.validity.badInput&&
-      /^[1-9]\d{0,7}$/.test(f.qty.value)&&/^[1-9]\d{0,11}$/.test(f.price.value);
-  }
-  zeroTax.onclick=async()=>{
-    if(!canEnterZero()||!await checkTaxItems(zeroTax,[current]))return;
-    f.tax.value="0";
-    f.tax.dispatchEvent(new Event("input",{bubbles:true}));
-    f.tax.focus();
-    f.tax.select();
-    finishTaxReview();
-  };
-  taxNote.onclick=async()=>{
-    if(note.disabled||note.value||!taxFreeItems.has(f.sku.value)||f.tax.validity.badInput||!emptyOrZeroTax(f.tax.value))return;
-    if(!await checkTaxItems(taxNote,[current]))return;
-    note.value="면세";
-    form.oninput();
-    note.focus();
     finishTaxReview();
   };
   const display=$("manualLineDisplay");
@@ -16028,10 +16054,7 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,{i
       note.dataset.sku=f.sku.value;
     }
     note.parentElement.hidden=note.disabled=!f.sku.value||!!f.costType.value;
-    const exempt=!note.disabled&&taxFreeItems.has(f.sku.value);
-    zeroTax.hidden=!canEnterZero();
-    taxNote.hidden=!exempt||!!note.value||!emptyOrZeroTax(f.tax.value)||f.tax.validity.badInput;
-    note.placeholder=taxNote.hidden?"이 품목에만 저장 · 명세서 제외":"면세 품목 · 내부 비고 선택 입력";
+    updateItemTax();
     const key=supplyKey();
     supplyField.disabled=!f.party.value||!f.sku.value||!!f.costType.value;
     supplyField.parentElement.hidden=supplyField.disabled;
@@ -20082,15 +20105,13 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
           '<button type="button" id="previewManualItems" aria-haspopup="dialog" aria-keyshortcuts="F9" hidden>명세 미리보기 (F9)</button>'+
           '<label class="priceCheck" hidden><input type="checkbox" id="manualVoucher" checked>한 전표로 저장 · 해제하면 품목별로 분리</label>'+
           '<div id="manualLineDisplay" role="group" aria-label="품목 목록 표시" hidden><strong></strong><span data-slip-display></span></div>'+
-          itemNoteField+
-          '<button type="button" data-zero-exempt hidden title="선택한 면세 표시 품목의 빈 세액만 입력합니다. 단가와 비고는 유지합니다.">면세 품목 · 세액 0원 입력</button>'+
-          '<button type="button" data-tax-note hidden title="세액은 변경하지 않고 내부 비고에만 입력합니다">면세 비고 입력</button>'+
+          itemNoteControls+
           '<button type="button" data-exempt-notes hidden title="품목대장 면세 표시 중 세액이 비어 있거나 0원인 행만 적용합니다. 세액과 기존 비고는 유지합니다."></button>'+
           '<button type="button" data-blank-taxes="round" hidden title="품목별 계산 · 면세 표시와 입력된 세액은 유지합니다."></button>'+
           '<button type="button" data-blank-taxes="truncate" hidden title="품목별 계산 · 면세 표시와 입력된 세액은 유지합니다."></button>'+
           '<button type="button" data-blank-taxes="zero" hidden title="품목대장 면세 표시 중 빈 세액만 0원으로 채웁니다. 기존 세액과 비고는 유지합니다."></button>'+
           '<section id="manualItemList" hidden aria-label="품목별 초안" aria-keyshortcuts="F2 F5"></section>';
-        if(movementEntry&&!needsBook)html+=itemNoteField;
+        if(movementEntry&&!needsBook)html+=itemNoteControls;
         html+='<div data-repeat-options><label class="priceCheck"><input type="checkbox" data-continue-entry'+(quickDay?' data-quick-repeat':'')+'>초안 저장 후 연속 입력</label>'+
           '<small>거래일·구분·'+(isCash()?"장부":"거래처")+'를 이어 받습니다. 전표번호는 매번 새로 지정합니다. 적요와 고정 상태는 다음 전표로 이어지지 않습니다.'+
           (allowStock?' 다음 전표의 품목과 재고 반영 창고는 다시 선택하세요.':'')+'</small>'+
@@ -21491,6 +21512,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     const planBalance=form.querySelector("[data-plan-balance]");
     const updateDue=batch&&$("setDuePlan")?bindDueDraft(form,payload,batch,db):null;
     const movementNote=movementEntry&&!needsBook?bindItemNote(form):null;
+    const movementTax=movementNote?bindItemTax(form,movementNote,taxFreeItems,verifyTax):null;
     const movementPhrase=movementEntry?source=>selectMemoSource(form.elements.memo,historyDb,source):null;
     const updateDescription=$("findDescription")?
       bindDescription(form,historyDb,api,terms,reviewSide,movementPhrase):null;
@@ -21523,7 +21545,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         if(basis)terms.taxBasis={...basis,method:"전표 복사",sourceDay:r.trade_date};
       }
       calculate.onclick=()=>{
-        if(batch?.deferTaxReview(calculate))return;
+        if((batch||movementTax)?.deferTaxReview(calculate))return;
         // F4 opens the dialog before blur. Snapshot the same tax as a button click.
         finishAmount();
         openManualAmounts(form,terms,taxFreeItems.has(form.elements.sku.value),batch,verifyTax);
@@ -21569,7 +21591,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     };
     const pad=$("pricePad");
     if(pad)pad.onclick=()=>{
-      if(batch?.deferTaxReview(pad))return;
+      if((batch||movementTax)?.deferTaxReview(pad))return;
       const f=form.elements;
       const cashBook=needsBook&&!connected&&f.date.validity.valid&&!form.querySelector("[data-refresh-cash-balance]:disabled")?
         balanceDb.finance.books.find(b=>b.id===f.book.value&&b.opening_date<=f.date.value):null;
@@ -21935,6 +21957,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
           if(!scope||movementNote.dataset.scope!==scope)movementNote.value="";
           movementNote.dataset.scope=scope;
           movementNote.parentElement.hidden=movementNote.disabled=!scope;
+          movementTax.updateItemTax();
         }
         terms.priceBasis=retainedPriceBasis(terms.priceBasis,scopeKey,f.price.value);
         const review=scopeKey&&terms.priceBasis&&terms.priceBasis.scope!==scopeKey;
