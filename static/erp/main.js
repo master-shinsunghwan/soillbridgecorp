@@ -3,7 +3,7 @@ import * as lucide from "/lucide/dist/esm/lucide.js";
 import {orderInputLimit,checkedInventoryHolds,ledgerUI,setParentVouchers,ledgerEntryShortcut,copySelectedSlips,journalCopyBook,partyInfo,showEntryHistory,discardedPreview,movementTradeDefaults,slipMemos,privateSlipAction,warehouseKitCapacity,voucherStockLabels} from "./ledger.js";
 import {alignLedgerSelection,menus,tree,daybook,journalActionKey,focusJournalTree,setPeriod,bindSearchInput,bindColumns,columnRow,matchesColumns,slipSearch,productPrint,productTypeMatch,itemReport,checkedPartyBalances,productAliasIndex,productAliases,productBrandMatch,productCatalogMatch,openBookFavorites,ledgerMatcher,bindLookupSteps} from "./desktop.js";
 import {componentPreview,componentFulfilment,orderVouchers,voucherReview,journalVoucherReview,sortVoucherReview,voucherAmounts,shippingState,orderMatches,orderRowSearch,transferRowSearch,orderStatus,orderStateMarkup,orderReturnLimit,reviewedOrderReturn,sortOrderRows,copyOrder,
-  movementPostingTone,movementPreferences,movementScope,movementPrintRows,movementFields,movementField,isMovementPrice,movementMeasure} from "./stock.js";
+  movementPostingTone,movementPreferences,movementScope,movementPrintRows,movementFields,movementField,movementSortFields,movementSort,isMovementPrice,movementMeasure} from "./stock.js";
 import {rankPreview,gradeSettingsDialog,suggestedGrades,movementColumnOrder,bindMovementColumns} from "./desktop.js";
 import {stockReport,journalReceipt,journalStatements,compareStatements} from "./reports.js";
 import {orderImport} from "./order-import.js";
@@ -437,6 +437,8 @@ function card(r,i,fields,measure) {
     if(view().transfers&&r.unlinked_transfer_in)sub=stamp(r.created_at)+" · 출고 미연결 → "+s.warehouse;
     if(!view().transfers&&!view().losses){
       const field=movementField(view().moveField);
+      if(view().moveOrder?.startsWith("party"))sub+=" · "+(r.party?[r.party,r.party_code].filter(Boolean).join(" · "):"거래처 없음");
+      if(view().moveOrder?.startsWith("direction"))sub+=" · 실물 "+(r.delta>0?"입고":r.delta<0?"출고":"변동 없음");
       if(posting&&field.key==="note"){
         if(r.line_ref)sub+=" · "+r.line_ref;
       }else sub+=" · "+field.label+" "+(field.read(r,s,profileOf(s))||"—");
@@ -566,6 +568,45 @@ function detail(r) {
     ${kit?`<span data-kit-capacity>${escapeHTML(kit)}</span>`:""}</div>` : "";
   return summary+desc+(actions?'<div class="buttons">'+actions+"</div>":"");
 }
+function bindMovementSort(v,fields,sorting,columns,order){
+  const picker=document.createElement("select");
+  picker.id="moveSort";
+  picker.setAttribute("aria-label","수불부 정렬");
+  picker.add(new Option("기본 순서",""));
+  $("moveScope").after(picker);
+  for(const {key,label,column,options} of fields){
+    const asc=key+"Asc",desc=key+"Desc";
+    picker.add(new Option(options?.[0]||label+" ↑",asc));
+    picker.add(new Option(options?.[1]||label+" ↓",desc));
+    const heading=columns[order.indexOf(column)];
+    if(!heading)continue;
+    const direction=sorting?.key===key?sorting.sort:null;
+    if(direction)heading.setAttribute("aria-sort",direction);
+    const toggle=document.createElement("button");
+    toggle.type="button";
+    toggle.dataset.moveSort=key;
+    if(key==="price")toggle.dataset.movePriceSort="";
+    toggle.textContent=heading.textContent;
+    const next=direction==="ascending"?1:0;
+    toggle.setAttribute("aria-label",(options?.[next]||label+(next?" 내림차순":" 오름차순"))+" 정렬");
+    toggle.onclick=()=>{
+      picker.value=direction==="ascending"?desc:asc;
+      picker.dispatchEvent(new Event("change"));
+      $("list").querySelector('[data-move-sort="'+key+'"]')?.focus({preventScroll:true});
+    };
+    heading.replaceChildren(toggle);
+  }
+  picker.value=sorting?sorting.key+(sorting.sort==="ascending"?"Asc":"Desc"):"";
+  picker.onchange=()=>{
+    const price=isMovementPrice(picker.value);
+    if(price)v.moveMeasure=picker.value;
+    else if(isMovementPrice(v.moveMeasure))v.moveMeasure="price";
+    v.moveOrder=price?"":picker.value;
+    v.scroll=0;
+    draw();
+    $("moveSort").focus({preventScroll:true});
+  };
+}
 function prepareMovementFields(v){
   $("moveField")?.remove();
   $("moveMeasure")?.remove();
@@ -577,6 +618,7 @@ function prepareMovementFields(v){
     v.columnLocks=[];
     v.moveField="note";
     v.moveMeasure="";
+    v.moveOrder="";
     try{v.moveField=movementField(localStorage.getItem(key)).key;}catch{}
   }
   const select=document.createElement("select");
@@ -739,7 +781,9 @@ function draw(){
     });
   }
   if(active==="orders")sortOrderRows(records,v.orderSort,v.shipping);
-  if(measure?.compare)records.sort(measure.compare);
+  const sortFields=fieldSelect?movementSortFields(v.moveField,v.moveMeasure):[];
+  const sorting=movementSort(sortFields,measure?.sort?v.moveMeasure:v.moveOrder,measure);
+  if(sorting)records.sort(sorting.compare);
   const [headers,rawRows]=grid(measure);
   const rows=[];
   records=records.filter((r,i)=>{
@@ -988,7 +1032,7 @@ function draw(){
           copy[3]=item(records[i]).code+" · "+row[3];
           return copy;
         });
-        const hints=[v.moveField==="specification"?"규격은 현재 품목대장 기준입니다.":"",measure?.hint];
+        const hints=[v.moveField==="specification"?"규격은 현재 품목대장 기준입니다.":"",measure?.hint,sorting?.hint];
         printMovements("재고 수불부",headers,printable,records.indexOf(selected),hints.filter(Boolean).join(" "),v.printSelection);
       };
     }
@@ -1026,24 +1070,11 @@ function draw(){
   if(fieldSelect){
     bindMovementSelection(v);
     const columns=$("list").querySelectorAll("thead tr:first-child th");
+    bindMovementSort(v,sortFields,sorting,columns,order);
     const first=headers.length-(measure?2:1);
     for(const [offset,control] of [fieldSelect,measureSelect].entries()){
       const column=first+offset,heading=columns[order.indexOf(column)];
       if(heading){
-        if(control===measureSelect&&isMovementPrice(control.value)){
-          if(measure.sort)heading.setAttribute("aria-sort",measure.sort);
-          const toggle=document.createElement("button");
-          toggle.type="button";
-          toggle.dataset.movePriceSort="";
-          toggle.textContent=heading.textContent;
-          toggle.setAttribute("aria-label","원전표 단가 "+(measure.sort==="ascending"?"내림차순":"오름차순")+" 정렬");
-          toggle.onclick=()=>{
-            control.value=measure.sort==="ascending"?"priceDesc":"priceAsc";
-            control.dispatchEvent(new Event("change"));
-            $("list").querySelector("[data-move-price-sort]")?.focus({preventScroll:true});
-          };
-          heading.replaceChildren(toggle);
-        }
         heading.title=control.title+" · 오른쪽 버튼으로 변경";
         heading.oncontextmenu=event=>{
           event.preventDefault();
@@ -1054,6 +1085,8 @@ function draw(){
       control.onchange=()=>{
         const keepPriceFilter=control===measureSelect&&isMovementPrice(v.moveMeasure)&&isMovementPrice(control.value);
         v[control.id]=control.value;
+        if(control===measureSelect&&isMovementPrice(control.value)&&control.value!=="price")v.moveOrder="";
+        if(control===fieldSelect&&v.moveOrder?.startsWith("note"))v.moveOrder="";
         if(control===fieldSelect){
           try{localStorage.setItem("erp.moveField."+db.actor,v.moveField);}catch{}
         }

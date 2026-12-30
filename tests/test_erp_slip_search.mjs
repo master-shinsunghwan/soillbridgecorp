@@ -1,4 +1,4 @@
-import {componentNeeds,movementScope,movementPrintRows,movementFields,movementField,movementMeasure} from "../static/erp/stock.js";
+import {componentNeeds,movementScope,movementPrintRows,movementFields,movementField,movementSortFields,movementSort,movementMeasure} from "../static/erp/stock.js";
 import assert from "node:assert/strict";
 import {manualActionDetail,manualPreviewCategories,manualPreviewMarks,manualPreviewNote,manualPreviewPayment,manualListShortcut,quickItemShortcut,quickItemQuery,quickCashChange,quickCashSplit,manualLineBlocker,manualAppendInvalid} from "../static/erp/ledger.js";
 import {historyStockDetails,journalEntryIndex,checkedPartyBalances,ledgerSelectionTop,alignLedgerSelection} from "../static/erp/desktop.js";
@@ -3506,6 +3506,20 @@ import {slipLineTable,slipQuantities,slipColumns,slipPrintTitle,singlePrintItem,
   assert.deepEqual([...list].sort(desc.compare).map(desc.read),[1600,150,0,"",""]);
   assert.equal(desc.compare(move,{...move}),0);
   assert.equal(desc.compare(list[0],list[4]),0);
+  const fields=movementSortFields("note","priceDesc");
+  const rows=[{quantity:12,delta:-12,party:"상사10",note:"",created_at:"2026-12-02T00:30:00+09:00"},
+    {quantity:2,delta:0,party:"상사2",note:"나",created_at:"2026-12-01T17:00:00Z"},
+    {quantity:2,delta:2,party:"",note:"가",created_at:"2026-11-03T10:00:00Z"}];
+  for(const [key,indices] of [["qtyAsc",[1,2,0]],["qtyDesc",[0,1,2]],["partyAsc",[1,0,2]],
+    ["directionAsc",[2,0,1]],["directionDesc",[0,2,1]],["partyDesc",[0,1,2]],["noteDesc",[1,2,0]],["timeDesc",[1,0,2]]]){
+    assert.deepEqual([...rows].sort(movementSort(fields,key).compare),indices.map(i=>rows[i]));
+  }
+  const sameParty=[{party:"동일",party_code:"S1"},{party:"동일",party_code:"P1"}];
+  assert.deepEqual([...sameParty].sort(movementSort(fields,"partyAsc").compare),[sameParty[1],sameParty[0]]);
+  assert.equal(movementSort(fields,"priceDesc",desc).compare,desc.compare);
+  assert.equal(movementSort(fields,"priceDesc",price),null);
+  assert.equal(movementSort(movementSortFields("code","tax"),"noteAsc"),null);
+  assert.equal(movementSort(movementSortFields("code","tax"),"priceDesc",desc),null);
   for(const key of ["price","priceAsc","priceDesc"]){
     assert.equal(movementMeasure({...source,permissions:["erp_view"]},key),null);
     assert.equal(movementMeasure({...source,finance:null},key),null);

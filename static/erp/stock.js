@@ -24,6 +24,35 @@ export const movementField=key=>movementFields.find(field=>field.key===key)||mov
 
 export const isMovementPrice=key=>["price","priceAsc","priceDesc"].includes(key);
 
+export function movementSortFields(field,measureKey){
+  const fields=[
+    {key:"time",label:"일시",column:0,read:r=>Date.parse(r.created_at)},
+    {key:"direction",label:"입출구분",column:1,read:r=>r.delta>0?0:r.delta<0?1:null,options:["입고 먼저","출고 먼저"]},
+    {key:"party",label:"거래처",column:4,read:r=>r.party},
+    {key:"qty",label:"처리량",column:5,read:r=>r.quantity}
+  ];
+  if(field==="note")fields.push({key:"note",label:"비고",column:9,read:r=>r.note});
+  if(isMovementPrice(measureKey))fields.push({key:"price",label:"원전표 단가",column:10});
+  return fields;
+}
+
+export function movementSort(fields,key,measure){
+  const field=fields.find(f=>key===f.key+"Asc"||key===f.key+"Desc");
+  if(!field)return null;
+  const desc=key.endsWith("Desc");
+  const sort=desc?"descending":"ascending";
+  const hint=field.options?.[Number(desc)]||field.label+" "+(desc?"내림차순":"오름차순");
+  if(field.key==="price")return measure?.sort===sort?{...field,sort,compare:measure.compare}:null;
+  const blank=x=>x==null||x===""||Number.isNaN(x);
+  return {...field,sort,hint,compare(a,b){
+    const x=field.read(a),y=field.read(b);
+    if(blank(x)||blank(y))return Number(blank(x))-Number(blank(y));
+    let diff=typeof x==="number"?x-y:x.localeCompare(y,"ko",{numeric:true});
+    if(!diff&&field.key==="party")diff=(a.party_code||"").localeCompare(b.party_code||"","ko",{numeric:true});
+    return desc?-diff:diff;
+  }};
+}
+
 export function movementMeasure(db,key){
   if(key==="actual")return {
     label:"창고 현재고",hint:"조회 시점의 창고별 실물 수량입니다. 거래 직후의 잔량과 다를 수 있습니다.",
