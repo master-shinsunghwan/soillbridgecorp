@@ -3950,7 +3950,22 @@ import {matchingSlipMemos,saveSlipMemo,savedSlipMemo,slipMemoChanges,ledgerEntry
   assert.equal(rows[0].body,"매출");
   console.log("PASS internal book memos preserve party roles, pinned order, dates and multiline search");
 }
-import {activeClosingPeriods,isClosingDraft} from "../static/erp/closing.js";
+import {activeClosingPeriods,isClosingDraft,closingSelection} from "../static/erp/closing.js";
+{
+  const report={party:"테스트",side:"sale",start:"2026-12-01",end:"2026-12-30",goods:7700,shipping:3257,total:10957};
+  const selected={index:1,report,partyId:"S1"};
+  const row={...report,name:report.party,party:"S1"};
+  const records=[{...row,name:"다른 업체"},row];
+  assert.equal(closingSelection(records),0);
+  assert.equal(closingSelection(records,selected),1);
+  assert.equal(closingSelection(records,{...selected,partyId:""}),1);
+  assert.throws(()=>closingSelection(records,{...selected,partyId:"P1"}),/거래처 코드/);
+  assert.throws(()=>closingSelection(records.slice(0,1),selected),/마감 대상/);
+  assert.throws(()=>closingSelection([...records].reverse(),selected),/마감 대상/);
+  for(const k of ["name","side","start","end","goods","shipping","total"])
+    assert.throws(()=>closingSelection([row,{...row,[k]:null}],selected),/마감 대상/);
+  console.log("PASS closing retains the selected settlement in a ZIP and rejects a different ledger or report");
+}
 assert.equal(isClosingDraft({label:"초안",issues:["미확정 전표"]}),true);
 assert.equal(isClosingDraft({label:"초안",issues:["연결 누락"]}),false);
 assert.equal(isClosingDraft({label:"상품",issues:["미확정 전표"]}),false);

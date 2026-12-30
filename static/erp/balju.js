@@ -268,7 +268,11 @@ export function baljuUI(getDb,openDraft,api,refresh,showDrafts){
   dispatch.hidden=true;
   batchButton.before(dispatch);
   const closing=el("closingFromFile");
-  closing.onclick=()=>openClosing(getDb(),api,files.files[0]);
+  closing.onclick=()=>{
+    const index=picker.selectedIndex,report=reports[index];
+    if(report?.type!=="settlement"||!files.files[0])return;
+    openClosing(getDb(),api,files.files[0],{index,report,partyId:party.value});
+  };
   dispatch.onclick=()=>openBatch(true);
   batchButton.onclick=()=>openBatch(false);
   const openBatch=daily=>bookingReview(getDb(),Array.from(files.files),async()=>{

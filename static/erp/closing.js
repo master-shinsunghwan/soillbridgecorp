@@ -51,7 +51,21 @@ export function isClosingDraft(row){
   return row.label==="초안"&&row.issues.includes("미확정 전표");
 }
 
-export function openClosing(db,api,initialFile){
+// Keep the file position as well as its identity. A ZIP may contain several
+// reports for one company, and the ledger selected for comparison can differ.
+export function closingSelection(records,selection){
+  if(!selection)return 0;
+  const {index,report,partyId}=selection;
+  const row=records[index];
+  if(!Number.isSafeInteger(index)||!row||!report||row.name!==report.party||
+      ["side","start","end","goods","shipping","total"].some(k=>row[k]!==report[k]))
+    throw Error("선택한 정산서와 마감 대상이 다릅니다. 파일과 정산기간을 다시 확인하세요.");
+  if(partyId&&row.party&&partyId!==row.party)
+    throw Error("대조한 원장과 정산서의 거래처가 다릅니다. 거래처 코드를 확인하고 다시 선택하세요.");
+  return index;
+}
+
+export function openClosing(db,api,initialFile,selection){
   const dialog=el("Dialog"), file=el("File"), save=el("Save"), reason=el("Reason"), consent=el("Consent");
   const canWrite=db.permissions.includes("erp_finance_write");
   let source=initialFile, records=[], log=false, current=-1, busy=false, page=0;
@@ -97,6 +111,8 @@ export function openClosing(db,api,initialFile){
   function select(i){
     current=i;
     const r=value();
+    if(!log)selection={index:i,report:{party:r.name,side:r.side,start:r.start,end:r.end,
+      goods:r.goods,shipping:r.shipping,total:r.total},partyId:r.party};
     [...el("List").querySelectorAll("tbody tr")].forEach((tr,index)=>tr.classList.toggle("chosen",i===index));
     reason.value=el("Query").value=el("Filter").value=el("Notice").textContent="";
     consent.checked=false;
@@ -144,7 +160,7 @@ export function openClosing(db,api,initialFile){
       if(!log)row.lastChild.className=r.issues.length?"block":r.notes.length?"":"pass";
       row.onclick=e=>{if(e.target!==button)select(i);};
     });
-    select(0);
+    select(log?0:closingSelection(records,selection));
   }
   async function upload(apply){
     const headers={"Content-Type":"application/octet-stream","X-Workhub-ERP":"1",
@@ -192,7 +208,7 @@ export function openClosing(db,api,initialFile){
       update();
     }
   }
-  file.onchange=()=>{source=file.files[0];if(source)run();else clear();};
+  file.onchange=()=>{selection=null;source=file.files[0];if(source)run();else clear();};
   el("History").onclick=()=>run(true);
   el("Review").onclick=()=>run();
   el("Query").oninput=el("Filter").onchange=()=>{page=0;details();};
