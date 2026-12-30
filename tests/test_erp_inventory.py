@@ -2459,6 +2459,38 @@ class Inventory(unittest.TestCase):
             with self.assertRaises(erp.Invalid):
                 find("", "serial")
 
+    def test_discarded_product_lookup_uses_ledger_sku_not_memo_or_party(self):
+        from workhub_ledger import discarded_list
+        code = "D"+self.code
+        name = "유리 뚜껑 "+self.code
+        self.write("sku", code=code, name=name, safety=0, unit="개", warehouse="본창고")
+        sku = str(next(p["id"] for p in self.ledger_state()["products"] if p["code"] == code.upper()))
+        source = self.entry("sale", sku=sku)
+        sale = self.entry("sale", False, sku=sku, qty=1, price=2961, tax=296, itemNote="내부 전용")
+        returned = self.entry("sale_return", False, target=source, qty=2, tax=2000)
+        other = self.entry("purchase", False, memo=code)
+        for draft in (sale, returned, other):
+            self.write("discard", entry=draft)
+        day = datetime.now(erp.KST).date().isoformat()
+        with erp.connect() as db:
+            db.execute("SET TRANSACTION READ ONLY")
+            def find(term, field="all"):
+                rows = discarded_list(db, {"from":day,"to":day,"field":field,"query":term})["items"]
+                return {str(row["id"]):row for row in rows}
+            matches = find(code.lower(),"sku")
+            self.assertEqual(set(matches), {sale, returned})
+            self.assertEqual(set(find(name)), set(matches))
+            self.assertEqual(set(find(code)), {sale, returned, other})
+            self.assertFalse(find(code[:-1],"sku"))
+            self.assertFalse(find(self.code,"sku"))
+            self.assertIsNone(find(code)[other]["sku_code"])
+            self.assertIsNone(find(code)[other]["quantity"])
+            for key, expected in [(sale,(1,2961,299,3260)),(returned,(2,10000,2000,22000))]:
+                item = matches[key]
+                self.assertEqual((item["sku_code"],item["sku_name"],item["unit"]),(code.upper(),name,"개"))
+                self.assertEqual((item["quantity"],item["price"],item["tax"],item["gross"]),expected)
+                self.assertFalse({"payload","item_note","slip_note","sku_id"} & set(item))
+
     def test_period_item_workbook(self):
         from io import BytesIO
         from openpyxl import load_workbook

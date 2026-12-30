@@ -1271,7 +1271,7 @@ def discarded_list(db, data):
         raise Invalid("자료일자 조회 기간을 확인하세요." if basis == "trade" else "폐기일 조회 기간을 확인하세요.")
     term = text(data, "query", 80, optional=True)
     field = text(data, "field", 12, optional=True) or "all"
-    if field not in ("all", "serial", "book", "party"):
+    if field not in ("all", "serial", "book", "party", "sku"):
         raise Invalid("검색 항목을 확인하세요.")
     if field != "all" and not term:
         raise Invalid("검색할 번호나 코드를 입력하세요.")
@@ -1283,6 +1283,9 @@ def discarded_list(db, data):
             ORDER BY book, (payload->>'revision')::int DESC
         )
         SELECT e.id,e.serial,e.trade_date,e.reference,e.kind,e.tax,e.gross,e.memo,
+            s.code AS sku_code,s.name AS sku_name,s.unit,
+            CASE WHEN s.id IS NOT NULL THEN e.quantity END AS quantity,
+            CASE WHEN s.id IS NOT NULL THEN e.price END AS price,
             p.name AS party,p.code AS party_code,b.name AS book,c.book_no,a.actor AS author,d.actor AS reviewer,
             d.created_at AS discarded_at,
             CASE WHEN d.operation='draft' AND d.payload ? 'replacesQuick' THEN 'revision'
@@ -1296,6 +1299,7 @@ def discarded_list(db, data):
             a.operation = 'copy_slips' AS copied
         FROM erp.ledger_entry e JOIN erp.action a ON a.id=e.id JOIN erp.action d ON d.id=e.decision_id
         LEFT JOIN erp.party p ON p.id=e.party_id LEFT JOIN erp.cash_book b ON b.id=e.book_id
+        LEFT JOIN erp.sku s ON s.id=e.sku_id AND e.kind IN ('sale','purchase','sale_return','purchase_return')
         LEFT JOIN current_books c ON c.book=e.book_id
         WHERE e.state='discarded'
             AND (CASE WHEN %s='trade' THEN e.trade_date
@@ -1304,10 +1308,11 @@ def discarded_list(db, data):
                 WHEN 'serial' THEN e.serial::text=%s
                 WHEN 'book' THEN c.book_no::text=%s
                 WHEN 'party' THEN lower(p.code)=lower(%s)
-                ELSE strpos(lower(concat_ws(' ',e.reference,p.name,p.code,b.name,e.memo,e.serial,c.book_no)),lower(%s))>0
+                WHEN 'sku' THEN lower(s.code)=lower(%s)
+                ELSE strpos(lower(concat_ws(' ',e.reference,p.name,p.code,b.name,e.memo,e.serial,c.book_no,s.code,s.name)),lower(%s))>0
             END
         ORDER BY d.created_at DESC,e.serial DESC LIMIT 201""",
-        (basis, first, last, field, term, term, term, term)).fetchall()
+        (basis, first, last, field, term, term, term, term, term)).fetchall()
     return {"items": rows[:200], "more": len(rows)>200, "dateBasis": basis}
 
 

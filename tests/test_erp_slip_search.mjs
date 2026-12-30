@@ -11009,6 +11009,24 @@ import {copyBlockReason,copiedChargeSummary,copySourceError,copiedCashLabel,jour
   const sale={...row,id:"d",gross:3257,tax:296};
   const event={reference:sale.reference,date:sale.trade_date,serial:23,events:[{label:"초안 폐기"}]};
   const context=(r,changes={})=>discardedHistoryContext(r,"d",{...event,...changes});
+  const product={...sale,sku_code:"LID",sku_name:"뚜껑 <28>",unit:"개",price:2961,quantity:1};
+  for(const kind of ["sale","purchase","sale_return","purchase_return"]){
+    const item={...product,kind},v=discardedValues(item);
+    assert.equal(v[13],"LID · 뚜껑 <28>");
+    assert.ok(matchDiscarded(v,{13:"lid",7:"표시"}));
+    assert.ok(matchDiscarded(v,{13:"뚜껑",8:"3,257"}));
+    assert.equal(matchDiscarded(v,{13:"뚜껑",7:"뚜껑"}),false);
+    assert.match(context(item),/LID · 뚜껑 &lt;28&gt; · .*수량 1개 · 단가 .*2,961원.*세액 .*-?296원.*합계 .*-?3,257원/);
+    if(kind.endsWith("_return"))assert.match(context(item),/반품 수량 1개.*data-amount="negative">-3,257원/);
+  }
+  for(const patch of [{price:2960},{price:0},{quantity:2},{quantity:null},{unit:""}]){
+    assert.match(context({...product,...patch}),/수량·단가 확인 필요/);
+    assert.doesNotMatch(context({...product,...patch}),/수량 [12]개/);
+  }
+  assert.doesNotMatch(context({...product,kind:"expense",tax:0}),/LID|수량|단가/);
+  assert.equal(discardedValues({...product,kind:"income",tax:0})[13],"");
+  assert.doesNotMatch(context(sale),/확인 필요|수량|단가/);
+  console.log("PASS discarded product filter and source quantity respect historical tax and signed returns");
   const replaced={...sale,discard_method:"revision"};
   const decision={label:"초안 수정 대체",actor:row.reviewer,time:row.discarded_at};
   assert.match(context(replaced,{events:[decision]}),/합계/);
