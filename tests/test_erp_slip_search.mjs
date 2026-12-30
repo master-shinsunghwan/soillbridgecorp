@@ -1598,6 +1598,25 @@ import {returnPostingIssue,quickHistoryItem,quickItemBreakdown,quickHistoryStock
     finance:{entries:[source],books:[book],products:[{id:"pan",code:"P",unit:"개",name:"팬"}]}};
   const check=(entries,books=[book])=>quickRevisionBalanceError(db,{...db,finance:{...db.finance,entries,books}},source);
   assert.equal(check([source],[{...book,balance:"9007199254740993"}]),"");
+  const primary={category:"A",name:"영업",kind:"memo"},other={category:"B",name:"정기",kind:"budget"};
+  const selected={...source,quick_category_version:["A2","B1"],slip_category:primary,slip_categories:[primary,other]};
+  const categories=[{...primary,id:"A2",revision:2,retired:false},{...other,id:"B1",revision:1,retired:false}];
+  const verify=(entry,slipCategories=categories)=>quickRevisionBalanceError(db,
+    {...db,finance:{...db.finance,entries:[entry],slipCategories}},selected);
+  const edit=entry=>quickRevisionData(entry,{qty:"2",price:"2993",tax:"599",memo:"검토"},5,"next");
+  assert.equal(verify(selected),"");
+  assert.deepEqual(edit(selected).data.slipCategory,["A2","B1"]);
+  assert.equal(edit({...source,slip_category:primary,quick_category_version:"A2"}).data.slipCategory,"A2");
+  for(const patch of [{quick_category_version:["A2","A2"]},{quick_category_version:undefined},
+    {slip_category:other},{slip_categories:[primary]},{quick_category_stale:true}]){
+    assert.ok(!edit({...selected,...patch}).data);
+    assert.match(verify({...selected,...patch}),/범주/);
+  }
+  assert.match(verify({...selected,quick_category_version:["B1","A2"],slip_category:other,slip_categories:[other,primary]}),/범주/);
+  for(const changed of [[],[...categories,categories[0]],[categories[0],{...categories[1],retired:true}],
+    [{...categories[0],id:"A3",revision:3},categories[1]]])
+    assert.match(verify(selected,changed),/범주/);
+  console.log("PASS F9 revisions preserve primary and secondary category versions and detect stale reloads");
   assert.match(check([{...source,party_code:"another"}]),/초안/);
   assert.match(quickRevisionBalanceError(db,{...db,finance:{...db.finance,products:[]}},source),/품목/);
   for(const entries of [[],[source,source],[{...source,author:6}],[{...source,state:"posted"}],

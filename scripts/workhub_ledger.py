@@ -1804,7 +1804,7 @@ def automatic_slip_reference(db, data):
 # Only standalone quick drafts can be superseded. Unknown source fields may
 # represent a linked workflow. Reject those rather than dropping its metadata.
 QUICK_BASE = {"op", "actor", "request", "date", "kind", "reference", "quickEntry",
-              "replacesQuick", "memo", "price", "noProof", "slipNote", "slipPriority"}
+              "replacesQuick", "memo", "price", "noProof", "slipNote", "slipPriority", "slipCategory"}
 QUICK_TRADE = {"party", "sku", "qty", "tax", "proofBasis", "paymentPlan", "itemNote"}
 
 
@@ -1834,6 +1834,10 @@ def revise_quick(db, uid, data):
             or data.get("date") != row["trade_date"].isoformat() or data.get("reference") != row["reference"]):
         raise Invalid("본인이 입력한 미확정 단일 빠른전표만 수정할 수 있습니다. 다시 조회하세요.")
     trade = row["kind"] in TRADES
+    # Preserve the exact category versions, including the primary position.
+    # draft() checks that every version is still current under the category lock.
+    if data.get("slipCategory", "") != source.get("slipCategory", ""):
+        raise Invalid("거래범주와 선택 순서는 원래 초안과 같아야 합니다.")
     fixed = ("slipPriority", "slipNote", "noProof", "itemNote", "proofBasis", "paymentPlan")
     if (data.keys() - QUICK_BASE - (QUICK_TRADE if trade else {"book"})
             or any(data.get(k) != source.get(k) for k in fixed)
@@ -2410,6 +2414,7 @@ def read(db):
     anchors = {e["balju_link"]: e for e in entries if e["balju_link"] and e["balju_line"]}
     groups = {e["receipt_group"]: e["bank_ref"] for e in entries if e["receipt_group"] and e["bank_ref"]}
     categories, versions = slip_categories(db)
+    active_versions = {c["id"] for c in categories.values() if not c["retired"]}
     for entry in entries:
         source = entry.pop("edit_source")
         entry["quick_editable"] = editable_quick(entry, source)
@@ -2426,6 +2431,12 @@ def read(db):
         raw = entry.pop("category_version")
         if raw:
             ids = raw if isinstance(raw, list) else [raw]
+            if entry["quick_editable"]:
+                if all(isinstance(v, str) and v in active_versions for v in ids) and len(set(ids)) == len(ids):
+                    entry["quick_category_version"] = raw
+                else:
+                    entry["quick_editable"] = False
+                    entry["quick_category_stale"] = True
             labels = [{k:versions[v][k] for k in ("category","name","kind")}
                       for v in ids if isinstance(v,str) and v in versions]
             if labels:

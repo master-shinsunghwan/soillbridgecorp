@@ -2591,6 +2591,65 @@ class Inventory(unittest.TestCase):
         self.assertEqual(sum(r["remaining"] for r in self.ledger_state()["entries"]
                              if r["manual_group"] == group), 132500)
 
+    def test_quick_revision_preserves_category_versions_and_order(self):
+        sku = str(next(p["id"] for p in self.ledger_state()["products"] if p["code"] == self.code.upper()))
+        name = uuid4().hex[:10]
+        first, second, renamed = (str(uuid4()) for _ in range(3))
+        base = dict(name=name, note="범주 검산", retired=False)
+        self.write("slip_category", request=first, kind="memo", revision=0, **base)
+        self.write("slip_category", request=second, kind="budget", revision=0, **base)
+        self.write("slip_category", request=renamed, kind="memo", revision=1,
+                   category=first, **dict(base, name=name+" 변경"))
+        book = self.book()
+        for kind, selection in (("sale", [second, renamed]), ("purchase", renamed),
+                                ("income", [renamed]), ("expense", "")):
+            key, new = str(uuid4()), str(uuid4())
+            fields = dict(kind=kind, date="2026-02-02", reference=key, memo="수정 전", price=2961,
+                          slipCategory=selection, quickEntry=True)
+            trade = kind in ("sale", "purchase")
+            if trade:
+                fields.update(qty=1, tax=296, party=self.part, sku=sku)
+            else:
+                fields.update(book=book)
+            self.write("draft", request=key, **fields)
+
+            def current():
+                return next(r for r in self.ledger_state()["entries"] if r["reference"] == key)
+
+            old = current()
+            self.assertTrue(old["quick_editable"])
+            self.assertEqual(old.get("quick_category_version", ""), selection)
+            change = dict(fields, replacesQuick=key, memo="수정 후")
+            for invalid in ("", first, second, renamed, [renamed], [renamed, second], [second, second]):
+                if invalid != selection:
+                    with self.assertRaises(erp.Invalid):
+                        self.write("draft", **dict(change, slipCategory=invalid))
+            change.pop("slipCategory")
+            if selection:
+                with self.assertRaises(erp.Invalid):
+                    self.write("draft", **change)
+                change["slipCategory"] = selection
+            self.assertEqual(str(current()["id"]), key)
+            self.assertTrue(self.write("draft", request=new, **change)["saved"])
+            self.assertTrue(self.write("draft", request=new, **change)["duplicate"])
+            amended = current()
+            self.assertEqual(str(amended["id"]), new)
+            self.assertEqual(amended["gross"], 3260 if trade else 2961)
+            for field in ("slip_category", "slip_categories", "quick_category_version"):
+                self.assertEqual(amended.get(field), old.get(field))
+            if kind == "sale":
+                self.assertEqual([r["category"] for r in amended["slip_categories"]], [second, first])
+                self.write("slip_category", kind="budget", category=second, revision=1, **dict(base, retired=True))
+                stale = current()
+                self.assertFalse(stale["quick_editable"])
+                self.assertTrue(stale["quick_category_stale"])
+                self.assertNotIn("quick_category_version", stale)
+                with self.assertRaises(erp.Invalid):
+                    self.write("draft", **dict(fields, replacesQuick=new))
+                self.assertEqual(str(current()["id"]), new)
+                self.assertEqual(current()["slip_categories"], old["slip_categories"])
+        self.quantity(100,0,0,100)
+
     def test_quick_revision_keeps_one_active_draft_and_audits_both_sides(self):
         sku = str(next(p["id"] for p in self.ledger_state()["products"] if p["code"] == self.code.upper()))
         book = self.book()

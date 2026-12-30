@@ -4031,9 +4031,34 @@ function wholeWonDigits(value){
   return wholeWonInput(text)?text.replaceAll(",",""):"";
 }
 
+// The label points at the logical category, the request must retain its
+// exact saved revision. Do not substitute a new default or reorder the list.
+function quickCategoriesMatch(row,versions){
+  if(row.quick_category_stale)return false;
+  const raw=row.quick_category_version;
+  if(raw==null)return !row.slip_category&&!row.slip_categories;
+  const ids=Array.isArray(raw)?raw:[raw],labels=voucherCategories(row);
+  if(!Array.isArray(labels)||!ids.length||ids.length!==labels.length||
+      new Set(ids).size!==ids.length||!row.slip_category)return false;
+  const same=(a,b)=>!!a&&!!b&&a.category===b.category&&a.kind===b.kind&&a.name===b.name;
+  return same(row.slip_category,labels[0])&&ids.every((id,i)=>{
+    const label=labels[i];
+    if(typeof id!=="string"||!id||!label?.category||!label.name||!["memo","budget"].includes(label.kind))return false;
+    if(versions===undefined)return true;
+    const active=versions?.get(id);
+    return active?.retired===false&&same(label,active);
+  });
+}
+
+function quickCategoryVersions(finance){
+  const rows=finance.slipCategories;
+  if(!categoryRevisionPlan([],[],rows))return null;
+  return new Map(rows.map(c=>[c.id,c]));
+}
+
 export function quickRevisionField(row,actor,column){
   const trade=trades.includes(row.kind);
-  if(row.quick_editable!==true||row.quick_entry!==true||row.author!==actor||row.state!=="draft"||
+  if(row.quick_editable!==true||row.quick_entry!==true||row.author!==actor||row.state!=="draft"||!quickCategoriesMatch(row)||
       (trade?!row.sku_id:!["income","expense"].includes(row.kind))||
       row.manual_group||row.manual_stock_id||row.movement_id||row.balju_order||row.balju_link||
       row.balju_line||row.booking_batch||row.bank_ref||row.target_id||row.private_basis||row.due_plan||
@@ -4071,7 +4096,7 @@ export function quickRevisionData(row,values,actor,request,exempt=false){
     reference:row.reference,memo,price:Number(price)};
   if(trade)Object.assign(data,{sku:row.sku_id,party:row.party_id,qty:Number(qty),tax:Number(tax)});
   else data.book=row.book_id;
-  for(const [key,value] of Object.entries({slipNote:row.slip_note,slipPriority:row.slip_priority,
+  for(const [key,value] of Object.entries({slipCategory:row.quick_category_version,slipNote:row.slip_note,slipPriority:row.slip_priority,
     itemNote:row.item_note,noProof:row.no_proof,proofBasis:row.proof_basis,paymentPlan:row.payment_plan}))
     if(value!=null)data[key]=value;
   return {data,gross:supply+adjusted,supply,adjusted,rounding};
@@ -4115,6 +4140,7 @@ export function quickReviewHolds(rows,report){
   const sources=uniqueRowsById(entries),catalog=uniqueRowsById(products);
   const parties=uniqueRowsById(report.parties),accounts=uniqueRowsById(books);
   const knownPeriods=validClosingPeriods(closedPeriods);
+  const versions=quickCategoryVersions(report.finance);
   // The report may hide other authors, dates and states. Their allocations still count.
   const returns=quickReturnGroups(entries);
   const linkedRows=new Map(),checks=new Map();
@@ -4129,6 +4155,8 @@ export function quickReviewHolds(rows,report){
     if(r.balju_order||r.balju_line||r.balju_link||r.booking_batch)return "발주모아 연동 내역 확인 필요";
     if(r.manual_stock_id||r.movement_id)return "재고 이동 내역 확인 필요";
     if(r.bank_ref)return "통장 연결 내역 확인 필요";
+    if(r.quick_category_stale||r.quick_editable&&!quickCategoriesMatch(r,versions))
+      return "기존 거래범주 확인 필요";
     if(r.manual_group)return r.voucher_ref?"한 전표 · 전체 품목 확인 필요":"함께 입력한 품목 확인 필요";
     if(r.receipt_group||r.settlement_group||r.credit_source_id||
        (r.target_id?!linked:r.quick_editable!==true))return "장부에서 연결 내역 확인 필요";
@@ -4206,6 +4234,12 @@ function quickDraftError(db,fresh,row,linked=""){
        .some(key=>row[key]!==next[key])||next.payment_plan?.method!==row.payment_plan?.method||
      next.payment_plan?.book!==row.payment_plan?.book)
     return "초안이 변경되었습니다. 발행내역에서 다시 조회하세요.";
+  if(!linked){
+    const versions=quickCategoryVersions(fresh.finance);
+    if(JSON.stringify(row.quick_category_version)!==JSON.stringify(next.quick_category_version)||
+       !quickCategoriesMatch(row,versions)||!quickCategoriesMatch(next,versions))
+      return "거래범주가 변경되었습니다. 발행내역에서 다시 조회하세요.";
+  }
   const productIssue=row.sku_id&&priceProductError(db,fresh,row.sku_id);
   if(productIssue)return productIssue+" 발행내역에서 다시 조회하세요.";
   if(linked&&!row.book_id||trades.includes(row.kind)&&!row.payment_plan)return "";
@@ -4369,6 +4403,7 @@ function editQuickDraft(db,api,row,done,column){
   modal.setAttribute("aria-label","빠른전표 초안 수정");
   modal.innerHTML=`<h2>빠른전표 초안 수정 · ${esc(caption(row))}</h2>
     <p>${[row.trade_date,row.reference,row.party_code,row.party||row.book,product?.code,product?.name].filter(Boolean).map(esc).join(" · ")}</p>
+    ${row.slip_category?`<p data-revision-categories>거래범주 유지 · ${esc(voucherLabels(row))}</p>`:""}
     <form autocomplete="off">
       <div class="pickerFields">
         ${trade?'<label>수량<input name="qty" inputmode="numeric" required></label>':""}
