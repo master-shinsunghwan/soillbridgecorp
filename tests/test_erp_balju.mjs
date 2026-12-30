@@ -1,4 +1,4 @@
-import {audit,linkComparison,linkSelectionError} from "../static/erp/balju.js";
+import {audit,existingPriceIssue,linkComparison,linkSelectionError} from "../static/erp/balju.js";
 import assert from "node:assert/strict";
 import {orderRowSearch,transferRowSearch} from "../static/erp/stock.js";
 {
@@ -545,8 +545,35 @@ console.log("PASS linked splits, unrelated rows, fees, shipping refunds and corr
     const [negative,badTax]=compareOne(3260,{...original,tax:0});
     assert.equal(negative.review,1);
     assert.equal(badTax.reviewed,null);
+    const [supply,wrong]=compareOne(3260,{...original,price:2962});
+    assert.equal(supply.review,1);
+    assert.equal(wrong.reviewed,null);
+    assert.match(supply.rows[0].at(-1),/검토액과 기장액 확인 필요/);
+    const [exact]=compareOne(3260,{...original,price:2961});
+    assert.equal(exact.review,0);
   }
   console.log("PASS settlement evidence separates signed booking adjustments, cancellations and returns from actual differences");
+}
+{
+  for(const side of ["sale","purchase"]){
+    const first={...entry,kind:side,state:"posted",sku_id:"PAN",balju_link:"same",quantity:1,
+      price:2961,tax:299,gross:3260,reviewed_amount:3257};
+    const line={order:"o",qty:2,[side]:{amount:6514}};
+    const check=(diff,amount=6514,party="p")=>existingPriceIssue([first,{...first,id:"f2",...diff}],
+      {...line,[side]:{amount}},side,"PAN",party);
+    assert.equal(check({}),"");
+    assert.equal(check({reviewed_amount:null},6517),"");
+    assert.match(check({reviewed_amount:3254},6511),/검토액/);
+    assert.match(check({price:2960}),/검토액/);
+    assert.match(check({balju_order:"wrong"}),/원본 차이/);
+    assert.match(check({sku_id:"KIT"}),/원본 차이/);
+    assert.match(check({party_id:"p2"},6514,null),/거래처/);
+    assert.match(check({},6514,"p2"),/거래처/);
+    assert.match(check({state:"draft"}),/상태/);
+    assert.match(check({balju_link:"other"}),/여러 건/);
+    assert.match(check({},6520),/원본 차이/);
+  }
+  console.log("PASS reimport validates all linked amounts, parties, products and states before reporting an existing voucher");
 }
 {
   const review=(qty,values,price=3257)=>linkComparison({price,amount:price*qty,ok:true},qty,

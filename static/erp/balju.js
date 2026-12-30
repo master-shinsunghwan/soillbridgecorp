@@ -1,4 +1,4 @@
-import {markAmount} from "./amounts.js";
+import {bookingReviewAmount,markAmount} from "./amounts.js";
 import {bookingReview} from "./booking.js";
 import {openClosing} from "./closing.js";
 const fmt=n=>n.toLocaleString("ko-KR");
@@ -61,8 +61,7 @@ export function audit(report,db,partyId){
     // Only the original booking and its cancellation have a reviewed amount.
     // A partial return has its own posted tax, never a share inferred here.
     const raw=e.kind===side&&e.reviewed_amount!=null?e.reviewed_amount:null;
-    const valid=Number.isSafeInteger(raw)&&raw>0&&(!Number.isSafeInteger(e.tax)||raw>=e.gross-e.tax)&&
-      (raw===e.gross||Math.round(raw/10)*10===e.gross);
+    const valid=raw!=null&&bookingReviewAmount(e)===raw;
     const kind=e.kind===side?title[side]:side==="sale"?"반입":"반출";
     events.push({ref:e.reference,uid:parent?.balju_line,order:parent?.balju_order,
       link:parent?.balju_link,original:e.kind===side&&a.factor===1,
@@ -217,6 +216,20 @@ export function linkSelectionError(db,fresh,{row,side,sku,party,company},partyId
   return "";
 }
 
+// Reimports must agree with every split, not just the first matching order line.
+export function existingPriceIssue(entries,row,side,sku,party){
+  const first=entries[0];
+  if(entries.some(e=>e.party_id!==(party??first.party_id)))return "기존 전표 거래처 불일치";
+  if(entries.some(e=>e.balju_order!==row.order||e.sku_id!==sku))return "기존 전표와 원본 차이";
+  if(entries.some(e=>bookingReviewAmount(e)===null))return "검토액과 기장액 확인 필요";
+  if(entries.some(e=>e.state!==first.state||!["draft","posted"].includes(e.state)))return "기존 전표 상태 확인 필요";
+  if(entries.length>1&&entries.some(e=>!e.balju_link||e.balju_link!==first.balju_link))
+    return "원장 여러 건 · 확인 필요";
+  if(entries.reduce((s,e)=>s+e.quantity,0)!==row.qty||
+      entries.reduce((s,e)=>s+(e.reviewed_amount??e.gross),0)!==row[side].amount)return "기존 전표와 원본 차이";
+  return "";
+}
+
 export function baljuUI(getDb,openDraft,api,refresh,showDrafts){
   const dialog=el("baljuDialog"), files=el("baljuFiles"), picker=el("baljuPicker");
   const out=el("baljuResult"), note=el("baljuStatus"), party=el("baljuParty");
@@ -343,10 +356,8 @@ export function baljuUI(getDb,openDraft,api,refresh,showDrafts){
         const candidates=(names.get(identity(company))||[]).filter(p=>!p.trade_side||p.trade_side===side);
         const old=existing.get(side+":"+r.uid);
         if(old){
-          if(candidates.length===1&&candidates[0].id!==old[0].party_id)return "기존 전표 거래처 불일치";
-          if(old[0].balju_order!==r.order||old[0].sku_id!==sku?.id||
-              old.reduce((s,e)=>s+e.quantity,0)!==r.qty||old.reduce((s,e)=>s+(e.reviewed_amount??e.gross),0)!==r[side].amount)
-            return "기존 전표와 원본 차이";
+          const issue=existingPriceIssue(old,r,side,sku?.id,candidates.length===1?candidates[0].id:null);
+          if(issue)return issue;
           return (old[0].state==="draft"?"초안 ":"확정 ")+old.map(e=>e.reference).join(", ");
         }
         if(!r[side].ok)return "단가·수량 확인";
