@@ -9852,6 +9852,13 @@ assert.equal(copyBlockReason(posted,false),"");
   for(const field of ["balju_order","balju_line","balju_link"])assert.match(check({[field]:"new"}),/발주모아/);
   for(const field of ["party_id","sku_id","price","memo","trade_date","manual_group","voucher_ref","voucher_line"])assert.match(check({[field]:"changed"}),/내용이 변경/);
   assert.match(check({id:"other"}),/찾지 못/);
+  const linkedTwin={...original,balju_order:"S-101",balju_line:"A-1"};
+  for(const entries of [[original,linkedTwin],[linkedTwin,original],[original,original]]){
+    assert.match(check({},{finance:{entries,products:[item]}}),/중복/);
+  }
+  const other={...linkedTwin,id:"other"};
+  assert.equal(check({},{finance:{entries:[other,original,other],products:[item]}}),"");
+  console.log("PASS favorite copies reject duplicate selected IDs even when only one row is order-linked");
   assert.match(check({},{actor:4}),/사용자/);
   assert.match(check({},{permissions:["erp_finance_view"]}),/권한/);
   console.log("PASS direct and favorite copies validate the current actor, source, linked order and exact party before copying");
