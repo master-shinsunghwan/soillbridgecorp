@@ -14736,7 +14736,7 @@ function previousPlanReview(lines,total,paymentLabel){
   if(left<0n||(lines.length>1&&left!==0n))return "";
   const text=(head.kind==="sale"?"수금":"지급")+" 예정 · "+plan.planned+" · "+money(plan.amount)+"원"+
     (left?" · 일정 미지정 "+money(left)+"원":"")+" · 미등록 · 다음 전표로 이월하지 않습니다.";
-  return `<div data-previous-due>${esc(text)}</div>`;
+  return `<div data-previous-due>${highlightWon(esc(text))}</div>`;
 }
 
 function previousDraftNote(label,text){
@@ -14770,15 +14770,16 @@ export function previousDraftReview(entries,entry,products=new Map(),stockLabel,
     const origin=orderReference(line)||(line.balju_link?"발주모아 연결":line.movement_id?"물류 연결":
       line.manual_stock_id?"확정 시 재고 반영"+(stockLabel?" · "+stockLabel(line):""):"장부만");
     const amounts=line.quantity!=null&&line.price!=null&&line.tax!=null?
-      money(line.quantity)+" × "+money(line.price)+"원 · 세액 "+money(line.tax)+"원 · 합계 "+money(line.gross)+"원":"";
+      money(line.quantity)+" × "+amountHTML(line.price,true)+" · 세액 "+amountHTML(line.tax,true)+
+      " · 합계 <strong>"+amountHTML(line.gross,true)+"</strong>":"";
     const notes=(common?"":previousDraftNote("직전 "+(i+1)+"행 참고사항",line.slip_note))+
       previousDraftNote(voucher?"직전 "+(i+1)+"행 품목 비고":"직전 품목 비고",line.item_note);
     return `<div data-previous-line>${sharedMarks?"":marks[i]}${esc([item,line.memo,origin].filter(Boolean).join(" · "))}<br>${amounts} ${categories}${notes}${link}</div>`;
   }).join("");
   return `<details class="priceNote" data-previous-draft style="overflow-wrap:anywhere">
-    <summary>직전 초안 · ${esc(kinds[entry.kind])}${lastCharge?" · "+lastCharge:""} · ${esc(ref)}${count} · ${money(voucher?.gross??entry.gross)}원${trade||cash?'<span data-previous-status role="status"></span>':""}</summary>
+    <summary>직전 초안 · ${esc(kinds[entry.kind])}${lastCharge?" · "+lastCharge:""} · ${esc(ref)}${count} · <strong>${amountHTML(voucher?.gross??entry.gross,true)}</strong>${trade||cash?'<span data-previous-status role="status"></span>':""}</summary>
     ${sharedMarks}${esc(entry.trade_date)} · 저장 시점 기준 · 확정 잔액에 미반영
-    ${previousSupply==null?"":`<div data-previous-amounts>직전 전표 공급가 ${money(previousSupply)}원 · 세액 ${money(previousTax)}원</div>`}
+    ${previousSupply==null?"":`<div data-previous-amounts>직전 전표 공급가 ${amountHTML(previousSupply,true)} · 세액 ${amountHTML(previousTax,true)}</div>`}
     ${previousPlanReview(lines,voucher?.gross??entry.gross,paymentLabel)}
     ${cash?`<div>장부 · ${esc(entry.book||"")}　적요 · ${esc(entry.memo||"")}</div>`:""}
     ${trade?esc([entry.party,entry.party_code].filter(Boolean).join(" · ")):""}

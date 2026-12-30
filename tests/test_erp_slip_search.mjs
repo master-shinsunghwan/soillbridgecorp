@@ -3954,11 +3954,14 @@ import {closedDateChoice,copiedTradeDateChoice,tradeDateReview,reversalArchiveRe
   const group=[{...last,tax:200},{...first,tax:100}];
   const due_plan={planned:"2026-12-31",amount:3300,note:"private-note"};
   const planned=[group[0],{...group[1],due_plan}];
-  assert.match(previousDraftReview(planned,planned[0]),/수금 예정 · 2026-12-31 · 3,300원 · 미등록/);
+  const previousText=html=>html.replace(/<[^>]+>/g,"");
+  assert.match(previousText(previousDraftReview(planned,planned[0])),/수금 예정 · 2026-12-31 · 3,300원 · 미등록/);
   assert.doesNotMatch(previousDraftReview(planned,planned[1]),/private-note/);
   assert.doesNotMatch(previousDraftReview([{...planned[0],balju_line:"UID"},planned[1]],planned[1]),/data-previous-due/);
   const part={...a,kind:"purchase",due_plan:{...due_plan,amount:700}};
-  assert.match(previousDraftReview([part],part),/지급 예정 · 2026-12-31 · 700원 · 일정 미지정 400원/);
+  const partReview=previousDraftReview([part],part);
+  assert.match(partReview,/data-previous-due>.*data-amount="positive">700원.*data-amount="positive">400원/);
+  assert.match(previousText(partReview),/지급 예정 · 2026-12-31 · 700원 · 일정 미지정 400원/);
   assert.doesNotMatch(previousDraftReview([],{...a,due_plan}),/data-previous-due/);
   const bank={...a,payment_plan:{method:"bank",book:"b"}};
   const bankReview=row=>previousDraftReview([row],row,new Map(),null,()=>"은행 · <테스트>");
@@ -3969,7 +3972,7 @@ import {closedDateChoice,copiedTradeDateChoice,tradeDateReview,reversalArchiveRe
   const byLine=group.map(row=>({...row,slip_category:{kind:"memo",name:"구분"+row.voucher_line}}));
   const priorReview=previousDraftReview(byLine,byLine[0]);
   assert.deepEqual([...priorReview.matchAll(/data-previous-categories>직전 거래범주 · 적요범주 · (구분\d)/g)].map(m=>m[1]),["구분1","구분2"]);
-  assert.match(previousDraftReview(group,group[0]),/직전 전표 공급가 3,000원 · 세액 300원/);
+  assert.match(previousText(previousDraftReview(group,group[0])),/직전 전표 공급가 3,000원 · 세액 300원/);
   assert.doesNotMatch(previousDraftReview([last,{...first,tax:null}],first),/data-previous-amounts/);
   assert.doesNotMatch(previousDraftReview([cash],cash),/data-previous-categories/);
   const categorized={...cash,slip_categories:[{kind:"memo",name:"<운임>"},{kind:"budget",name:"포장"}]};
@@ -3982,7 +3985,7 @@ import {closedDateChoice,copiedTradeDateChoice,tradeDateReview,reversalArchiveRe
   const singleCategory={...trade,slip_category:{kind:"memo",name:"배달"}};
   assert.match(previousDraftReview([singleCategory],singleCategory),/직전 거래범주 · 적요범주 · 배달/);
   const detail=previousDraftReview([trade],trade,new Map([["X","<제품>"]]));
-  assert.match(detail,/직전 전표 공급가 1,000원 · 세액 100원/);
+  assert.match(previousText(detail),/직전 전표 공급가 1,000원 · 세액 100원/);
   for(const [costType,label] of [["shipping","배송비"],["fee","수수료"]]){
     const review=previousDraftReview([],{...trade,sku_id:null,cost_type:costType,quantity:1});
     assert.ok(review.split("</summary>")[0].includes(label));
@@ -3992,7 +3995,14 @@ import {closedDateChoice,copiedTradeDateChoice,tradeDateReview,reversalArchiveRe
     assert.equal(nextDraftFocus(data,{hasAttribute:()=>true},true),"date");
   }
   assert.match(detail,/&lt;S1&gt;[\s\S]*&lt;제품&gt; · &lt;메모&gt; · 장부만/);
-  assert.match(detail,/2 × 500원 · 세액 100원 · 합계 1,100원/);
+  assert.match(detail,/<summary>.*<strong><span data-amount="positive">1,100원<\/span><\/strong>/);
+  assert.match(detail,/data-previous-line>.*2 × <span data-amount="positive">500원.*합계 <strong><span data-amount="positive">1,100원/);
+  const untaxed=previousDraftReview([],{...trade,tax:0,gross:1000,memo:"품목 메모 700원"});
+  assert.equal(untaxed.match(/data-amount="zero">0원/g)?.length,2);
+  assert.match(untaxed,/품목 메모 700원/);
+  assert.match(previousDraftReview([cash],cash),/<summary>.*<strong><span data-amount="positive">1,100원/);
+  console.log("PASS saved drafts style only monetary fields including zero tax, line and voucher totals");
+  assert.match(previousText(detail),/2 × 500원 · 세액 100원 · 합계 1,100원/);
   assert.match(previousDraftReview([],{...trade,manual_stock_id:"s"}),/확정 시 재고 반영/);
   assert.match(previousDraftReview([],{...trade,manual_stock_id:"s"},new Map(),()=>"<본창고> · −2개"),
     /확정 시 재고 반영 · &lt;본창고&gt; · −2개/);
