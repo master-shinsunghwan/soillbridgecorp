@@ -2886,20 +2886,14 @@ export function validateSlipAmounts(f,gross){
   return "";
 }
 
-function bindQuickDate(root,initial,notice){
+function bindQuickDate(root,initial,notice,confirmMonth){
   const year=root.querySelector("[name=quickYear]"),month=root.querySelector("[name=quickMonth]");
   const day=root.querySelector("[name=quickDay]"),weekday=root.querySelector("small");
   const options=(count,label,start=1)=>Array.from({length:count},(_,i)=>[start+i,(start+i)+label]);
-  let choice,today;
-  function draw(reset,previous){
-    // An open picker can cross midnight. Refresh its entire range together.
-    if(reset)today=kstDate();
-    if(reset){
-      const parts=previous?previous.split("-").map(Number):[];
-      choice=quickTradeDate(today,...parts)||quickTradeDate(today);
-    }else choice=quickTradeDate(today,Number(year.value),Number(month.value),Number(day.value));
-    const y=Number(today.slice(0,4));
-    if(reset)year.innerHTML=opts(options(6,"년",y-5),choice.year);
+  let choice;
+  function draw(next,today){
+    choice=next;
+    year.innerHTML=opts(options(6,"년",Number(today.slice(0,4))-5),choice.year);
     month.innerHTML=opts(options(choice.maxMonth,"월"),choice.month);
     day.innerHTML=opts(options(choice.maxDay,"일"),choice.day);
     weekday.textContent=tradeWeekday(choice.date);
@@ -2911,14 +2905,23 @@ function bindQuickDate(root,initial,notice){
     warning.textContent=message;
     root.before(warning);
   }
-  root.onchange=()=>{
-    const requestedMonth=Number(month.value),requestedDay=Number(day.value);
-    draw(false);
-    warn(choice.month!==requestedMonth||choice.day!==requestedDay?
-      "선택한 월이나 일이 입력 범위를 벗어나 거래일을 "+choice.date+"로 조정했습니다.":"");
-  };
-  root.querySelector("[data-today]").onclick=()=>{draw(true);warn("");};
-  draw(true,initial);
+  function change(reset){
+    // An open picker can cross midnight. Refresh its entire range together.
+    const today=kstDate();
+    const parts=reset?[]:[year,month,day].map(field=>Number(field.value));
+    const next=quickTradeDate(today,...parts)||quickTradeDate(today);
+    const apply=()=>{
+      draw(next,today);
+      warn(!reset&&(next.year!==parts[0]||next.month!==parts[1]||next.day!==parts[2])?
+        "선택한 월이나 일이 입력 범위를 벗어나 거래일을 "+next.date+"로 조정했습니다.":"");
+    };
+    if(confirmMonth(choice.date,next.date,today,apply))draw(choice,today);
+    else apply();
+  }
+  root.onchange=()=>change(false);
+  root.querySelector("[data-today]").onclick=()=>change(true);
+  const today=kstDate();
+  draw(quickTradeDate(today,...(initial?initial.split("-").map(Number):[]))||quickTradeDate(today),today);
   warn(initial&&choice.date!==initial?
     "조회일 "+initial+"은 빠른전표입력 범위 밖입니다. 거래일이 "+choice.date+"로 설정되었습니다. 조회일로 입력하려면 일반 거래 입력을 이용하세요.":notice);
   const read=()=>choice.date;
@@ -3830,6 +3833,37 @@ export function quickHistoryMonth(start,today){
   return {from,to:end<today?end:today};
 }
 
+export function quickMonthDrafts(entries,actor,current,next,today){
+  if(!tradeWeekday(next)||next>today||current?.slice(0,7)===next.slice(0,7))return null;
+  const range=quickHistoryMonth(current,today);
+  if(!range)return null;
+  const count=quickHistoryRows(entries,actor,range.from,range.to,"draft").length;
+  return count?{...range,count}:null;
+}
+
+// Preserve the input date until the operator explicitly chooses to leave.
+// The original month's drafts remain available for review without posting or deleting them.
+function confirmQuickMonth(range,next,asOf,review,proceed){
+  const dialog=document.createElement("dialog");
+  dialog.className="ledgerPicker";
+  dialog.id="quickMonthChange";
+  dialog.setAttribute("aria-label","거래월 변경");
+  dialog.setAttribute("aria-describedby","quickMonthInfo");
+  dialog.innerHTML=`<h2>거래월 변경</h2>
+    <p id="quickMonthInfo">${range.from.slice(0,4)}년 ${Number(range.from.slice(5,7))}월에 내 빠른전표 초안 ${range.count}건이 남아 있습니다.
+      초안은 그대로 두고 입력일을 ${next}로 변경할까요?
+      <br><small>${validLedgerTimestamp(asOf)?historyTime(asOf)+" 조회 기준":"마지막 조회 기준"}</small></p>
+    <div class="buttons"><button type="button" data-stay autofocus>기존 날짜 유지</button>
+      <button type="button" data-review-month aria-haspopup="dialog">초안 확인</button>
+      <button type="button" data-change-month class="primary">날짜 변경</button></div>`;
+  dialog.querySelector("[data-stay]").onclick=()=>dialog.close();
+  dialog.querySelector("[data-review-month]").onclick=()=>{dialog.close();review(range);};
+  dialog.querySelector("[data-change-month]").onclick=()=>{dialog.close();proceed();};
+  dialog.onclose=()=>dialog.remove();
+  document.body.append(dialog);
+  dialog.showModal();
+}
+
 // Dates only, scoped to this ERP window. Opening the report always uses the
 // selected transaction day until the user explicitly recalls a print preview.
 let lastQuickPreview;
@@ -4464,11 +4498,19 @@ function quickHistoryLauncher(db,api,day,{onSaved,refresh,navigate,inputDay}={})
   const report={actor:db.actor,finance:db.finance,parties:db.parties,itemProfiles:db.itemProfiles,asOf:db.asOf,refresh,navigate,
     stockLabel:quickHistoryStock(db)};
   // Capture the parent date once per opening, independently of later report filters.
-  return ()=>{
+  function open(drafts){
     const initial=day();
     report.error??=quickHistoryError(db,db);
-    quickHistory(db,initial,onSaved,api,report,inputDay?inputDay():initial);
+    quickHistory(db,initial,onSaved,api,report,inputDay?inputDay():initial,drafts);
+  }
+  const launch=()=>open();
+  launch.confirmMonth=(current,next,today,proceed)=>{
+    const range=quickMonthDrafts(report.finance.entries,report.actor,current,next,today);
+    if(!range)return false;
+    confirmQuickMonth(range,next,report.asOf,open,proceed);
+    return true;
   };
+  return launch;
 }
 function quickTodayButton(db,api,inputDay){
   const button=document.createElement("button");
@@ -4480,7 +4522,7 @@ function quickTodayButton(db,api,inputDay){
   button.onclick=quickHistoryLauncher(db,api,kstDate,{inputDay});
   return button;
 }
-function quickHistory(db,day,onSaved,api,report,inputDay){
+function quickHistory(db,day,onSaved,api,report,inputDay,drafts){
   if($("tradePreview"))return;
   const modal=document.createElement("dialog"),today=kstDate();
   modal.id="tradePreview";
@@ -4502,6 +4544,11 @@ function quickHistory(db,day,onSaved,api,report,inputDay){
     <button type="button" data-close>닫기</button><button type="submit" class="primary">인쇄</button>
   </form><section class="quickRows"></section>`;
   const form=modal.querySelector("form"),f=form.elements,section=modal.querySelector("section");
+  if(drafts){
+    f.from.value=drafts.from;
+    f.to.value=drafts.to;
+    f.state.value="draft";
+  }
   const print=form.querySelector("[type=submit]");
   const reload=form.querySelector("[data-history-refresh]"),status=form.querySelector("[data-history-status]");
   const month=form.querySelector("[data-history-month]");
@@ -4934,7 +4981,8 @@ function quickTrade(db,cash,source,choose,startNew,products,{switchBook,date,dat
       ${cash&&!source?'<button type="button" data-fast-toggle aria-pressed="false">번개입력</button>':""}
       <button type="button" data-close>닫기</button></div>`;
   const form=modal.querySelector("form"),input=form.elements.slot;
-  const day=source?null:bindQuickDate(modal.querySelector(".quickDate"),date,dateNotice);
+  const history=source?null:quickHistoryLauncher(db,api,()=>day(),{onSaved:syncFavorites,refresh,navigate});
+  const day=source?null:bindQuickDate(modal.querySelector(".quickDate"),date,dateNotice,history.confirmMonth);
   const changeBook=modal.querySelector("[data-quick-switch]");
   if(changeBook)changeBook.onclick=()=>{
     const chosen=day(),notice=day.notice();
@@ -4942,7 +4990,7 @@ function quickTrade(db,cash,source,choose,startNew,products,{switchBook,date,dat
     modal.remove();
     switchBook(chosen,notice);
   };
-  if(!source)modal.querySelector("[data-quick-report]").onclick=quickHistoryLauncher(db,api,day,{onSaved:syncFavorites,refresh,navigate});
+  if(history)modal.querySelector("[data-quick-report]").onclick=history;
   function syncFavorites(book){
     if(book!==cash)return;
     const restore=rememberFocus(saved);

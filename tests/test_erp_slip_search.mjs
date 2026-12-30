@@ -1534,7 +1534,7 @@ import {manualOrderRows,sortManualOrder,manualQuantityReview,manualQuantityParts
   console.log("PASS manual item order keeps original rows, units, stock, quotes, stable ties and missing tax apart from zero");
 }
 
-import {returnPostingIssue,quickHistoryItem,quickItemBreakdown,quickHistoryStock,quickPrivateReview,quickHistoryOrigin,quickHistoryPayment,quickHistoryError,quickHistoryMonth,quickHistoryPeriods,quickHistoryShifts,quickRevisionField,quickRevisionData,quickRevisionPayment,quickRevisionBalanceError,quickDraftReviewError,quickReviewHolds,quickReviewStops,revisionDescriptionError,reportRow} from "../static/erp/ledger.js";
+import {returnPostingIssue,quickHistoryItem,quickItemBreakdown,quickHistoryStock,quickPrivateReview,quickHistoryOrigin,quickHistoryPayment,quickHistoryError,quickHistoryMonth,quickMonthDrafts,quickHistoryPeriods,quickHistoryShifts,quickRevisionField,quickRevisionData,quickRevisionPayment,quickRevisionBalanceError,quickDraftReviewError,quickReviewHolds,quickReviewStops,revisionDescriptionError,reportRow} from "../static/erp/ledger.js";
 {
   const book={id:"b",name:"본사 금고",balance:"10000",opening_date:"2026-01-01"};
   const source={id:"s",quick_entry:true,quick_editable:true,state:"draft",author:5,kind:"sale",trade_date:"2026-12-30",
@@ -1950,6 +1950,23 @@ import {returnPostingIssue,quickHistoryItem,quickItemBreakdown,quickHistoryStock
   for(const bad of ["",null,"2026-02-29","2026-12-31","2027-01-01"])
     assert.equal(quickHistoryMonth(bad,today),null);
   console.log("PASS quick history month uses its start date and stops at today");
+}
+{
+  const today="2026-12-30",source="2026-12-12",target="2026-11-12";
+  const row={id:"a",quick_entry:true,state:"draft",author:7,trade_date:today};
+  const omitted=[{state:"posted"},{state:"discarded"},{author:8},{quick_entry:false},
+    {reversal_id:"x"},{trade_date:"2026-11-30"},{trade_date:"2026-12-31"},{trade_date:"invalid"}]
+    .map((change,i)=>({...row,id:String(i),...change}));
+  const entries=[row,{...row,id:"b",trade_date:"2026-12-01"},...omitted];
+  assert.deepEqual(quickMonthDrafts(entries,7,source,target,today),{from:"2026-12-01",to:today,count:2});
+  assert.equal(quickMonthDrafts(omitted,7,source,target,today),null);
+  for(const date of [source,today,"2026-11-31","2027-01-01"])
+    assert.equal(quickMonthDrafts(entries,7,source,date,today),null);
+  const leap=[{...row,trade_date:"2024-02-29"}];
+  assert.deepEqual(quickMonthDrafts(leap,7,"2024-02-01","2025-02-01",today),
+    {from:"2024-02-01",to:"2024-02-29",count:1});
+  assert.equal(quickMonthDrafts(entries,0,source,target,today),null);
+  console.log("PASS quick month changes review only my saved pending drafts in the month being left");
 }
 {
   const periods=(day,prior)=>Object.fromEntries(quickHistoryPeriods(day,prior).map(({key,from,to})=>[key,[from,to]]));
