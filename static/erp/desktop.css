@@ -1707,7 +1707,11 @@ body:has(#daybook:not([hidden])) #moneyTitle{position:sticky;top:0;z-index:1}
 @media print{#partyInfo .profileFields .bookMemo,#cashBookInfo .bookFields .bookMemo{display:none}}
 #partyInfo :is(.partyPick,.profileFields label){display:grid;grid-template-columns:82px minmax(0,1fr);gap:6px;align-items:center;margin:0;min-width:0}
 #partyInfo .partyPick{padding:12px}
-#partyInfo .partyDue{font-weight:600;overflow-wrap:anywhere}
+#partyInfo .partyDue{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px 16px;padding:9px 12px;background:var(--selected);overflow-wrap:anywhere}
+#partyInfo .partyDue small{grid-column:1/-1;color:var(--green)}
+#partyInfo .partyDue [data-amount]{display:block;white-space:normal;text-align:right}
+#partyInfo .partyDue strong{font-weight:700}
+#partyInfo .partyDue:not([hidden]):not(:has(small)){display:block;color:var(--alert)}
 #partyInfo .profileFields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 18px;padding:12px}
 #partyInfo .profileFields:empty{display:none}
 #partyInfo .profileFields .wide{grid-column:1/-1}
@@ -1928,6 +1932,8 @@ body:has(#moneyDialog[open] #moneyClose[aria-keyshortcuts],#slipMemos[open] form
 #partyInfo .buttons{position:sticky;bottom:0;background:var(--soft);padding:10px}
 @media screen and (max-width:760px){
  #partyInfo[open]{width:100vw}
+ #partyInfo .partyDue{grid-template-columns:minmax(0,1fr)}
+ #partyInfo .partyDue>:is(span,strong){display:grid;grid-template-columns:auto minmax(0,1fr);gap:8px}
  #partyInfo .businessMatch select{flex-basis:100%}
  #partyInfo .businessMatch button{flex:1}
  #partyInfo .profileFields{grid-template-columns:minmax(0,1fr);gap:6px}

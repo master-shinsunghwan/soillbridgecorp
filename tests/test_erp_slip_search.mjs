@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import {manualActionDetail,manualPreviewCategories,manualPreviewMarks,manualPreviewNote,manualPreviewPayment,manualListShortcut,quickItemShortcut,quickItemQuery,quickCashChange,quickCashSplit,manualLineBlocker,manualAppendInvalid} from "../static/erp/ledger.js";
 import {historyStockDetails,journalEntryIndex,checkedPartyBalances} from "../static/erp/desktop.js";
 import {dueDraftKey,dueLineDetails,voucherStockLabels} from "../static/erp/ledger.js";
-import {partyPrivateSummary,statementCopySource,statementCopyError,manualLinkSummary,usedReferences,referenceConflict,referenceDirection,voucherBookPreview,voucherDecisionPreview} from "../static/erp/ledger.js";
+import {matchesPartyProfile,partyProfileBalance,partyPrivateSummary,statementCopySource,statementCopyError,manualLinkSummary,usedReferences,referenceConflict,referenceDirection,voucherBookPreview,voucherDecisionPreview} from "../static/erp/ledger.js";
 {
   const row={party_id:"A",side:"sale",active:true};
   const finance={privateBooks:[{party_id:"A",side:"purchase",enabled:false}],
@@ -16,6 +16,27 @@ import {partyPrivateSummary,statementCopySource,statementCopyError,manualLinkSum
   assert.equal(partyPrivateSummary(finance,"A",""),"");
   assert.equal(partyPrivateSummary({},"A","sale"),"");
   console.log("PASS party profiles count selectable private items by book and trade side");
+}
+{
+  const party={id:"A",code:"P1",trade_side:"purchase",name:"같은 상호"};
+  const info={code:"P1",name:party.name,trade_side:"purchase",revision:0,ar:"0",ap:"25056",
+    contact:Object.fromEntries("business ceo industry sector manager phone mobile fax postal email address workplace".split(" ").map(key=>[key,""]))};
+  assert.equal(matchesPartyProfile(party,info),true);
+  assert.equal(matchesPartyProfile(undefined,info),false);
+  assert.equal(matchesPartyProfile(party,null),false);
+  for(const invalid of [{code:"P2"},{trade_side:"sale"},{name:"바뀐 상호"},{revision:-1},{contact:null},{contact:{}}]){
+    assert.equal(matchesPartyProfile(party,{...info,...invalid}),false);
+  }
+  assert.deepEqual(partyProfileBalance(info),{ar:0n,ap:25056n,net:-25056n});
+  assert.deepEqual(partyProfileBalance({ar:"100000000000000001",ap:"2"}),
+    {ar:100000000000000001n,ap:2n,net:99999999999999999n});
+  assert.equal(partyProfileBalance({ar:0,ap:0}).net,0n);
+  assert.equal(partyProfileBalance({ar:"-100",ap:"-10"}).net,-90n);
+  for(const invalid of [null,undefined,""," ","1,000",1.1,false,Number.MAX_SAFE_INTEGER+1]){
+    assert.equal(partyProfileBalance({...info,ar:invalid}),null);
+    assert.equal(partyProfileBalance({...info,ap:invalid}),null);
+  }
+  console.log("PASS party profiles bind contacts to the selected code and side and retain exact signed balances");
 }
 {
   for(const [from,to] of [["income","expense"],["expense","income"],["sale","purchase"],["purchase","sale"]]){

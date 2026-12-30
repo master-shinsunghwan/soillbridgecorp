@@ -10536,6 +10536,21 @@ export function partyPrivateSummary(finance,party,side){
   return "전용품목장 "+(stopped?"사용 해제":"사용 중")+" · 등록 "+total+"개 · 선택 가능 "+available+"개 (장부 조회 기준)";
 }
 
+// party_info is keyed by ID and returns the unique code, name and ledger side.
+// Do not bind another code's contacts to this form, even for identical names.
+export function matchesPartyProfile(party,info){
+  return !!(party?.code&&info?.code===party.code&&info.name===party.name&&
+    info.trade_side===party.trade_side&&Number.isSafeInteger(info.revision)&&info.revision>=0&&
+    info.contact&&contactFields.every(([key])=>typeof info.contact[key]==="string"));
+}
+
+export function partyProfileBalance(info){
+  const integer=n=>Number.isSafeInteger(n)||typeof n==="string"&&/^-?\d+$/.test(n);
+  if(!integer(info?.ar)||!integer(info?.ap))return null;
+  const ar=BigInt(info.ar),ap=BigInt(info.ap);
+  return {ar,ap,net:ar-ap};
+}
+
 export function partyInfo(db,api,initial,refresh,fromSlip=false){
   if(!db.finance||document.querySelector(fromSlip?"dialog[open]:not(#moneyDialog)":"dialog[open]"))return;
   if(fromSlip&&(!initial||!$("moneyDialog")?.open))return;
@@ -10543,11 +10558,13 @@ export function partyInfo(db,api,initial,refresh,fromSlip=false){
   modal.id="partyInfo";
   modal.className="ledgerPicker";
   modal.setAttribute("aria-label","거래처 정보");
+  const parties=new Map(db.parties.map(p=>[p.id,p]));
+  const mismatch="선택한 거래처 코드와 등록 정보를 대조할 수 없습니다. 다시 조회하세요.";
   const mayEdit=!fromSlip&&db.permissions.includes("erp_finance_write");
   modal.innerHTML=`<h2>거래처 정보</h2><form autocomplete="off">
     <label class="partyPick">장부명<select name="party"><option value="">거래처 선택</option>
       ${opts(db.parties.map(p=>[p.id,partyLabel(p)]),initial)}</select></label>
-    <p class="partyDue" hidden></p><div class="profileFields"></div>
+    <div class="partyDue" hidden aria-live="polite"></div><div class="profileFields"></div>
     <small class="partyStamp"></small>
     <div class="businessMatch" hidden>
       <strong>동일 사업자번호 등록 내역</strong>
@@ -10559,12 +10576,14 @@ export function partyInfo(db,api,initial,refresh,fromSlip=false){
     </div>
     <div role="status"></div>
     <div class="buttons"><button type="button" data-close>닫기</button>
+      <button type="button" data-reload-party hidden>다시 조회</button>
       ${mayEdit?'<button type="button" data-copy hidden>거래처 복사</button><button type="button" data-edit hidden>정보 수정</button><button type="submit" class="primary" hidden>저장</button>':""}
     </div></form>`;
   document.body.append(modal);
   const form=modal.querySelector("form"),f=form.elements,pick=f.party,body=form.querySelector(".profileFields");
   const status=form.querySelector("[role=status]"),balances=form.querySelector(".partyDue"),stamp=form.querySelector(".partyStamp");
   const close=form.querySelector("[data-close]"),edit=form.querySelector("[data-edit]"),save=form.querySelector("[type=submit]");
+  const reload=form.querySelector("[data-reload-party]");
   const warning=form.querySelector(".businessMatch"),match=f.matchingParty;
   const details=warning.querySelector("[data-match-info]"),lookup=warning.querySelector("[data-lookup]");
   const reenter=warning.querySelector("[data-reenter]");
@@ -10587,11 +10606,13 @@ export function partyInfo(db,api,initial,refresh,fromSlip=false){
   };
   lookup.onclick=async()=>{
     if(writing||!editing||!match.value)return;
-    const n=++lookupSerial;
+    const n=++lookupSerial,id=match.value;
     details.textContent="기존 거래처를 확인하고 있습니다.";
     try{
-      const {contact}=await api({op:"party_info",actor:db.actor,party:match.value});
-      if(n!==lookupSerial||!modal.open)return;
+      const result=await api({op:"party_info",actor:db.actor,party:id});
+      if(n!==lookupSerial||!modal.open||match.value!==id)return;
+      if(!matchesPartyProfile(parties.get(id),result))throw new Error(mismatch);
+      const {contact}=result;
       if(contact.business!==f.business.value.trim().replaceAll("-","")){
         resetMatch();
         status.textContent="거래처 정보가 변경되었습니다. 사업자번호를 확인하고 다시 저장하세요.";
@@ -10610,7 +10631,9 @@ export function partyInfo(db,api,initial,refresh,fromSlip=false){
     resetMatch();
     pick.disabled=fromSlip||editing;
     close.textContent=editing?"수정 취소":"닫기";
+    reload.hidden=editing||!pick.value;
     balances.hidden=!info;
+    balances.replaceChildren();
     body.replaceChildren();
     stamp.textContent="";
     if(mayEdit){
@@ -10619,7 +10642,15 @@ export function partyInfo(db,api,initial,refresh,fromSlip=false){
       edit.textContent=info?.revision?"정보 수정":"정보 등록";
     }
     if(!info)return;
-    balances.textContent="외상미수금 "+money(info.ar)+"원　 ·　 외상미지급금 "+money(info.ap)+"원";
+    const balance=partyProfileBalance(info);
+    if(balance){
+      balances.innerHTML=`<small>${esc(partyLabel(info))} · 조회 시점 전체 확정 거래</small>
+        <span>외상미수금 ${amountHTML(balance.ar,true)}</span>
+        <span>외상미지급금 ${amountHTML(balance.ap,true)}</span>
+        <strong>미수 − 미지급 ${amountHTML(balance.net,true)}</strong>`;
+    }else{
+      balances.textContent="잔액 대조 필요 · 미수금과 미지급금을 다시 조회하세요.";
+    }
     body.innerHTML=contactFields.map(([key,label,max,type])=>{
       let value=info.contact[key];
       if(key==="business"&&value)value=businessMask(value);
@@ -10740,18 +10771,24 @@ export function partyInfo(db,api,initial,refresh,fromSlip=false){
     show(false);
     if(!party){status.textContent="조회할 거래처를 선택하세요.";return;}
     status.textContent="거래처 정보를 조회하고 있습니다.";
+    reload.disabled=true;
     try{
       const result=await api({op:"party_info",actor:db.actor,party});
-      if(n!==serial||!modal.open)return;
+      if(n!==serial||!modal.open||pick.value!==party)return;
+      if(!matchesPartyProfile(parties.get(party),result))throw new Error(mismatch);
       info=result;
       show(false);
       status.textContent=message;
     }catch(err){
-      if(n===serial)status.textContent=(message?message+" ":"")+err.message;
+      if(n===serial&&modal.open)status.textContent=(message?message+" ":"")+err.message;
+    }finally{
+      if(n===serial)reload.disabled=false;
     }
   }
+  reload.onclick=()=>load();
   pick.onchange=()=>load();
   if(copy)copy.onclick=()=>copyParty(db,api,pick.value,info,created=>{
+    parties.set(created.id,created);
     pick.add(new Option(partyLabel(created),created.id));
     pick.value=created.id;
     load("새 장부를 등록했습니다.");
