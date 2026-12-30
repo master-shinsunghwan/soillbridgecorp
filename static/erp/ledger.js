@@ -4964,7 +4964,7 @@ function quickTrade(db,cash,source,choose,startNew,products,{switchBook,date,dat
     try{
       const fresh=await api();
       if(!modal.open||!current())return;
-      const error=copySourceError(fresh,db,r,cash);
+      const error=copySourceError(fresh,db,r,cash)||copyReviewError(db,fresh,[r]);
       if(error){
         if(fresh?.actor===actor&&Array.isArray(fresh.finance?.entries)&&!copyableSlip(uniqueRecord(fresh.finance.entries,id),cash)){
           if(preview?.id===id)clearPreview();
@@ -10133,19 +10133,60 @@ export function copyResultMatches(result,request,date){
   return result.prefix==="CP-"+date.replaceAll("-","")+"-"+key+"-";
 }
 
+// Compare the same original lines and units before displaying copy totals or return room.
+export function copyReviewError(db,fresh,rows){
+  const error=linkReviewError(fresh.finance);
+  if(error)return error;
+  if(!uniqueEntryIds(rows))return invalidEntryIds;
+  const originals=new Map();
+  for(const row of rows){
+    if(balanceSourceError(row))return "원전표 수량·단가·세액과 합계를 확인하세요.";
+    if(!trades.includes(row.kind))continue;
+    if(!tradePartyMatches(db,fresh,row.party_id,row.kind))
+      return "거래처 정보가 변경되었습니다. 거래처 코드와 매입·매출 구분을 확인하세요.";
+    originals.set(row.id,{row,quantity:0,tax:0});
+  }
+  for(const entry of fresh.finance.entries){
+    const source=originals.get(entry.target_id);
+    if(!source||entry.reversal_id||!["draft","posted"].includes(entry.state)||
+        !["sale_return","purchase_return"].includes(entry.kind))continue;
+    const {row}=source;
+    if(entry.kind!==row.kind+"_return"||entry.party_id!==row.party_id||entry.sku_id!==row.sku_id||
+        entry.price!==row.price||balanceSourceError(entry))
+      return "원전표와 반품 전표의 품목·거래처·수량·단가·세액을 확인하세요.";
+    source.quantity+=entry.quantity;
+    source.tax+=entry.tax;
+    if(source.quantity>row.quantity||source.tax>row.tax||
+        source.quantity===row.quantity&&source.tax!==row.tax)
+      return "반품 수량 또는 세액이 원전표와 일치하지 않습니다. 장부를 다시 조회하세요.";
+  }
+  return "";
+}
+
+export function copyLineHTML(row,product){
+  if(balanceSourceError(row))return "<span>원전표 금액 확인 필요</span>";
+  const sign=tradeDirection(row);
+  const item=row.sku_id&&["sale","purchase","sale_return","purchase_return"].includes(row.kind);
+  const name=product?[product.code,product.name].filter(Boolean).join(" · "):"품목 정보 없음";
+  const detail=item?"<span>"+esc(name)+" · 수량 "+money(sign*BigInt(row.quantity))+esc(product?.unit||"")+
+    " · 단가 "+amountHTML(row.price,true)+" · 세액 "+amountHTML(sign*BigInt(row.tax),true)+"</span>":"";
+  const label=[row.party,row.party_code,row.book].filter(Boolean).join(" · ");
+  return detail+'<span class="copyGross">'+esc(label)+"　"+amountHTML(sign*BigInt(row.gross),true)+"</span>";
+}
+
 export function copySelectedSlips(db,rows,api,refresh,navigate){
   if(!db.permissions.includes("erp_finance_write")||!rows.length||document.querySelector("dialog[open]"))return;
   const request=requestKey();
-  const reasons=rows.map(r=>copyBlockReason(r,!!r.book_id));
+  const reasons=rows.map(r=>copyBlockReason(r,!!r.book_id)||balanceSourceError(r));
   const invalid=reasons.filter(Boolean);
   const products=new Map(db.finance.products.map(p=>[p.id,p]));
   const scope=invalid.length||rows.length>50?[]:copyVoucherScope(rows);
-  const totals=copySourceTotals(rows);
+  const totals=invalid.length?[]:copySourceTotals(rows);
   const exempt=taxFreeProductIds(db);
   const adjustments=rows.map(r=>totals.length&&trades.includes(r.kind)&&!r.cost_type?
     roundItemGross(r.quantity,r.price,r.tax,exempt.has(r.sku_id)):null);
   const impossible=adjustments.find(a=>a?.error);
-  const groups=copyChargeGroups(rows,adjustments);
+  const groups=invalid.length?[]:copyChargeGroups(rows,adjustments);
   const adjusted=adjustments.some(a=>a)&&!impossible?copySourceTotals(rows.map((row,i)=>
     adjustments[i]?{...row,gross:adjustments[i].gross,tax:adjustments[i].tax}:row)):[];
   const cashCount=rows.filter(r=>r.book_id).length,tradeCount=rows.length-cashCount;
@@ -10158,16 +10199,15 @@ export function copySelectedSlips(db,rows,api,refresh,navigate){
     <div class="pickerFields"><label>복사 일자<input type="date" name="date" value="${kstDate()}" max="${kstDate()}" required></label></div>
     <p>거래처원장 ${tradeCount}건　·　입출금 장부 ${cashCount}건</p>
     <div class="pickerList">
-    ${totals.length?`<small data-copy-totals><strong>선택 원본 합계</strong><br>${totals.map(esc).join("<br>")}</small>`:""}
-    ${adjusted.length?`<small data-copy-totals><strong>복사 초안 합계 · 품목별 10원 반올림</strong><br>${adjusted.map(esc).join("<br>")}</small>`:""}
+    ${totals.length?`<small data-copy-totals><strong>선택 원본 합계</strong><br>${totals.map(text=>highlightWon(esc(text))).join("<br>")}</small>`:""}
+    ${adjusted.length?`<small data-copy-totals><strong>복사 초안 합계 · 품목별 10원 반올림</strong><br>${adjusted.map(text=>highlightWon(esc(text))).join("<br>")}</small>`:""}
     ${groups.map(copyChargePanel).join("")}
     ${scope.map(text=>"<small><strong>"+esc(text)+"</strong></small>").join("")}
-    ${rows.map((r,i)=>`<div class="copyItem">${esc(r.effective_on)}　${esc(voucherNumber(r))}　${esc(caption(r))}
+    ${rows.map((r,i)=>`<div class="copyItem">${esc(r.effective_on)}　${esc(voucherNumber(r))}　${tradeLabel(r.kind,caption(r))}
       ${r.voucher_ref?"<span>원본 행 번호 · "+esc(r.reference)+"</span>":""}
-      ${r.sku_id?"<span>"+esc(quickHistoryItem(r,products.get(r.sku_id)))+" · 세액 "+money(r.tax)+"원</span>":""}
       ${r.memo?"<span>적요 · "+esc(r.memo)+"</span>":""}
-      <span>${esc([r.party||r.book,r.party_code].filter(Boolean).join(" · "))}　${money(r.gross)}원</span>
-      ${adjustments[i]?"<span>"+esc(itemRoundingText(adjustments[i]))+"</span>":""}
+      ${copyLineHTML(r,products.get(r.sku_id))}
+      ${adjustments[i]?'<span data-copy-adjustment>'+highlightWon(esc(itemRoundingText(adjustments[i])))+"</span>":""}
       ${reasons[i]?"<b>복사 불가 · "+esc(reasons[i])+"</b>":""}</div>`).join("")}</div>
     <small id="copyNotice">새 전표번호로 수기 초안만 저장합니다. 적요는 유지하며 품목 비고, 전표 참고사항, 증빙, 결제·주문 연결, 재고 반영 여부는 복사하지 않습니다.</small>
     <div class="copyStatus" role="status"></div>
@@ -10229,7 +10269,7 @@ export function copySelectedSlips(db,rows,api,refresh,navigate){
       returnNotice.hidden=false;
     });
   }
-  refreshCopyReturns(db.finance.entries);
+  const previews=form.querySelectorAll(".copyCharge,[data-copy-totals],[data-copy-adjustment]");
   const reload=document.createElement("button");
   reload.type="button";
   reload.textContent="복사 조건 다시 확인";
@@ -10240,6 +10280,7 @@ export function copySelectedSlips(db,rows,api,refresh,navigate){
     checking=reload.disabled=submit.disabled=true;
     verified=false;
     for(const input of checks)input.disabled=true;
+    for(const panel of previews)panel.hidden=true;
     status.textContent="원전표와 정산 마감, 연결 내역을 확인하고 있습니다.";
     refreshCopyReturns([]);
     form.querySelectorAll("[data-copy-period],[data-copy-conflict],[data-copy-changed],[data-more-conflicts]").forEach(el=>el.remove());
@@ -10260,6 +10301,8 @@ export function copySelectedSlips(db,rows,api,refresh,navigate){
         items[i].append(note);
       });
       if(form.querySelector("[data-copy-changed]"))throw Error("복사할 수 없는 원전표가 있습니다. 선택 내역을 다시 확인하세요.");
+      const error=copyReviewError(db,fresh,rows);
+      if(error)throw Error(error);
       refreshCopyReturns(fresh.finance.entries);
       snapshot=fresh;
       linked=linkedEntriesBySku(fresh.finance.entries);
@@ -10269,7 +10312,7 @@ export function copySelectedSlips(db,rows,api,refresh,navigate){
       if(modal.open)status.textContent=error.message;
     }finally{
       checking=reload.disabled=false;
-      for(const panel of form.querySelectorAll(".copyCharge,[data-copy-totals]"))panel.hidden=!verified;
+      for(const panel of previews)panel.hidden=!verified;
       if(modal.open&&verified){
         for(const input of checks)input.disabled=false;
         previewDate();
@@ -18334,7 +18377,8 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     if(!button.getClientRects().length||db!==snapshot||selected?.id!==original.id||
       writing||document.querySelector("dialog[open]"))return;
     if(held&&document.activeElement===document.body)button.focus({preventScroll:true});
-    const error=fresh?copySourceError(fresh,snapshot,original,cash):"원전표를 확인하지 못했습니다. 다시 시도하세요.";
+    const error=fresh?copySourceError(fresh,snapshot,original,cash)||copyReviewError(snapshot,fresh,[original]):
+      "원전표를 확인하지 못했습니다. 다시 시도하세요.";
     if(error){
       missingSource(error);
       $("notice").scrollIntoView({block:"nearest"});

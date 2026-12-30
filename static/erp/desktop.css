@@ -2080,7 +2080,11 @@ body:has(#moneyDialog[open] #moneyClose[aria-keyshortcuts],#slipMemos[open] form
 @media screen and (max-width:760px){#rankPreview[open]{width:100vw}}
 #copySelected{width:min(540px,96vw)}
 #copySelected .copyItem{padding:9px 12px;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
-#copySelected .copyItem span,#copySelected small:not([hidden]){display:block;color:var(--muted)}
+#copySelected .copyItem>span:not([hidden],[data-trade-tone]),#copySelected small:not([hidden]){display:block;color:var(--muted)}
+#copySelected .copyItem>span:has([data-amount]){text-align:right}
+#copySelected [data-copy-totals]{text-align:right}
+#copySelected :is(.copyGross,[data-copy-totals]) [data-amount]{font-weight:750}
+#copySelected .copyItem [data-amount]{max-width:100%;white-space:normal;overflow-wrap:anywhere}
 #copySelected small,#copySelected .copyStatus{padding:9px 12px;line-height:1.55;overflow-wrap:anywhere}
 #copySelected .copyStatus:empty{display:none}
 #copySelected .copyStatus,#copySelected .copyItem b{color:var(--red,#a93624)}

@@ -10024,6 +10024,38 @@ assert.equal(copyBlockReason(posted,false),"");
   assert.match(check({},{permissions:["erp_finance_view"]}),/권한/);
   console.log("PASS direct and favorite copies validate the current actor, source, linked order and exact party before copying");
 }
+import {copyReviewError,copyLineHTML} from "../static/erp/ledger.js";
+{
+  const row={id:"trade",kind:"sale",sku_id:"pan",trade_date:"2026-12-21",party_id:"s",state:"posted",
+    price:2961,quantity:10,tax:2960,gross:32570,credit_amount:0,party:"<업체>",party_code:"S1"};
+  const ret={...row,id:"return",target_id:row.id,kind:"sale_return",quantity:2,tax:592,gross:6514};
+  const draft={...ret,id:"draft",state:"draft",quantity:8,tax:2368,gross:26056};
+  const party={id:"s",name:row.party,code:row.party_code,trade_side:"sale"};
+  const db={parties:[party]};
+  const check=(entries,parties=db.parties,closedPeriods=[])=>copyReviewError(db,{parties,finance:{entries:[row,...entries],closedPeriods}},[row]);
+  assert.equal(check([ret,draft]),"");
+  assert.equal(check([ret,{...draft,reversal_id:"x"}]),"");
+  assert.match(check([ret,ret]),/중복/);
+  assert.match(check([ret],[{...party,code:"S2"}]),/거래처/);
+  assert.match(check([ret],[{...party,trade_side:"purchase"}]),/매입/);
+  assert.match(check([ret],db.parties,[{party:"s",start:"2026-02-30"}]),/마감/);
+  for(const change of [{quantity:-1},{tax:590},{sku_id:"wrong"},{price:3000},{party_id:"p"},{kind:"purchase_return"}])
+    assert.match(check([{...ret,...change}]),/반품/);
+  assert.match(check([ret,{...draft,quantity:9,gross:29017}]),/반품/);
+  assert.match(check([ret,{...draft,tax:2367,gross:26055}]),/반품/);
+  console.log("PASS selected copy rechecks closing data and remaining return quantities and tax for the original party and line");
+  const product={name:"<img>",code:"A&1",unit:"개"};
+  const html=copyLineHTML(ret,product);
+  assert.doesNotMatch(html,/<img>|<업체>/);
+  assert.match(html,/수량 -2개/);
+  assert.match(html,/data-amount="positive">2,961원/);
+  assert.match(html,/data-amount="negative">-592원/);
+  assert.match(html,/data-amount="negative">-6,514원/);
+  assert.match(copyLineHTML({...ret,factor:-1},product),/data-amount="positive">6,514원/);
+  assert.match(copyLineHTML({...row,factor:-1},product),/data-amount="negative">-32,570원/);
+  assert.match(copyLineHTML({...row,gross:0},product),/확인 필요/);
+  console.log("PASS selected copy distinguishes return, cancellation and original money without changing unit price");
+}
 import {copyVoucherScope,copySourceTotals,copyResultMatches,copyChargeGroups,compareCopySettlement} from "../static/erp/ledger.js";
 {
   const item={kind:"sale",party_id:"s",party:"같은 상호",sku_id:"sku",state:"posted",gross:11000,tax:1000};
