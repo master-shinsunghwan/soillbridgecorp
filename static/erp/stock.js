@@ -370,6 +370,15 @@ function parentSale(order,skuId,bills,linkCounts){
   return {bills,quantity,gross:bills.reduce((sum,e)=>sum+BigInt(e.gross),0n)};
 }
 
+export function saleOrderSearchFields({order,stock,sku,parent,imported,setSale,events}){
+  const billFields=e=>[e.reference,e.trade_date,e.memo];
+  const fields=[order.line_ref,order.component_line,order.balju_order,stock.warehouse,
+    sku.code,sku.name,sku.unit,parent?.code,parent?.name,order.ship_by,...imported.flatMap(billFields)];
+  if(setSale)fields.push(...setSale.bills.flatMap(billFields));
+  for(const {move,bills} of events)fields.push(move.moved_on,...bills.flatMap(billFields));
+  return fields;
+}
+
 // The manual sale dialog is scoped by party ID. Order numbers and names
 // are search keys only. Only an unallocated, ordinary local shipment can
 // replace an empty input. Imported orders and kit components stay read-only.
@@ -381,7 +390,7 @@ export function saleOrderRows(db,partyId,skuId=""){
   const skus=new Map(db.finance.products.map(p=>[p.code,p]));
   const stocks=new Map(db.stock.map(s=>[s.id,s]));
   const quantities=saleSetQuantities(db.orders,partyId,stocks,skus);
-  const billFields=e=>[e.reference,e.trade_date,e.memo];
+
   // One feed line may have zero, one or several shipments. Its total
   // belongs to the order line and must not be repeated per shipment.
   const items=new Map(),imports=new Map(),setSales=new Map(),linkCounts=new Map();
@@ -409,10 +418,7 @@ export function saleOrderRows(db,partyId,skuId=""){
       setSales.set(order.component_id,parentSale(order,skus.get(parent.code).id,candidates,linkCounts));
     }
     const setSale=parent&&setSales.get(order.component_id);
-    const search=[order.line_ref,order.component_line,order.balju_order,stock.warehouse,
-      sku.code,sku.name,sku.unit,parent?.code,parent?.name,order.ship_by,...imported.flatMap(billFields)];
-    if(setSale)search.push(...setSale.bills.flatMap(billFields));
-    items.set(order.id,{order,stock,sku,parent,composition,setSale,imported,events:[],search});
+    items.set(order.id,{order,stock,sku,parent,composition,setSale,imported,events:[]});
   }
   const orders=[...items.values()].map(r=>r.order);
   const events=orders.length?voucherReview(db,orders):[];
@@ -437,9 +443,10 @@ export function saleOrderRows(db,partyId,skuId=""){
       linked.length!==bills.length?"반입 전표의 거래처·품목·거래 구분을 확인하세요.":
       "회수 수량과 반입 전표의 배정 수량을 확인하세요.";
     item.events.push({move,status,bills,loadable,recoveryFree,recoveryDraft,recoveryPosted,recoveryIssue});
-    item.search.push(move.moved_on,...bills.flatMap(billFields));
   }
-  return [...items.values()];
+  const result=[...items.values()];
+  for(const row of result)row.search=saleOrderSearchFields(row);
+  return result;
 }
 
 export function setEntries(db,plan){

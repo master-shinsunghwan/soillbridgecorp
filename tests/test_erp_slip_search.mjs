@@ -505,7 +505,7 @@ import {shipmentDateWarning,shipmentSourceWarning,fileDraftCandidates,fileCandid
   assert.equal(check([{...closed,party:"T"}]),"");
   console.log("PASS shipment sale date needs a known shipping day and validated closing periods");
 }
-import {draftReturnReview,saleLookupAvailable,parentSaleBalance,linkedLedgerReturns,linkedReturnRoom,purchaseNet,saleLookupOrder,saleLookupDates,saleLookupMatcher,saleOrderPeriod,saleOrderBounds,saleMovementDay,saleOrderIdentityMatcher,saleLookupTotals,saleReturnableUnits,saleReturnableText} from "../static/erp/ledger.js";
+import {draftReturnReview,saleLookupAvailable,parentSaleBalance,linkedLedgerReturns,linkedReturnRoom,purchaseNet,saleLookupOrder,saleLookupDates,saleLookupMatcher,saleLookupQuery,saleOrderPeriod,saleOrderBounds,saleMovementDay,saleOrderIdentityMatcher,saleLookupTotals,saleReturnableUnits,saleReturnableText} from "../static/erp/ledger.js";
 {
   const sale={id:"s",kind:"sale",state:"posted",party_id:"A",sku_id:"SKU",quantity:10,gross:11000,balju_order:"O",balju_line:"L"};
   const ret={id:"r",target_id:"s",kind:"sale_return",state:"posted",party_id:"A",sku_id:"SKU",quantity:2,gross:2200};
@@ -663,6 +663,28 @@ import {baljuIdentityMatcher} from "../static/erp/desktop.js";
   assert.ok(matches("출고요망일20261226 출고일：20261227 회수일 20261228"));
   for(const q of ["수주일 20261226","수주일20261226","예정일자 2026-12-25","출고일 20261228","회수일 20261227","수주일20260229"])assert.ok(!matches(q));
   assert.ok(matches("입력 2026-12-25"));
+  const split={order,events:[...events,{move:{operation:"ship",moved_on:"2026-12-28"}}]};
+  const select=query=>saleLookupQuery(query).select(split,["ORD-1"]);
+  assert.equal(select("ORD-1"),split);
+  assert.deepEqual(select("출고일:20261227 ORD-1").events,[events[0]]);
+  assert.deepEqual(select("회수일 2026-12-28").events,[events[1]]);
+  assert.deepEqual(select("출고일20261228 회수일20261228").events,split.events.slice(1));
+  assert.deepEqual(select("출고일20261227 출고일:2026-12-27").events,[events[0]]);
+  assert.equal(select("출고일20261227 출고일20261229"),null);
+  assert.equal(split.events.length,3);
+  const row={order:{...order,line_ref:"ROW-1",shipped:5,quantity:9,remaining:4,returned:1},
+    stock:{warehouse:"본창고"},sku:{name:"팬",unit:"개",code:"PAN"},search:["기존 적요"],
+    ledgerReturns:[],imported:[],events:split.events.map(({move},i)=>({move,
+      bills:[{kind:i===1?"sale_return":"sale",id:"B"+i,reference:"BILL-"+i,
+        state:"posted",gross:[3260,1100,2000][i],memo:i===0?"기존 적요":"다른 적요"}]}))};
+  assert.equal(saleLookupQuery("출고일20261228 기존").select(row),null);
+  assert.equal(saleLookupQuery("출고일20261228 BILL-1").select(row),null);
+  const scoped=saleLookupQuery("출고일20261228 회수일20261228 PAN").select(row);
+  assert.equal(saleReturnableUnits(scoped),4);
+  assert.match(saleLookupTotals([scoped]),/2건 · 확정 매출 2,000원 · 반입 1,100원 · 순매출 900원/);
+  assert.match(saleLookupTotals([row]),/3건 · 확정 매출 5,260원/);
+  console.log("PASS split source text and sums stay within the date while the full return limit survives");
+  console.log("PASS movement searches keep each matching ship or recovery once without altering the full order");
   console.log("PASS labeled order dates cannot match a different field or memo");
   assert.equal(saleLookupDates({order:{...order,ship_by:null},events:[]}).length,2);
   const recovery={...events[1].move,created_at:"2026-12-28T15:00:00Z"};

@@ -5,7 +5,7 @@ export {bookingAdjustment,ledgerVoucherCount,ledgerSearchStep,ledgerReferenceInd
 import {normalizePriceRate,returnAllocations,returnProgress,slipSearch,currentProductSpecs,journalAccount,baljuIdentityMatcher,bookSlotOptions,slipStockDetail} from "./desktop.js";
 import {columns,compare,renderComparison} from "./reconcile.js";
 import {batchLimitAlert,bindSearchInput,bindLookupSteps,journalRowStep,journalMenuKey,lookupOrder,bindLineVisibility,mirrorSlipDisplay,tradeTarget,returnSource,returnReferenceLookup,allocationLabel} from "./desktop.js";
-import {downloadStockSheet as downloadSheet,orderMatches,orderStatus,orderStateMarkup,orderReturnLimit,saleOrderRows,movementMeasure} from "./stock.js";
+import {downloadStockSheet as downloadSheet,orderMatches,orderStatus,orderStateMarkup,orderReturnLimit,saleOrderRows,saleOrderSearchFields,movementMeasure} from "./stock.js";
 import {internalSearchValues,journalEntryIndex,showJournalRetry,tradeDirection,bindTradeNumbers,tradeNumber,tradeNumberKey,bindColumns,columnRow,matchesColumns,itemReport,journalPrint,manualPrintRows,statementVoucherRows,periodCashReport,findJournalDate,findLedgerRow,ledgerMatcher,searchMode,inOutStatus,bookLabel,categoryKind,categoryLabel,voucherCategories,voucherLabels,chooseCategories,reportCategoryFilter,slipLineTable,slipQuantities,bindSlipDisplay,appliedPrivateName,priorityText,proofText,internalMarks,slipMemoCell,showSlipMemo,voucherDetails,selectedReturn,voucherNumber,printedVoucherNumber,plannedTrade,voucherListRows,rowLines,matchingSlipLine,rowContains,listMemo} from "./desktop.js";
 import {activeClosingPeriods,validClosingPeriods,openClosing} from "./closing.js";
 import {statement,statementRegister,journalStatementRows,journalStatements,journalArchive,showTradePeriod} from "./reports.js";
@@ -12826,20 +12826,44 @@ export function saleMovementDay(move,day){
 
 // Match a labeled calendar day only to its own field, never to a memo or another date.
 export function saleLookupMatcher(query){
+  const {select}=saleLookupQuery(query);
+  return (row,fields)=>!!select(row,fields);
+}
+
+// Narrow only the displayed movements. Order totals, kit composition and return
+// limits always refer to the original order, including earlier shipments.
+export function saleLookupQuery(query){
+  const movements=new Set();
   const required=[];
   const free=query.replace(/(^|\s)(수주일자?|예정일자|출고요망일|요망일|출고일|회수일)\s*[:：]?\s*(\d{4}-\d{2}-\d{2}|\d{8})(?=\s|$)/g,
     (_,space,label,date)=>{
       const field=label==="수주일자"?"수주일":label==="예정일자"||label==="출고요망일"?"요망일":label;
       required.push(field+date);
+      if(field==="출고일"||field==="회수일")movements.add(field+date.replaceAll("-",""));
       return space;
     });
   const match=ledgerMatcher(free);
-  return (row,fields)=>{
-    if(!match(fields))return false;
-    if(!required.length)return true;
+  function select(row,fields=row.search){
+    if(!movements.size&&!match(fields))return null;
+    if(!required.length)return row;
     const dates=saleLookupDates(row);
-    return required.every(day=>dates.includes(day));
-  };
+    if(!required.every(day=>dates.includes(day)))return null;
+    if(!movements.size)return row;
+    const events=row.events.filter(({move})=>{
+      const label=move.operation==="ship"?"출고일":move.operation==="return"?"회수일":"";
+      return label&&tradeWeekday(move.moved_on)&&movements.has(label+move.moved_on.replaceAll("-",""));
+    });
+    if(!events.length)return null;
+    const narrowed={...row,events};
+    if(row.search)narrowed.search=saleSearchFields(narrowed);
+    return match(narrowed.search??fields)?narrowed:null;
+  }
+  return {select,byMovement:movements.size>0};
+}
+
+function saleSearchFields(row,base=saleOrderSearchFields(row)){
+  return [...base,...saleLookupDates(row),orderStatus(row.order),
+    ...row.ledgerReturns.flatMap(r=>[r.reference,r.memo,r.trade_date,"전표일"+r.trade_date])];
 }
 
 export function saleLookupDates({order,events}){
@@ -13143,8 +13167,7 @@ function saleOrderLookup(db,api,context,snapshot,onRefresh,openShipment){
     const returnsFor=linkedLedgerReturns(source.finance.entries);
     for(const item of items){
       item.ledgerReturns=(item.setSale?.bills||item.imported).flatMap(returnsFor);
-      item.search=item.search.concat(saleLookupDates(item),
-        item.ledgerReturns.flatMap(r=>[r.reference,r.memo,r.trade_date,"전표일"+r.trade_date]));
+      item.search=saleSearchFields(item,item.search);
     }
     return items;
   }
@@ -13204,7 +13227,8 @@ function saleOrderLookup(db,api,context,snapshot,onRefresh,openShipment){
           status.textContent=period.error||"수주일이 달라졌습니다. 수주일과 조회 기간을 확인하세요.";
           return;
         }
-        const match=item?.events.find(e=>e.move.action_id===target.action_id&&e.loadable);
+        const refreshed=saleLookupQuery(query.value).select(item);
+        const match=refreshed?.events.find(e=>e.move.action_id===target.action_id&&e.loadable);
         const original=db.finance.products.find(p=>p.id===target.sku_id);
         if(match&&(!original||[original,selected.sku].some(p=>!p||p.id!==item.sku.id||
             p.code!==item.sku.code||p.unit!==item.sku.unit||p.name!==item.sku.name))){
@@ -13330,7 +13354,7 @@ function saleOrderLookup(db,api,context,snapshot,onRefresh,openShipment){
   function render(focusSale=null){
     if(lookupFailed)return;
     clearChoice();
-    const match=saleLookupMatcher(query.value);
+    const {select,byMovement}=saleLookupQuery(query.value);
     const period=readPeriod();
     periodTitle.textContent="수주일 · "+(period.error?"기간 확인 필요":period.label);
     bounds.replaceChildren();
@@ -13347,9 +13371,15 @@ function saleOrderLookup(db,api,context,snapshot,onRefresh,openShipment){
       add(scope,"option","동일 수량 · 금액 일치").value="saleSame";
     }
     const today=historyTime(data.asOf).slice(0,10);
-    const eligible=rows.filter(row=>{
-      const {search,order,events,imported,setSale}=row;
-      if(!identity(order)||!match(row,[...search,orderStatus(order)]))return false;
+    const candidates=[];
+    for(const row of rows){
+      if(!identity(row.order))continue;
+      const matched=select(row);
+      if(matched)candidates.push(matched);
+    }
+    const eligible=candidates.filter(row=>{
+      const {order,events,imported,setSale}=row;
+
       switch(scope.value){
         case "ready":return events.some(e=>e.loadable);
         case "returnable":return saleReturnableUnits(row)>0;
@@ -13399,8 +13429,12 @@ function saleOrderLookup(db,api,context,snapshot,onRefresh,openShipment){
     pageLabel.textContent=pages===1?"":(page+1)+" / "+pages;
     status.textContent=shown.length?"주문행 "+money(shown.length)+"건　·　"+historyTime(data.asOf)+" 기준":
       "이 조건에 해당하는 수주가 없습니다.";
+    if(byMovement&&shown.length){
+      const count=shown.reduce((n,row)=>n+row.events.length,0);
+      add(status,"small"," · 해당 날짜의 출고·회수 "+money(count)+"건 · 주문 수량과 반품 잔량은 주문행 전체 기준");
+    }
     const totals=saleLookupTotals(shown);
-    if(totals)add(status,"small","").innerHTML=highlightWon(" · 검색 전체 "+esc(totals)+" (세액 포함)");
+    if(totals)add(status,"small","").innerHTML=highlightWon((byMovement?" · 해당 이동 및 주문행 기준 ":" · 검색 전체 ")+esc(totals)+" (세액 포함)");
     list.replaceChildren();
     list.scrollTop=0;
     const firstPages=new Map(),displayed=new Set();
@@ -13432,7 +13466,7 @@ function saleOrderLookup(db,api,context,snapshot,onRefresh,openShipment){
       }else if(item.composition===null){
         add(article,"p","주문 당시 세트 구성을 확인하세요.").className="componentWarning";
       }
-      const quantities=add(article,"p",["주문 "+money(order.quantity)+sku.unit,"출고 "+money(order.shipped),
+      const quantities=add(article,"p",[(byMovement?"주문행 전체 · ":"")+"주문 "+money(order.quantity)+sku.unit,"출고 "+money(order.shipped),
         "미출고 "+money(order.remaining),"취소 "+money(canceled),"회수 "+money(order.returned)].join("　"));
       if(item.composition!==null){
         add(quantities,"br","");
@@ -13466,7 +13500,7 @@ function saleOrderLookup(db,api,context,snapshot,onRefresh,openShipment){
           const pick=add(line,"button","출고 선택");
           pick.dataset.ship=move.action_id;
           pick.setAttribute("aria-expanded","false");
-          pick.setAttribute("aria-label",move.line_ref+" · "+money(move.quantity)+sku.unit+" 출고 선택");
+          pick.setAttribute("aria-label",move.line_ref+" · "+move.moved_on+" · "+money(move.quantity)+sku.unit+" 출고 선택");
           pick.onclick=()=>choose(item,move,pick);
           // Only the exact shipment can be picked, never an entire split order.
           line.className="selectShipment";
