@@ -1647,6 +1647,11 @@ import {returnPostingIssue,quickHistoryItem,quickItemBreakdown,quickHistoryStock
   const closed={closedPeriods:[{party:"p",side:"sale",start:ret.trade_date,end:ret.trade_date}]};
   assert.equal(preflight(ret),undefined);
   assert.equal(preflight(receipt,sale,closed),undefined);
+  for(const draft of [receipt,ret]){
+    const inconsistent={...sale,reviewed_amount:32564};
+    assert.match(preflight(draft,inconsistent),/검토액/);
+    assert.match(check(draft,[inconsistent,prior,draft]),/원전표/);
+  }
   const canceledPay={...receipt,id:"c",state:"posted",reversal_id:"void",reversed_on:"2026-12-20"};
   for(const row of [receipt,ret]){
     const held=quickReviewHolds([{entry:row,status:"draft"}],snapshot([sale,prior,canceledPay,row]));
@@ -2175,7 +2180,45 @@ import {reviewedCreditPreview} from "../static/erp/ledger.js";
   console.log("PASS schedule checks remove only the posted allocation and preserve other pending drafts");
   console.log("PASS preview only the selected settlement effect on its original balance");
 }
-import {returnDecisionChanged,returnBalanceChange,sameVoucherSource} from "../static/erp/ledger.js";
+import {inconsistentPosting,returnDecisionChanged,returnBalanceChange,sameVoucherSource} from "../static/erp/ledger.js";
+{
+  const day="2026-12-23";
+  for(const side of ["sale","purchase"]){
+    const kind=side==="sale"?"receipt":"payment",ret=side+"_return";
+    const row={id:"v",reference:"FROM",state:"posted",party_id:"p",sku_id:"s",kind:side,
+      quantity:1,price:2961,tax:299,gross:3260,remaining:3260,trade_date:day,
+      balju_order:"S-101",balju_line:"A-1",reviewed_amount:3257};
+    const good={...row,id:"ok",reference:"OK",balju_line:"A-2"};
+    for(const reviewed_amount of [3254,2950,0,NaN,"3257"]){
+      const bad={...row,reviewed_amount},finance={entries:[bad],plans:[]};
+      assert.equal(hasReturnSource({finance},ret,"p"),false);
+      assert.deepEqual(quickSettlementRows([bad],kind,day,"p"),[]);
+      assert.match(settlementSourceBlock(finance,kind,"p",day,bad.id),/검토액/);
+      assert.match(voucherSettlementBlock([bad,good],[bad,good]),/검토액/);
+      const index=new Map([[bad.id,bad],[good.id,good],["ret",{target_id:bad.id}]]);
+      assert.equal(inconsistentPosting(bad,index),true);
+      assert.equal(inconsistentPosting({target_id:bad.id},index),true);
+      assert.equal(inconsistentPosting({target_id:good.id,credit_source_id:"ret"},index),true);
+      assert.equal(inconsistentPosting({target_id:good.id},index),false);
+      const mixed={...finance,entries:[bad,good]};
+      assert.equal(hasReturnSource({finance:mixed},ret,"p"),true);
+      assert.equal(settlementSourceBlock(mixed,kind,"p",day,good.id),"");
+      const review=quickSettlementReview(mixed.entries,kind,day,"p");
+      assert.deepEqual(review.rows.map(r=>r.id),["ok"]);
+      assert.deepEqual(review.unverified.map(r=>r.id),["v"]);
+      assert.match(review.reason,/검토액 확인 필요 1건 제외/);
+    }
+    for(const fields of [{},{reviewed_amount:3260},{reviewed_amount:undefined},{reviewed_amount:null},
+      {balju_line:null,reviewed_amount:3254},{cost_type:"shipping",reviewed_amount:3254}]){
+      const r={...row,...fields},finance={entries:[r],plans:[]};
+      assert.ok(hasReturnSource({finance},ret,"p"));
+      assert.equal(quickSettlementRows([r],kind,day,"p").length,1);
+      assert.equal(settlementSourceBlock(finance,kind,"p",day,r.id),"");
+      assert.equal(voucherSettlementBlock([r],[r]),"");
+    }
+  }
+  console.log("PASS inconsistent reviewed amounts exclude only affected return and settlement sources");
+}
 {
   const line={id:"id",state:"posted",kind:"sale",reference:"R-1",voucher_ref:"R",voucher_line:"1",
     balju_order:"SO",balju_line:"L",balju_link:"link",remaining:1100,price:1000,tax:100,gross:1100};
