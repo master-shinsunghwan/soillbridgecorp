@@ -1615,6 +1615,12 @@ export function findSlips(index,query,specs){
     categoryMatch(r)&&
     has([r.party,r.party_code,r.book].join(" "),query.book)&&
     (!query.code||clean(r.code)===clean(query.code))&&has(r.product||r.originInfo?.charge,query.product));
+  // Activity arrives newest first, including the posting sequence within each day.
+  if(query.order==="first")return rows.reverse();
+  return sortSlipRows(rows,query.order);
+}
+
+function sortSlipRows(rows,order){
   const compare=(a,b)=>String(a??"").localeCompare(String(b??""),"ko",{numeric:true});
   const party=(a,b)=>compare(a.party||a.book,b.party||b.book)||compare(a.party_code,b.party_code);
   const direction={in:0,out:1,credit:2};
@@ -1633,8 +1639,15 @@ export function findSlips(index,query,specs){
     quantity:goods("quantity",-1),quantityAsc:goods("quantity",1),
     price:goods("price",-1),priceAsc:goods("price",1),note:note(1),noteDesc:note(-1)
   };
-  if(Object.hasOwn(sorts,query.order))return rows.sort(sorts[query.order]);
-  return query.order==="first"?rows.reverse():rows;
+  return Object.hasOwn(sorts,order)?rows.sort(sorts[order]):rows;
+}
+
+// Select the requested window before ordering its rows for display and print.
+// Keep the existing order within a date, including same-day cancellation pairs.
+function sortSlipWindow(rows,order){
+  if(order!=="first"&&order!=="last")return sortSlipRows(rows,order);
+  const sign=order==="first"?1:-1;
+  return rows.sort((a,b)=>a.effective_on===b.effective_on?0:a.effective_on<b.effective_on?-sign:sign);
 }
 
 // Ledger quantities use the business date of each posting or reversal.
@@ -2087,6 +2100,7 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
       <label>거래 구분<select name="kind"><option value="">모두</option>${Object.entries(kinds).map(([k,v])=>
         `<option value="${k}">${k==="income"||k==="expense"?"기타 ":""}${v}</option>`).join("")}</select></label>
       <label>검색순서<select name="order"><option value="last">최근자료부터</option><option value="first">처음부터</option>
+        ${tabbed?'<option value="newest">최근자료 · 최신순 표시</option>':""}
         <option value="party">거래처명 오름순</option><option value="partyDesc">거래처명 내림순</option>
         <option value="type">입출구분 오름순</option><option value="typeDesc">입출구분 내림순</option>
         <option value="quantityAsc">거래량 오름순</option><option value="quantity">거래량 내림순</option>
@@ -2215,6 +2229,7 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
     fields.limit.required=manual;
   };
   const orderKey="erp.slipSearch.historyOrder."+db.actor;
+  const displayOrders=new Map();
   // The nested picker has no direction-save checkbox. Never silently narrow its rows.
   const historyFilters=productHistory;
   if(historyFilters){
@@ -2250,6 +2265,11 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
   if(itemHistory)fields.order.value=itemOrder;
   function saveHistoryOrder(reset=false){
     if(!itemHistory&&mode!=="item")return;
+    if(tabbed&&fields.order.value==="newest"){
+      // This choice belongs to the search window. F8 has its own date labels.
+      itemOrder="newest";
+      return;
+    }
     itemOrder=itemHistoryOrder(fields.order.value);
     if(!db.actor)return;
     try{
@@ -2427,6 +2447,18 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
       return;
     }
     shown=found.slice(0,Number(q.count==="custom"?q.limit:q.count)||found.length);
+    let displayOrder=q.order,orderLabel=fields.order.selectedOptions[0].text;
+    if(tabbed){
+      const dateOrders={first:"first",last:"first",newest:"last"};
+      displayOrder=displayOrders.get(mode)??dateOrders[q.order]??q.order;
+      sortSlipWindow(shown,displayOrder);
+      if(q.order==="newest")orderLabel="최근자료부터";
+      if(displayOrder!==q.order||dateOrders[q.order]){
+        const label=displayOrder==="first"?"날짜 오름차순":displayOrder==="last"?"날짜 내림차순":
+          fields.order.querySelector(`option[value="${displayOrder}"]`).text;
+        orderLabel+=" · 표시 "+label;
+      }
+    }
     if(moves){
       printScope.textContent+="\n전표 목록 · 상세행 기준 · 검색 "+fmt(found.length)+"건 중 "+fmt(shown.length)+"건 출력"+
         (scopedMove?" · 선택한 거래처코드만 표시":"")+" · "+fields.order.selectedOptions[0].text;
@@ -2437,12 +2469,12 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
     if(showStocks)stockDetails??=historyStockDetails(db);
     const noteClass=t=>t==="참고사항 · 내부용"?' class="slipNote"':"";
     const header=t=>{
-      const sort=slipHeaderOrder(t,q.order);
+      const sort=slipHeaderOrder(t,displayOrder);
       const aria=sort?.direction?` aria-sort="${sort.direction}"`:"";
-      const body=sort?`<button type="button" data-slip-sort="${sort.next}" title="${t} 정렬">${t}</button>`:t;
+      const body=sort?`<button type="button" data-slip-sort="${sort.next}" title="${tabbed?"표시된 내역만 ":""}${t} 정렬">${t}</button>`:t;
       return `<th data-label="${t}"${noteClass(t)}${aria}>${body}</th>`;
     };
-    summary.textContent=`확정 내역 ${found.length}건 중 ${shown.length}건 표시${range} · ${fields.order.selectedOptions[0].text}`+
+    summary.textContent=`확정 내역 ${found.length}건 중 ${shown.length}건 표시${range} · ${orderLabel}`+
       (pickerItem?` · 조회 전용 · 닫으면 ${view.fromJournal?"입출내역관리":view.fromLedger?"거래처원장":view.fromVoucher?"전표 입력":"품목 선택"}으로 돌아갑니다.`:" · ↑↓ 이동 · Enter 또는 전표번호로 원장 열기");
     if(itemHistory||tabbed)summary.textContent+=itemHistory||mode==="item"?" · 결과 행에서 Tab → 자료 수":" · 결과 행에서 Tab → 선택";
     if(productHistory&&q.order==="first"&&shown.length<found.length)
@@ -2454,7 +2486,7 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
     if(tradeBasis?.notice)summary.textContent+=" · "+tradeBasis.notice;
     showReturnScope();
     const heading=slipPrintTitle(mode,shown,found,tabbed);
-    const caption=heading?`<caption>${esc(heading)}<br><small data-print-conditions>${esc(slipPrintConditions(q,fields.order.selectedOptions[0].text))}</small></caption>`:"";
+    const caption=heading?`<caption>${esc(heading)}<br><small data-print-conditions>${esc(slipPrintConditions(q,orderLabel))}</small></caption>`:"";
     const single=singlePrintItem(mode,found)?" data-single-print-item":"";
     out.innerHTML=`<table data-slip-layout="${mode}"${single}>${caption}<thead><tr>`+
       titles.map(header).join("")+"<th>전표번호</th></tr></thead><tbody>"+
@@ -2571,7 +2603,10 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
     const field=e.target;
     if(field===fields.limit)return refreshLimit();
     if(field===fields.count)limitMode();
-    if(field===fields.order)saveHistoryOrder();
+    if(field===fields.order){
+      displayOrders.clear();
+      saveHistoryOrder();
+    }
     if([fields.count,fields.direction,fields.remember].includes(field)){
       if(mode==="item"||historyFilters)saveItemOptions();
       else saveGeneralOptions();
@@ -2594,6 +2629,7 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
   };
   form.onreset=()=>setTimeout(()=>{
     followCutoff=true;
+    displayOrders.clear();
     limitMode();
     saveHistoryOrder(true);
     if(mode==="item"||historyFilters)saveItemOptions();
@@ -2617,8 +2653,11 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
     const sort=e.target.closest("[data-slip-sort]")||
       (productHistory&&e.target.closest("th")?.querySelector("[data-slip-sort]"));
     if(sort){
-      fields.order.value=sort.dataset.slipSort;
-      saveHistoryOrder();
+      if(tabbed)displayOrders.set(mode,sort.dataset.slipSort);
+      else{
+        fields.order.value=sort.dataset.slipSort;
+        saveHistoryOrder();
+      }
       redrawList();
       out.querySelector("th[aria-sort] button")?.focus({preventScroll:true});
       return;
