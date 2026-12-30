@@ -123,7 +123,8 @@ export function statementPrintOptions(value){
   return {
     copies:["buyer","seller","both"].includes(value?.copies)?value.copies:"buyer",
     amounts:typeof value?.amounts==="boolean"?value.amounts:true,
-    total:typeof value?.total==="boolean"?value.total:true
+    total:typeof value?.total==="boolean"?value.total:true,
+    ...(["codeName","dateName"].includes(value?.billItems)?{billItems:value.billItems}:{})
   };
 }
 function loadStatementOptions(actor){
@@ -136,7 +137,7 @@ function loadStatementOptions(actor){
 }
 function saveStatementOptions(actor,options){
   if(actor==null)return;
-  const prefs=statementPrintOptions(options);
+  const prefs=statementPrintOptions({...loadStatementOptions(actor),...options});
   statementPreferences.set(actor,prefs);
   try{localStorage.setItem("erp.statement.print."+actor,JSON.stringify(prefs));}catch{}
 }
@@ -521,7 +522,7 @@ function drawJournalStatements(db,dialog,list,actions,{selected,count,focused,pa
     review.setAttribute("aria-describedby",info.id);
     review.onclick=()=>{
       if(bill.error)return;
-      printRegister(selected,{...bill,statementDate:options.statementDate,day:db.asOf.slice(0,10)},options.review);
+      printRegister(selected,{...bill,actor:db.actor,statementDate:options.statementDate,day:db.asOf.slice(0,10)},options.review);
     };
     if(grouped.length&&selected.length>1){
       const combined=add(actions,"button",single?"전표 전체 미리보기":"거래처별 집계");
@@ -767,6 +768,10 @@ function printStatement(documents,options={},actor,asOf){
   };
   reset.onclick=()=>{ordered.delete(sortable[target.selectedIndex]?.rows);draw();};
   const prefs=loadStatementOptions(actor);
+  if(!printItemCode.disabled){
+    printItemCode.value=prefs.billItems==="codeName"?"code":"date";
+    printItemCode.title="이 브라우저에서 로그인 계정별로 청구서와 품목 표시를 공유합니다.";
+  }
   for(const field of [copies,showAmounts,showTotal]){
     field.title="거래명세서의 인쇄 구분과 금액 표시 설정은 이 브라우저에서 계정별로 기억합니다.";
   }
@@ -932,13 +937,17 @@ function printStatement(documents,options={},actor,asOf){
     pages.querySelectorAll("h3").forEach(colorTotals);
   }
   modal.onchange=e=>{
+    if(e.target===printItemCode&&!printItemCode.disabled){
+      saveStatementOptions(actor,{billItems:printItemCode.value==="code"?"codeName":"dateName"});
+    }
     if(type.value==="multi"&&[showAmounts,showTotal].includes(e.target)){
       multiAmounts={amounts:showAmounts.checked,total:showTotal.checked};
     }
     if(type.value==="statement"&&[copies,showAmounts,showTotal].includes(e.target)){
       if(e.target!==copies)multiAmounts=null;
-      Object.assign(prefs,{copies:copies.value,amounts:showAmounts.checked,total:showTotal.checked});
-      saveStatementOptions(actor,prefs);
+      const changes={copies:copies.value,amounts:showAmounts.checked,total:showTotal.checked};
+      Object.assign(prefs,changes);
+      saveStatementOptions(actor,changes);
     }
     draw();
   };
@@ -1486,6 +1495,7 @@ function printRegister(selected,bill,review){
     itemLabel.className="statementDate";
     const mode=add(itemLabel,"select");
     mode.name="billItems";
+    mode.title="이 브라우저에서 로그인 계정별로 거래명세서와 품목 표시를 공유합니다.";
     for(const [value,text] of [["date","매출일만"],["dateName","거래일자와 품목명"],["codeName","코드와 품목명"]]){
       add(mode,"option",text).value=value;
     }
@@ -1523,7 +1533,7 @@ function printRegister(selected,bill,review){
   }
   if(bill){
     const mode=buttons.querySelector("[name=billItems]");
-    mode.onchange=()=>{
+    const drawBillItems=()=>{
       const title=mode.value==="date"?headers[0]:mode.selectedOptions[0].text;
       head.cells[0].textContent=title;
       valid.forEach(({sale,sheet},i)=>{
@@ -1535,6 +1545,12 @@ function printRegister(selected,bill,review){
           add(cell,"span",sheet.itemLabels.get(source)?.name||"품목명 미등록");
         }
       });
+    };
+    mode.value=loadStatementOptions(bill.actor).billItems??"date";
+    drawBillItems();
+    mode.onchange=()=>{
+      drawBillItems();
+      saveStatementOptions(bill.actor,{billItems:mode.value});
     };
   }
   add(page,"h3","공급가액 "+fmt(subtotal)+"원　세액 "+fmt(tax)+"원　합계 "+fmt(gross)+"원");
@@ -2033,7 +2049,7 @@ export function statementRegister(db,view,api,refresh,ledgerRows=null,originHist
       const selected=shown.filter(r=>chosen.has(r));
       const bill=selectedBill(selected,db.finance.entries);
       if(bill.error){summary.textContent=bill.error;return;}
-      restoreAfterPrint(printRegister(selected,{...bill,statementDate,day:db.asOf.slice(0,10)},reviewFor(selected)));
+      restoreAfterPrint(printRegister(selected,{...bill,actor:db.actor,statementDate,day:db.asOf.slice(0,10)},reviewFor(selected)));
     };
     registerPrint.onclick=()=>{
       const selected=shown.filter(r=>chosen.has(r));

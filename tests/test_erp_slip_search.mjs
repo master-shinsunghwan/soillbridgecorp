@@ -7580,6 +7580,12 @@ import {statementPrintOptions,journalArchive,journalBalances} from "../static/er
   }
   assert.deepEqual(statementPrintOptions({copies:"all",amounts:"true",total:false}),
     {copies:"buyer",amounts:true,total:false});
+  for(const billItems of ["codeName","dateName","date","party",false,{},["dateName"]]){
+    const prefs={copies:"seller",amounts:false,total:true};
+    const expected=["codeName","dateName"].includes(billItems)?{...prefs,billItems}:prefs;
+    assert.deepEqual(statementPrintOptions({...prefs,billItems,billDate:"2026-01-01",party:"P",items:["PAN"]}),expected);
+  }
+  console.log("PASS bill preferences retain only known item modes without dates or transaction data");
   console.log("PASS statement print preferences validate copy type and independent amount flags without document data");
 }
 import {rankQuote,gradeChanges,suggestedGrades,inOutColumns,inOutRows,inOutGroupName,inOutCell,slipBounds,slipRangeLabel,dayComparison,dayMessage,periodCashRows,cashReportStart,reportBookClass} from "../static/erp/desktop.js";
