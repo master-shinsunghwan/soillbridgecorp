@@ -3643,7 +3643,25 @@ import {slipLineTable,slipQuantities,slipColumns,slipPrintTitle,singlePrintItem,
   console.log("PASS voucher details separate units and sum quantity, net and tax only");
 }
 import {internalMarks,proofText} from "../static/erp/desktop.js";
-import {proofSelection} from "../static/erp/ledger.js";
+import {proofSelection,proofListError,rejectedProof} from "../static/erp/ledger.js";
+{
+  const db={parties:[{id:"A"},{id:"B"}],finance:{partyBranches:["B"]}};
+  assert.equal(proofListError(db),"");
+  assert.equal(proofListError({...db,finance:{partyBranches:[]}}),"");
+  for(const partyBranches of [null,undefined,["B","B"],["unknown"],[1],{},[" "]]){
+    assert.match(proofListError({...db,finance:{partyBranches}}),/본지사간거래/);
+  }
+  assert.match(proofListError({...db,parties:[{id:"B"},{id:"B"}]}),/본지사간거래/);
+  const data={op:"draft",party:"A",proofBasis:false};
+  const error={status:409,message:"본지사간거래 설정이 변경되었습니다. 새로고침 후 증빙없음을 다시 확인하세요."};
+  assert.equal(rejectedProof(error,data),true);
+  assert.equal(rejectedProof({...error,message:"2번째 품목 · "+error.message},{...data,proofBasis:true}),true);
+  for(const patch of [{status:500},{uncertainDraft:true},{uncertainDecision:true},{message:"정산 마감 기간입니다."}])
+    assert.equal(rejectedProof({...error,...patch},data),false);
+  for(const patch of [{op:"post"},{party:""},{proofBasis:undefined},{proofBasis:"false"}])
+    assert.equal(rejectedProof(error,{...data,...patch}),false);
+  console.log("PASS only confirmed branch conflicts prompt a proof recheck with an unambiguous party list");
+}
 {
   const branches=["A"];
   const start=proofSelection(null,"sale","A",branches);

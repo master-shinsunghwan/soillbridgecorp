@@ -610,6 +610,99 @@ export function proofSelection(previous,kind,account,branches){
   const basis=!!account&&!["income","expense"].includes(kind)&&branches.includes(account);
   return {kind,account,basis,checked:basis};
 }
+
+// Branch defaults belong to the same register read as the party picker.
+// Refresh only this draft's proof setting, never its prices or original slip.
+export function proofListError(snapshot){
+  const branches=snapshot?.finance?.partyBranches,parties=snapshot?.parties;
+  const ids=new Set(Array.isArray(parties)?parties.map(row=>row?.id):[]);
+  return Array.isArray(parties)&&ids.size===parties.length&&Array.isArray(branches)&&new Set(branches).size===branches.length&&
+    branches.every(id=>typeof id==="string"&&id.trim()&&ids.has(id))?
+    "":"본지사간거래 설정을 확인하지 못했습니다. 다시 조회하세요.";
+}
+
+export function rejectedProof(error,data){
+  return data.op==="draft"&&!!data.party&&typeof data.proofBasis==="boolean"&&
+    error?.status===409&&!error.uncertainDraft&&!error.uncertainDecision&&
+    /^(?:\d+번째 품목 · )?본지사간거래 설정이 변경되었습니다\./.test(error.message);
+}
+
+const proofRechecks=new WeakMap();
+function bindProofChoice(form,snapshot,api,party){
+  const proof=form.elements.noProof,hint=$("proofHint");
+  const stale=new Set(),retry=document.createElement("button");
+  retry.type="button";
+  retry.dataset.proofRefresh="";
+  retry.textContent="증빙 기준 다시 조회";
+  retry.hidden=true;
+  hint.after(retry);
+  let missing=proofListError(snapshot),branches=missing?[]:snapshot.finance.partyBranches;
+  let state,pending,notice="";
+  const sync=()=>{
+    const f=form.elements,account=party||f.party?.value||f.book?.value||"";
+    const next=proofSelection(state,f.kind.value,account,branches);
+    if(next!==state){
+      state=next;
+      pending=null;
+      notice="";
+    }
+    const blocked=!!account&&!["income","expense"].includes(state.kind)&&(!!missing||stale.has(account));
+    proof.checked=state.checked;
+    proof.disabled=!account;
+    proof.dataset.basis=String(state.basis);
+    proof.setCustomValidity(blocked?"증빙 기준을 다시 조회하세요.":"");
+    retry.hidden=!blocked;
+    retry.disabled=!!pending;
+    const label=blocked?(missing||"본지사간거래 설정이 변경되었습니다."):state.basis?
+      (state.checked?"본지사간거래 기본값":"이 전표만 해제"):"내부 표시용 · 명세서 발행 여부와 별개입니다.";
+    const message=notice?notice+" · "+label:label;
+    if(hint.textContent!==message)hint.textContent=message;
+  };
+  proof.oninput=()=>{
+    state.checked=proof.checked;
+    state.edited=true;
+    notice="";
+  };
+  proofRechecks.set(proof,account=>{
+    stale.add(account);
+    notice="";
+    sync();
+    if(!retry.hidden)retry.focus();
+  });
+  retry.onclick=async()=>{
+    if(pending||retry.hidden||$("moneySubmit").disabled)return;
+    const target=state;
+    pending=target;
+    notice="확인 중";
+    sync();
+    let fresh;
+    try{fresh=await api();}catch{}
+    if(pending!==target||!proof.isConnected||!form.closest("dialog[open]"))return;
+    pending=null;
+    const side=target.kind.replace(/_return$/,"");
+    const issue=!fresh?"조회하지 못했습니다. 다시 시도하세요.":priceAccessError(snapshot,fresh)||
+      proofListError(fresh)||(!tradePartyMatches(snapshot,fresh,target.account,side)&&"거래처가 변경되었습니다. 장부에서 다시 확인하세요.");
+    if(issue){
+      notice=issue;
+      sync();
+      retry.focus();
+      return;
+    }
+    missing="";
+    branches=fresh.finance.partyBranches;
+    stale.delete(target.account);
+    state=proofSelection(null,target.kind,target.account,branches);
+    if(target.edited){
+      state.checked=target.checked;
+      state.edited=true;
+    }
+    notice=state.edited?"직접 선택 유지":"기본값 갱신";
+    form.oninput();
+    proof.focus();
+  };
+  return sync;
+}
+
 export function tradeWeekday(day){
   if(!/^\d{4}-\d{2}-\d{2}$/.test(day)||day.startsWith("0000"))return "";
   const date=new Date(day+"T00:00:00Z");
@@ -5357,7 +5450,7 @@ function quickTrade(db,cash,source,choose,startNew,products,{switchBook,date,dat
         fresh=await api();
         if(!modal.open)return;
         const error=priceAccessError(db,fresh)||linkReviewError(fresh.finance)||
-          entryListError(db.finance,fresh.finance,{automatic:true,numbered:true});
+          entryListError(db.finance,fresh.finance,{automatic:true,numbered:true})||proofListError(fresh);
         const now=!error&&recentQuickParty(fresh);
         if(!now||now.partyId!==recent.partyId||now.kind!==recent.kind||now.code!==recent.code||now.name!==recent.name){
           status.textContent=error||"최근 거래처 또는 구분이 바뀌었습니다. 새로고침 후 다시 확인하세요.";
@@ -19366,7 +19459,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       writing||document.querySelector("dialog[open]"))return;
     if(held&&document.activeElement===document.body)button.focus({preventScroll:true});
     const error=fresh?copySourceError(fresh,snapshot,original,cash)||copyReviewError(snapshot,fresh,[original])||
-      entryListError(snapshot.finance,fresh.finance,{numbered:true}):
+      entryListError(snapshot.finance,fresh.finance,{numbered:true})||(!cash&&proofListError(fresh)):
       "원전표를 확인하지 못했습니다. 다시 시도하세요.";
     if(error){
       missingSource(error);
@@ -19476,7 +19569,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     if(op==="register"&&!isCash())return statementRegister(db,view,api,refresh,null,null,{
       prepare:sales=>canWrite()&&!isCash()&&statementCopySource(db,sales),
       verify:(before,fresh,lines)=>statementCopyError(before,fresh,lines)||
-        entryListError(before.finance,fresh.finance,{automatic:lines.length>1,numbered:true}),
+        entryListError(before.finance,fresh.finance,{automatic:lines.length>1,numbered:true})||(lines.length>1&&proofListError(fresh)),
       open:(lines,copySnapshot)=>openForm("copySlip",{original:lines[0],statementCopy:lines,copySnapshot})
     });
     if(op==="documents")return documents(db,view,api);
@@ -21189,9 +21282,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         }
       });
     }
-    const proof=form.elements.noProof;
-    let proofState=null;
-    if(proof)proof.oninput=()=>{proofState.checked=proof.checked;};
+    const updateProof=form.elements.noProof?bindProofChoice(form,entrySnapshot||db,api,payload.party):null;
     const calculate=$("calculateAmounts");
     if(calculate){
       if(copyReview||multiCopy){
@@ -22159,16 +22250,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
           }
         }
       }
-      if(proof){
-        const f=form.elements,account=payload.party||f.party?.value||f.book?.value||"";
-        proofState=proofSelection(proofState,f.kind.value,account,db.finance.partyBranches||[]);
-        proof.checked=proofState.checked;
-        proof.disabled=!account;
-        proof.dataset.basis=String(proofState.basis);
-        const label=proofState.basis?(proof.checked?"본지사간거래 기본값":"이 전표만 해제"):
-          "내부 표시용 · 명세서 발행 여부와 별개입니다.";
-        if($("proofHint").textContent!==label)$("proofHint").textContent=label;
-      }
+      updateProof?.();
       updateDescription?.();
       if(calculate){
         const f=form.elements;
@@ -22876,6 +22958,11 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       else if(data.duePlan&&err.message?.includes("오늘 이후의 예정일")){
         uncertainDrafts.delete(payload);
         $("setDuePlan")?.focus();
+      }
+      const refreshProof=rejectedProof(err,data)&&proofRechecks.get(form.elements.noProof);
+      if(refreshProof&&dialog.open){
+        $("moneyError").textContent="";
+        refreshProof(data.party);
       }
       const categoryConflict=data.op==="draft"&&data.slipCategory&&err.status===409&&staleCategoryMessage(err.message);
       if(categoryConflict){
