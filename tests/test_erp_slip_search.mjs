@@ -3678,12 +3678,13 @@ import {slipLineTable,slipQuantities,slipColumns,slipPrintTitle,singlePrintItem,
     }
   }
   console.log("PASS return and reversal details sign net and tax once while preserving unit price");
-  const stored={...line,manual_stock_id:"s",item_note:"<검수>"};
+  const stored={...line,manual_stock_id:"s",item_note:"<검수>",item_memos:["","","","<검사&결과>",""]};
   const detailDb={permissions:["erp_view"],stock:[{id:"s",code:"P",warehouse:"본&창고"}]};
   const details=slipLineTable(stored,item,null,null,{detailDb});
   assert.match(details,/창고 · 본&amp;창고/);
   assert.match(details,/품목 비고 · 내부용 · &lt;검수&gt;/);
-  assert.doesNotMatch(slipLineTable(stored,item),/검수|창고/);
+  assert.match(details,/data-internal-note>품목 메모 4 · 내부용 · &lt;검사&amp;결과&gt;/);
+  assert.doesNotMatch(slipLineTable(stored,item),/검수|검사|창고/);
   const first={...stored,id:"first",sku_id:"a"},second={...line,id:"second",sku_id:"b"};
   const reversal=slipLineTable({...second,kind:"sale",factor:-1},item,{lines:[first,second],gross:6600n,tax:600n},
     new Map([["a",item],["b",item]]));
@@ -10302,6 +10303,14 @@ import {appliedPrivateName,matchingSlipLine,journalLineMatcher,journalMovementLi
   assert.equal(find("전표번호:v2"),undefined);
   assert.equal(find("통장거래번호:TX-2 서울"),undefined);
   console.log("PASS compound journal searches match order, line and SKU on one member only");
+  displayLines[0].item_memos=["상자","","","",""];
+  displayLines[1].item_memos=["","검품","AA-09","","<포장>"];
+  assert.equal(find("품목코드:LID aa-09 검품"),"B");
+  assert.equal(find("주문행:UID2 <포장>"),"B");
+  assert.equal(find("상자 검품"),undefined);
+  assert.equal(find("품목코드:PAN 검품"),undefined);
+  assert.equal(find("주문행:501 AA-09"),undefined);
+  console.log("PASS memo slots and typed order filters stay on the same journal line");
 }
 {
   const lines=[{id:"a",reference:"B-1"},{id:"b",reference:"B-1-02"}];
@@ -11445,6 +11454,12 @@ assert.equal(findSlips(amounts,{order:"price"})[0].price,3400);
   assert.deepEqual(findSlips(marked,{internalNote:"A-2",ref:"미등록"}),[]);
   assert.deepEqual(findSlips(marked,{order:"note"}),marked);
   assert.deepEqual(findSlips(marked,{memo:"B-12"}),[]);
+  const withSlots=records.map((row,i)=>({...row,item_memos:i?["","검토 B-12","","","대상"]:["작업","","","",""]}));
+  assert.deepEqual(findSlips(withSlots,{internalNote:" b-12 "}),[withSlots[1]]);
+  assert.deepEqual(findSlips(withSlots,{internalNote:"대상"}),[withSlots[1]]);
+  assert.deepEqual(findSlips(withSlots,{internalNote:"B-12 대상"}),[]);
+  assert.deepEqual(findSlips(withSlots,{memo:"B-12"}),[]);
+  assert.deepEqual(findSlips([{item_memos:["검토"]}],{internalNote:"검토"}),[]);
   console.log("PASS internal note filter includes item and slip notes separately from memo");
   console.log("PASS both sort directions on F8 results, natural note order and empty numeric cells last");
 }

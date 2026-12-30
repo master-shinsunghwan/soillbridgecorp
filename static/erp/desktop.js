@@ -1573,28 +1573,45 @@ export function movementLineLookup(query){
   return {terms,match:line=>lines.every(value=>value&&value===line)};
 }
 
+// Keep internal values separate from printable descriptions and order identifiers.
+function itemMemoFields(row){
+  const slots=row.item_memos;
+  if(!Array.isArray(slots)||slots.length!==5||!slots.every(value=>typeof value==="string"))return [];
+  return slots.flatMap((value,i)=>value?[[`품목 메모 ${i+1}`,value]]:[]);
+}
+
+function internalFields(row){
+  const fields=itemMemoFields(row);
+  if(row.item_note)fields.unshift(["품목 비고",row.item_note]);
+  if(row.slip_note)fields.push(["전표 참고사항",row.slip_note]);
+  return fields;
+}
+
+export const internalSearchValues=row=>internalFields(row).map(([,value])=>value);
+
 // Evaluate all terms on the same source line before highlighting a grouped voucher.
 export function journalLineMatcher(query,products,specs,columns,books,returnReference){
   const movement=movementLineLookup(query);
   const match=ledgerLineLookup(movement.terms.join(" "),books,returnReference);
   return e=>movement.match(e.movementLine)&&
-    match({entry:e,skuCode:products.get(e.sku_id)?.code,search:[...journalSearchFields(e,products,specs,columns),e.item_note,e.slip_note]});
+    match({entry:e,skuCode:products.get(e.sku_id)?.code,search:[...journalSearchFields(e,products,specs,columns),...internalSearchValues(e)]});
 }
 
 export function journalNoteHit(row,query,fields=[]){
   const q=slipSearchTokens(query).filter(t=>!exactDayToken(t)).join(" ").toLowerCase();
-  if(!q||!row||!(row.item_note||row.slip_note))return "";
+  if(!q||!row)return "";
+  const notes=internalFields(row);
+  if(!notes.length)return "";
   const values=fields.map(s=>s.toLowerCase());
   const needed=q.split(/\s+/).filter(term=>!values.some(value=>value.includes(term)));
-  const has=(text,term)=>text?.toLowerCase().includes(term);
-  if(needed.some(term=>!has(row.item_note,term)&&!has(row.slip_note,term)))return "";
-  const match=text=>has(text,q)||needed.some(term=>has(text,term));
-  return [match(row.item_note)&&"품목 비고 · "+row.item_note,match(row.slip_note)&&"전표 참고사항 · "+row.slip_note]
-    .filter(Boolean).join("\n");
+  const has=(text,term)=>text.toLowerCase().includes(term);
+  if(needed.some(term=>!notes.some(([,value])=>has(value,term))))return "";
+  return notes.filter(([,value])=>has(value,q)||needed.some(term=>has(value,term)))
+    .map(([label,value])=>label+" · "+value).join("\n");
 }
 
 function internalSlipNotes(row){
-  return [row.item_note&&"품목 비고 · "+row.item_note,row.slip_note].filter(Boolean).join("\n");
+  return internalFields(row).map(([label,value])=>label==="전표 참고사항"?value:label+" · "+value).join("\n");
 }
 
 // Keep today's catalogue separate from historical rows and print/export data.
@@ -1694,7 +1711,7 @@ export function findSlips(index,query,specs){
     (limits.low==null||r.gross>=limits.low&&r.gross<=limits.high)&&
     reference(r)&&
     has(r.account,query.account)&&has(r.memo,query.memo)&&
-    (has(r.item_note,query.internalNote)||has(r.slip_note,query.internalNote))&&
+    (!clean(query.internalNote)||internalSearchValues(r).some(value=>has(value,query.internalNote)))&&
     categoryMatch(r)&&
     has([r.party,r.party_code,r.book].join(" "),query.book)&&
     (!query.code||clean(r.code)===clean(query.code))&&has(r.product||r.originInfo?.charge,query.product));
@@ -1709,7 +1726,7 @@ function sortSlipRows(rows,order){
   const direction={in:0,out:1,credit:2};
   const type=(a,b)=>direction[a.direction]-direction[b.direction]||compare(a.type,b.type);
   const note=sign=>(a,b)=>{
-    const first=a.item_note||a.slip_note||a.journalNote,second=b.item_note||b.slip_note||b.journalNote;
+    const first=internalSearchValues(a)[0]||a.journalNote,second=internalSearchValues(b)[0]||b.journalNote;
     return Number(!first)-Number(!second)||sign*compare(first,second);
   };
   const goods=(key,sign)=>(a,b)=>{
@@ -2205,7 +2222,7 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
           .map(([key,label])=>`<option value="${esc(key)}">${esc(label)}</option>`).join("")}
         ${linkedAccounts.incomplete?'<option disabled>대조 필요 내역 있음</option>':""}
       </select></label>`:""}
-      ${field("internalNote","내부 비고","search",'placeholder="품목 비고 · 전표 참고사항" autocomplete="off"')}
+      ${field("internalNote","내부 비고","search",'placeholder="품목 비고 · 품목 메모 · 전표 참고사항" autocomplete="off"')}
       ${field("category","적요범주명","search",'maxlength="40" placeholder="등록 당시 범주명"')}
       <label>적요구분<select name="categoryKind"><option value="">전체</option><option value="memo">적요범주</option>
         <option value="budget">예산범주</option><option value="none">미지정</option></select></label>
@@ -2592,7 +2609,7 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
         (scopedMove?" · 선택한 거래처코드만 표시":"")+" · "+fields.order.selectedOptions[0].text;
     }else if(printScope)printScope.textContent=historyPrintScope(found,shown,q,fields.order.selectedOptions[0].text)+
       (aliasScope?" · "+aliasScope:"");
-    const titles=slipColumns(productHistory?"productHistory":mode,shown.some(r=>r.item_note||r.slip_note));
+    const titles=slipColumns(productHistory?"productHistory":mode,shown.some(r=>internalFields(r).length));
     const showStocks=itemHistory||(tabbed&&mode!=="trade");
     if(showStocks)stockDetails??=historyStockDetails(db);
     const noteClass=t=>t==="참고사항 · 내부용"?' class="slipNote"':"";
@@ -5892,7 +5909,8 @@ export function slipLineTable(r,product,voucher=null,products=null,{cashBook=fal
       const p=voucher?products.get(e.sku_id):product;
       const {tax:vat,net}=signedAmounts(e,direction);
       const extra=detailDb?[
-        slipStockDetail(e,p,lines,detailDb),e.item_note&&"품목 비고 · 내부용 · "+e.item_note
+        slipStockDetail(e,p,lines,detailDb),e.item_note&&"품목 비고 · 내부용 · "+e.item_note,
+        ...itemMemoFields(e).map(([label,value])=>label+" · 내부용 · "+value)
       ].filter(Boolean).map(value=>`<small data-slip-row-detail data-internal-note>${esc(value)}</small>`).join(""):"";
         return `<tr${voucher?' data-line-id="'+esc(e.id)+'" tabindex="0" aria-selected="'+(e.id===r.id)+'"':""}${voucher&&e.id===r.id?' class="voucherCurrent"':""}><td>${esc(p?.code)}</td><td>${esc(p?.name||charge||"미지정")}</td>
         ${unit?`<td data-line-unit>${esc(p?.unit?.trim()||"미등록")}</td>`:""}
@@ -6276,7 +6294,7 @@ export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,
   area.innerHTML=`<div class="journalBar"><strong><button id="dayPick" aria-haspopup="dialog" aria-keyshortcuts="F11" title="자료일자 찾기 (F11)">${["오늘 거래내역","일일 거래내역","기간 거래내역"][v.period]} ▾</button></strong>
     <input type="date" aria-label="시작일" id="dayFrom" value="${esc(v.from)}"><input type="date" aria-label="종료일" id="dayTo" value="${esc(v.to)}">
     <button id="dayAll">전체 기간</button><button id="dayToday">오늘</button><button id="dayReload">조회</button>
-    <input type="search" id="daySearch" placeholder="거래·비고·주문행${currentSpecs.size?"·현재 규격":""} 검색 (/)" title="공백으로 구분하면 같은 행의 검색어를 함께 찾습니다. 적용한 전용 별칭과 발주모아 주문번호·주문행 고유번호도 검색합니다." aria-label="거래 검색" aria-keyshortcuts="/" value="${esc(v.query)}">
+    <input type="search" id="daySearch" placeholder="거래·비고·주문행${currentSpecs.size?"·현재 규격":""} 검색 (/)" title="공백으로 구분하면 같은 행의 검색어를 함께 찾습니다. 품목 메모, 적용한 전용 별칭과 발주모아 주문번호·주문행 고유번호도 검색합니다." aria-label="거래 검색" aria-keyshortcuts="/" value="${esc(v.query)}">
     <button type="button" id="dayFindBook" aria-haspopup="dialog" aria-keyshortcuts="F12" title="거래처·입출금 장부 통합 찾기 (F12)">장부 찾기</button>
     <select id="dayOrder" aria-label="입출내역 정렬" title="일자 정렬 시 같은 날은 전표 등록순"><option value="">기본 정렬</option><option value="asc">일자 ↑</option><option value="desc">일자 ↓</option></select>
     ${db.permissions.includes("erp_finance_write")?`<div id="dayEntry" role="group" aria-label="거래 입력">
@@ -6600,7 +6618,7 @@ export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,
       ${allocationStock?`<div class="dayNoteHit" data-allocation-stock>배정 원전표 창고·수량 · ${esc(allocationStock)}</div>`:""}
       ${r?.reversed_on&&r.reason?`<div class="dayNoteHit">${esc(r.reversed_on)} · 취소 사유 · ${esc(r.reason)}</div>`:""}
       ${r?.movementLine?`<div class="dayNoteHit">${r.kind==="sale"?"출고":"회수"} · 물류행 ${esc(r.movementLine)}</div>`:""}
-      ${noteHit?`<div class="dayNoteHit">내부용 · ${esc(noteHit)}</div>`:""}
+      ${noteHit?`<div class="dayNoteHit" data-internal-note>내부용 · ${esc(noteHit)}</div>`:""}
       <div class="lineTotal">${r?esc(voucherNumber(r))+"　"+tradeLabel(r.kind,kinds[r.kind])+(r.factor<0?" 취소":"")+"　":" "}
       ${voucher?"선택 품목 "+esc(product?.code)+" · 전표 합계 "+amountHTML(sign*voucher.gross,true):""}<span data-slip-display></span>
       ${currentList?.displayLines&&r.settlement_group?`결제 합계 ${amountHTML(sign*BigInt(currentList.gross),true)}

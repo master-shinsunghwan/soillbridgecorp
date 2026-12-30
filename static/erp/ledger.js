@@ -6,7 +6,7 @@ import {normalizePriceRate,returnAllocations,returnProgress,slipSearch,currentPr
 import {columns,compare,renderComparison} from "./reconcile.js";
 import {batchLimitAlert,bindSearchInput,bindLookupSteps,journalRowStep,journalMenuKey,lookupOrder,bindLineVisibility,mirrorSlipDisplay,tradeTarget,returnSource,returnReferenceLookup,allocationLabel} from "./desktop.js";
 import {downloadStockSheet as downloadSheet,orderMatches,orderStatus,orderStateMarkup,orderReturnLimit,saleOrderRows,movementMeasure} from "./stock.js";
-import {journalEntryIndex,showJournalRetry,tradeDirection,bindTradeNumbers,tradeNumber,tradeNumberKey,bindColumns,columnRow,matchesColumns,itemReport,journalPrint,manualPrintRows,statementVoucherRows,periodCashReport,findJournalDate,findLedgerRow,ledgerMatcher,searchMode,inOutStatus,bookLabel,categoryKind,categoryLabel,voucherCategories,voucherLabels,chooseCategories,reportCategoryFilter,slipLineTable,slipQuantities,bindSlipDisplay,appliedPrivateName,priorityText,proofText,internalMarks,slipMemoCell,showSlipMemo,voucherDetails,selectedReturn,voucherNumber,printedVoucherNumber,plannedTrade,voucherListRows,rowLines,matchingSlipLine,rowContains,listMemo} from "./desktop.js";
+import {internalSearchValues,journalEntryIndex,showJournalRetry,tradeDirection,bindTradeNumbers,tradeNumber,tradeNumberKey,bindColumns,columnRow,matchesColumns,itemReport,journalPrint,manualPrintRows,statementVoucherRows,periodCashReport,findJournalDate,findLedgerRow,ledgerMatcher,searchMode,inOutStatus,bookLabel,categoryKind,categoryLabel,voucherCategories,voucherLabels,chooseCategories,reportCategoryFilter,slipLineTable,slipQuantities,bindSlipDisplay,appliedPrivateName,priorityText,proofText,internalMarks,slipMemoCell,showSlipMemo,voucherDetails,selectedReturn,voucherNumber,printedVoucherNumber,plannedTrade,voucherListRows,rowLines,matchingSlipLine,rowContains,listMemo} from "./desktop.js";
 import {activeClosingPeriods,validClosingPeriods,openClosing} from "./closing.js";
 import {statement,statementRegister,journalStatementRows,journalStatements,journalArchive,showTradePeriod} from "./reports.js";
 import {profitReport} from "./profit.js";
@@ -17774,7 +17774,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     $("finSearch").title+=' · 원전표행번호:"QA 123-02"로 해당 행에 연결된 수금·지급·반품·차감 검색';
     $("finSearch").title+=' · 원반품번호:RET-01로 환불·차감 검색';
     $("finSearch").title+=" · 증빙:없음 또는 증빙:미표시 (증빙없음 체크 기준)";
-    $("finSearch").title+=" · 중요도:보통, 중요도:중요, 중요도:매우중요";
+    $("finSearch").title+=" · 품목 메모 · 중요도:보통, 중요도:중요, 중요도:매우중요";
     if(!isCash()){
       $("finSearch").placeholder+=" · 거래처구분:매출처 · 현재미결:있음";
       $("finSearch").title+=" · 출고·회수 물류행:SB-TEST-001";
@@ -17832,7 +17832,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       }
       if(!matchesColumns(values,view.filters))return false;
       if(!q)return true;
-      const found=matchingSlipLine(r,view.id,e=>match({entry:searchEntry(e),skuCode:skuCodes?.get(e.sku_id),search:[e.reference,voucherNumber(e),e.memo,e.slip_note,e.item_note,priorityText(e),proofText(e),e.party,e.book,
+      const found=matchingSlipLine(r,view.id,e=>match({entry:searchEntry(e),skuCode:skuCodes?.get(e.sku_id),search:[e.reference,voucherNumber(e),e.memo,...internalSearchValues(e),priorityText(e),proofText(e),e.party,e.book,
         e.target,e.party_code,e.reason,e.balju_line,e.balju_order||freight.get(e.id)?.freightOrder,e.bank_ref,e.booking_batch,voucherLabels(e),appliedPrivateName(e,false),products.get(e.sku_id)||chargeName(e),searchSpecs.get(e.sku_id)]}));
       if(found)listHits.set(r,found.id);
       return !!found;

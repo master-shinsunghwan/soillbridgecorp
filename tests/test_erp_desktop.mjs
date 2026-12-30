@@ -138,6 +138,11 @@ import {journalNoteHit} from "../static/erp/desktop.js";
   assert.equal(journalNoteHit(row,"Z-029 ABC",["A-028"]),"");
   assert.equal(journalNoteHit(row,"Z-029 ABC",["Z-029","ABC"]),"");
   console.log("PASS compound journal query shows only the required internal notes");
+  const detail={...row,item_memos:["팬 ABC","","Q77","<검수>",""]};
+  assert.equal(journalNoteHit(detail,"품목코드:A Q77 DEF",[]),"품목 메모 3 · Q77\n전표 참고사항 · 전표 DEF");
+  assert.equal(journalNoteHit(detail,"q77 <검수>"),"품목 메모 3 · Q77\n품목 메모 4 · <검수>");
+  assert.equal(journalNoteHit(detail,"Q77",["Q77"]),"품목 메모 3 · Q77");
+  assert.equal(journalNoteHit(detail,"Q77 확인 필요"),"");
   console.log("PASS journal only displays internal notes matching the current search");
 }
 import {journalPlanLabel} from "../static/erp/desktop.js";
