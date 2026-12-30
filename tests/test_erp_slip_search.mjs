@@ -5317,7 +5317,7 @@ import {statementEmailCheck,revisionSummary,revisionBlock} from "../static/erp/d
   console.log("PASS statement email preflight separates initial recipient alternatives from primary-only resend");
 }
 import {slipIndex,findSlips,itemSlipTotals,renderItemSlipTotals,itemReportGroups,averageUnitPrice,journalReportRows,partyBalances,productAliases,productAliasIndex,productPrintMatch} from "../static/erp/desktop.js";
-import {copyableSlip,bookReportRows,labelPages,labelLayout,partyLedgerGroups,ledgerPrintPhones,ledgerPrintAddresses,ledgerDescription,ledgerRollup,ledgerSubtotals,ledgerVoucherCount,recentPrices,priceSourceError,privateQuote,renewalCandidates,favoriteKey,activePrivateParties,quickTradeDate,quickFavoriteSlot,quickFavoriteIssue,releaseQuickFavorite,quickFavoriteChanged,quickDescriptionChanged,descriptionChanged,checkDescriptions,quickCashAmount,quickFavoriteRows,moveFavoriteSlot} from "../static/erp/ledger.js";
+import {copyableSlip,bookReportRows,labelPages,labelLayout,partyLedgerGroups,ledgerPrintPhones,ledgerPrintAddresses,ledgerDescription,ledgerRollup,ledgerSubtotals,ledgerVoucherCount,recentPrices,priceSourceError,privateQuote,renewalCandidates,favoriteKey,activePrivateParties,quickTradeDate,quickFavoriteSlot,quickFavoritePaste,quickFavoriteIssue,releaseQuickFavorite,quickFavoriteChanged,quickDescriptionChanged,descriptionChanged,checkDescriptions,quickCashAmount,quickFavoriteRows,moveFavoriteSlot} from "../static/erp/ledger.js";
 {
   const key=n=>favoriteKey(3,true,n);
   const data=new Map([[key("7"),"original"],[key("1"),"occupied"],[favoriteKey(3,false,"2"),"trade"],[favoriteKey(4,true,"2"),"other"]]);
@@ -5400,6 +5400,11 @@ import {copyableSlip,bookReportRows,labelPages,labelLayout,partyLedgerGroups,led
   for(const [key,expected] of [["01","1"],["9","9"],["09","9"],["17","17"],["999","999"]])
     assert.equal(quickFavoriteSlot(key),expected);
   for(const key of ["","0","000","001","00","0a","1000","1.2"," 1"])assert.equal(quickFavoriteSlot(key),"");
+  for(const [raw,value] of [["1","1"],["01\r\n","01"],["09\n","09"],["12\r","12"],["123","123"],["999","999"]])
+    assert.equal(quickFavoritePaste(raw),value);
+  for(const bad of [undefined,"","0","000","001","1234","1\t2","1\n2","12\r\n\r\n","12\t"," 1","1.2","1e2","+1","1번"])
+    assert.equal(quickFavoritePaste(bad),"");
+  console.log("PASS quick favorite paste keeps one complete shortcut, never a truncated prefix or merged cells");
   assert.equal(quickCashAmount("12,340"),12340);
   assert.equal(quickCashAmount("999999999999"),999999999999);
   for(const amount of ["0","-9","+100","1e2","1.2","11,0000","0,001","1000000000000","123/1","10+20",""])
