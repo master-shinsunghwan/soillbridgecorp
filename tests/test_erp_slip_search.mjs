@@ -2839,6 +2839,10 @@ import {calculatorAmount,calculatorKey,categoryPrefix,categoryPickerRevision,cat
   assert.equal(bookCategoryVersion(items,"absent"),"");
   assert.equal(bookCategoryVersion(items,undefined),"");
   assert.equal(bookCategoryVersion([{...memo,retired:true}],"M"),"");
+  assert.equal(bookCategoryVersion([...items,{...memo,id:"another"}],"M"),"");
+  assert.equal(bookCategoryVersion([...items,{...memo,category:"third"}],"M"),"");
+  assert.equal(bookCategoryVersion([{...memo,id:""}],"M"),"");
+  console.log("PASS automatic category rejects ambiguous category keys and duplicate revision IDs");
   console.log("PASS automatic category uses active memo ID across revisions and ignores same-name budget categories");
 }
 {

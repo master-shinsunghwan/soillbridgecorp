@@ -8845,8 +8845,8 @@ export function categoryPrefix(items,text){
 }
 
 export function bookCategoryVersion(items,key){
-  if(!key)return "";
-  return items.find(c=>c.category===key&&c.kind==="memo"&&!c.retired)?.id||"";
+  const match=uniqueRecord(items,key,"category");
+  return match?.kind==="memo"&&!match.retired&&uniqueRecord(items,match.id)===match?match.id:"";
 }
 
 // A picker can briefly restore focus to the search box before advancing to a line.
@@ -9114,7 +9114,7 @@ function bindVoucherCategories(pick,finance,onSelection,loadCategories){
   return (book,key,label="거래처",inactive=false)=>{
     if(book===lastBook)return;
     lastBook=book;
-    const defaultId=bookCategoryVersion(groups,key);
+    const defaultId=inactive?"":bookCategoryVersion(groups,key);
     if(edited){
       if(!editedBook&&book)editedBook=book;
       const conflict=book&&book!==editedBook&&pick.value&&defaultId&&
@@ -21858,7 +21858,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         if(issued)issued.hidden=missing||f.kind.value!=="sale";
         if(purchases)purchases.hidden=missing||charge||f.kind.value!=="purchase";
         if(orders)orders.hidden=missing||charge||f.kind.value!=="sale";
-        if(manual){
+        if(manualAmountsEntry){
           const inactive=entryFinance.partyInactiveCategories?.includes(f.party.value);
           if(applyBookCategory)applyBookCategory(f.party.value,entryFinance.partyAutoCategories?.[f.party.value],"거래처",inactive);
           else{
