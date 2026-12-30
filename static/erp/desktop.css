@@ -2178,6 +2178,7 @@ body:has(#moneyDialog[open] #moneyClose[aria-keyshortcuts],#slipMemos[open] form
  #tradePreview.quickHistory :is([data-history-entry],[data-history-detail]):focus-visible{outline:2px solid var(--green);outline-offset:1px}
 }
 #tradePreview.quickHistory .printSum{break-inside:avoid;word-break:keep-all}
+#tradePreview.quickHistory [data-canceled-day]{display:block;white-space:normal;overflow-wrap:anywhere;font-size:inherit;font-variant-numeric:tabular-nums}
 #tradePreview.quickHistory tr td[data-amount]{text-align:right}
 #tradePreview.quickHistory .printSum [data-amount]{font-weight:700;max-width:100%;white-space:normal;overflow-wrap:anywhere}
 @media screen {

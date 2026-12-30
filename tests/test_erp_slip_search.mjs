@@ -1576,7 +1576,7 @@ import {manualLineBreakdown,manualOrderRows,sortManualOrder,manualQuantityReview
   console.log("PASS manual item order keeps original rows, units, stock, quotes, stable ties and missing tax apart from zero");
 }
 
-import {returnPostingIssue,quickHistoryItem,quickItemBreakdown,quickHistoryStock,quickPrivateReview,quickHistoryOrigin,quickHistoryPayment,quickHistoryError,quickHistoryMonth,quickMonthDrafts,quickHistoryPeriods,quickHistoryShifts,quickRevisionField,quickRevisionData,quickRevisionPayment,quickRevisionBalanceError,quickDraftReviewError,quickReviewHolds,quickReviewStops,revisionDescriptionError,reportRow} from "../static/erp/ledger.js";
+import {returnPostingIssue,quickHistoryItem,quickItemBreakdown,quickHistoryStock,quickPrivateReview,quickHistoryOrigin,quickHistoryPayment,quickHistoryError,quickReversalDate,quickHistoryMonth,quickMonthDrafts,quickHistoryPeriods,quickHistoryShifts,quickRevisionField,quickRevisionData,quickRevisionPayment,quickRevisionBalanceError,quickDraftReviewError,quickReviewHolds,quickReviewStops,revisionDescriptionError,reportRow} from "../static/erp/ledger.js";
 {
   const book={id:"b",name:"본사 금고",balance:"10000",opening_date:"2026-01-01"};
   const source={id:"s",quick_entry:true,quick_editable:true,state:"draft",author:5,kind:"sale",trade_date:"2026-12-30",
@@ -1788,6 +1788,12 @@ import {returnPostingIssue,quickHistoryItem,quickItemBreakdown,quickHistoryStock
   const reversed={...prior,reversal_id:"v",reversed_on:"2026-12-20"};
   const canceled=inspect(reversed,[{...sale,remaining:32570},reversed]);
   assert.match(canceled,/취소 · 원래 금액/);
+  assert.match(canceled,/<dt>취소일<\/dt><dd>2026-12-20<\/dd>/);
+  const sourceVoid={...sale,reversal_id:"vs",reversed_on:"2026-12-21"};
+  const both=inspect(reversed,[sourceVoid,reversed]);
+  assert.match(both,/취소일.*2026-12-20.*원전표.*취소일.*2026-12-21/s);
+  assert.match(inspect(reversed,[{...sale,reversed_on:"2026-12-21"},reversed]),/다시 조회/);
+  console.log("PASS quick history separates reversal dates for returns and their original trades");
   assert.doesNotMatch(canceled,/가능 8/);
   console.log("PASS quick item drilldown distinguishes return, settlement, reviewed amount, canceled row and exact order line");
 }
@@ -2112,6 +2118,21 @@ import {returnPostingIssue,quickHistoryItem,quickItemBreakdown,quickHistoryStock
     quantity:1,price:2961,tax:299,gross:3260};
   assert.equal(check([row]),"");
   assert.equal(check([{...row,kind:"sale_return",reversal_id:"C"}]),"");
+  const voided={...row,reversal_id:"C",reversed_on:"2027-01-02"};
+  assert.equal(quickReversalDate(voided),"2027-01-02");
+  assert.equal(quickReversalDate({...voided,reversed_on:row.trade_date}),row.trade_date);
+  for(const reversed_on of [null,undefined,"2026-12-29","2027-02-29",["2027-01-02"]]){
+    const legacy={...voided,reversed_on};
+    assert.equal(check([legacy]),"");
+    assert.equal(quickReversalDate(legacy),"");
+    assert.equal(quickHistoryRows([legacy],1,row.trade_date,row.trade_date,"reversed").length,1);
+  }
+  for(const reversal_id of [undefined,null,"","  ",false,1,{}]){
+    const broken={...voided,reversal_id};
+    assert.match(check([broken]),/빠른전표/);
+    assert.equal(quickReversalDate(broken),"");
+    assert.deepEqual(quickHistoryRows([broken],1,row.trade_date,row.trade_date,""),[]);
+  }
   assert.equal(check([{...row,kind:"income",price:3257,tax:0,gross:3257}]),"");
   for(const change of [{tax:null},{gross:3257},{price:0},{quantity:2},{gross:"3260"},{kind:"income"},
       {state:"unknown"},{kind:"unknown"},{trade_date:"2026-02-30"},{state:"draft",reversal_id:"C"}])

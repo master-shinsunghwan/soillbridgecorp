@@ -3553,7 +3553,7 @@ export function recentQuickParty(db){
   let last=null;
   for(const row of entries){
     if(row?.author!==actor||!isManualQuickTrade(row)||!["draft","posted"].includes(row.state)||
-        row.factor===-1||row.reversal_id)continue;
+        row.factor===-1||row.reversal_id!=null||row.reversed_on!=null)continue;
     if(!Number.isSafeInteger(row.serial)||row.serial<=0)return null;
     if(!last||row.serial>last.serial)last=row;
   }
@@ -3565,12 +3565,24 @@ export function recentQuickParty(db){
   return {kind:last.kind,partyId:party.id,code:party.code,name:party.name};
 }
 
+function validQuickReversal(row){
+  if(row.reversal_id==null)return row.reversed_on==null;
+  return row.state==="posted"&&typeof row.reversal_id==="string"&&row.reversal_id.trim()!=="";
+}
+
+// Older snapshots may identify a cancellation without giving its effective date.
+export function quickReversalDate(row){
+  const day=row.reversed_on;
+  return validQuickReversal(row)&&typeof day==="string"&&tradeWeekday(day)&&
+    typeof row.trade_date==="string"&&tradeWeekday(row.trade_date)&&day>=row.trade_date?day:"";
+}
+
 export function quickHistoryRows(entries,actor,from,to,state){
   if(!Number.isSafeInteger(actor)||actor<=0||!tradeWeekday(from)||!tradeWeekday(to)||from>to)return [];
   const rows=[];
   for(const entry of entries){
     if(entry.quick_entry!==true||entry.author!==actor||!["draft","posted"].includes(entry.state)||
-        entry.trade_date<from||entry.trade_date>to||!tradeWeekday(entry.trade_date))continue;
+        !validQuickReversal(entry)||entry.trade_date<from||entry.trade_date>to||!tradeWeekday(entry.trade_date))continue;
     const status=entry.reversal_id?"reversed":entry.state;
     if(state&&state!==status)continue;
     rows.push({entry,status});
@@ -3761,7 +3773,7 @@ export function quickItemBreakdown(row,finance,positions=null,stockLabel=null){
   const payment=["receipt","payment"].includes(row.kind),linked=payment||row.kind.endsWith("_return");
   const source=linked?uniqueRecord(entries,row.target_id):row;
   if(!uniqueEntryIds(entries)||uniqueRecord(entries,row.id)!==row||!source||!row.party_id||
-     source.party_id!==row.party_id||!trades.includes(source.kind)||source.cost_type||
+     !validQuickReversal(row)||!validQuickReversal(source)||source.party_id!==row.party_id||!trades.includes(source.kind)||source.cost_type||
      linked&&(source.state!=="posted"||source.kind!==(payment?(row.kind==="receipt"?"sale":"purchase"):row.kind.split("_")[0])||
        !payment&&(source.sku_id!==row.sku_id||source.price!==row.price)||
        row.balju_order&&row.balju_order!==source.balju_order||row.balju_line&&row.balju_line!==source.balju_line))return unavailable;
@@ -3776,7 +3788,8 @@ export function quickItemBreakdown(row,finance,positions=null,stockLabel=null){
     return amount("금액",gross-tax)+amount("세액",tax)+amount("합계",gross,true);
   }
   const state=row.reversal_id?"취소 · 원래 금액":row.state==="draft"?"초안":"확정";
-  let body=field("전표",recentVoucherLabel(row)+" · "+state)+field("거래일",row.trade_date)+
+  const dates=line=>field("거래일",line.trade_date)+(line.reversal_id?field("취소일",quickReversalDate(line)||"미확인"):"");
+  let body=field("전표",recentVoucherLabel(row)+" · "+state)+dates(row)+
     field("거래처",[row.party,row.party_code].filter(Boolean).join(" · "))+field("적요",row.memo)+field("결제장부",account);
   if(payment)body+=amount(row.kind==="receipt"?"수금액":"지급액",row.gross,true);
   else body+=field("품목",quickHistoryItem(row,product))+amounts(row);
@@ -3786,7 +3799,7 @@ export function quickItemBreakdown(row,finance,positions=null,stockLabel=null){
   if(linked&&!payment)body+=field("반품 재고",stockLabel?.(row,product,source));
   if(linked){
     body+=`</dl><h3>원전표 · ${esc(caption(source))}${source.reversal_id?" · 취소":""}</h3><dl>`+
-      field("전표",recentVoucherLabel(source))+field("거래일",source.trade_date)+
+      field("전표",recentVoucherLabel(source))+dates(source)+
       field("품목",quickHistoryItem(source,product))+amounts(source);
   }
   body+=field("재고 처리",stockLabel?.(source,product));
@@ -4109,7 +4122,7 @@ export function quickHistoryError(db,fresh){
     if(row.quick_entry!==true||row.author!==db.actor||row.state==="discarded")continue;
     const {quantity:qty,price,tax,gross,kind,state}=row;
     // Check stored amounts before applying return signs. Never reprice historical entries.
-    if(!["posted","draft"].includes(state)||row.reversal_id&&state!=="posted"||!tradeWeekday(row.trade_date)||
+    if(!["posted","draft"].includes(state)||!validQuickReversal(row)||typeof row.trade_date!=="string"||!tradeWeekday(row.trade_date)||
         ![qty,price,tax,gross].every(Number.isSafeInteger)||entryAmountIssue({qty,price,tax})||qty*price+tax!==gross||
         !Object.hasOwn(kinds,kind)||["income","expense","receipt","payment"].includes(kind)&&(qty!==1||tax!==0))
       return "빠른전표의 거래일·상태·금액을 확인할 수 없습니다. 다시 조회하세요.";
@@ -4845,11 +4858,11 @@ function quickHistory(db,day,onSaved,api,report,inputDay,drafts){
       <span>세액 ${amountHTML(t.tax,true)}</span>
       <span>합계 ${amountHTML(t.gross,true)}</span></p>`).join("");
     section.innerHTML=`<h2>빠른전표 발행내역</h2>
-      <p>${esc(from)} ~ ${esc(to)}　내 입력 · ${esc(labels[f.state.value]||"전체")}　${rows.length}건<small data-history-asof>　${esc(basis)} (한국)</small></p>
+      <p>거래일 기준　${esc(from)} ~ ${esc(to)}　내 입력 · ${esc(labels[f.state.value]||"전체")}　${rows.length}건<small data-history-asof>　${esc(basis)} (한국)</small></p>
       ${body?`<div><table><thead><tr>${columns.map(c=>"<th>"+c+"</th>").join("")}</tr></thead>${body}</table></div>${sums}`:
         '<p role="status">조건에 맞는 빠른전표가 없습니다.</p>'}
       <small>빠른전표로 저장한 거래만 원래 거래일과 현재 상태로 표시합니다. 경로 기록 전 자료와 폐기 건은 제외합니다.<br>
-      반입·반출은 감액으로 표시합니다. 취소 건은 원래 금액으로 따로 합산합니다.<br>
+      반입·반출은 감액으로 표시합니다. 취소 건은 상태 칸에 취소일을 표시하고 원래 금액으로 따로 합산합니다.<br>
       ‘입력 시 예정’은 매입·매출 입력 당시 지정한 결제방법과 장부입니다. 실제 수금·지급은 별도 행이며 잔액은 원장에서 확인하세요.</small>`;
     const links=[],details=[];
     const canReview=report.refresh&&report.navigate&&db.permissions.includes("erp_finance_write");
@@ -4872,6 +4885,13 @@ function quickHistory(db,day,onSaved,api,report,inputDay,drafts){
         showEntryHistory({...db,finance:report.finance},api,r.id);
       };
       const tr=cell.parentElement;
+      if(rows[i].status==="reversed"){
+        const day=quickReversalDate(r),note=document.createElement(day?"time":"small");
+        note.dataset.canceledDay="";
+        if(day)note.dateTime=day;
+        note.textContent="취소일 "+(day||"미확인");
+        tr.lastElementChild.append(note);
+      }
       let edit;
       const editable=()=>edit?.isConnected&&!edit.disabled&&!loading&&!section.inert&&!report.printIssue;
       function revise(column){
