@@ -10204,8 +10204,8 @@ import {filterRecentPrices,recentVoucherLabel,recentSupplyPreview,recentBookKey,
 
 {
   const sale={id:"s",reference:"A1",state:"posted",kind:"sale",party_code:"S01",party:"가게",sku_id:"p",
-    gross:1100,tax:100,quantity:5,price_order:1};
-  const returned={id:"r",reference:"RET",kind:"sale_return",target_id:"s",state:"posted",gross:220,tax:20,quantity:1,price_order:2};
+    gross:1100,tax:100,quantity:5,price:200,price_order:1};
+  const returned={id:"r",reference:"RET",kind:"sale_return",target_id:"s",sku_id:"p",party_code:"S01",price:200,state:"posted",gross:220,tax:20,quantity:1,price_order:2};
   const entries=[sale,returned,{...returned,id:"d",state:"draft"},{...returned,id:"c",reversal_id:"rev"},
     {...returned,id:"a",kind:"receipt"},{...sale,id:"other",kind:"purchase"},{...sale,id:"void",reversal_id:"v"},
     {...sale,id:"two",price_order:5,party_code:"S02",reference:"A2",reversal_id:"rev2"}];
@@ -10240,7 +10240,9 @@ import {filterRecentPrices,recentVoucherLabel,recentSupplyPreview,recentBookKey,
   assert.equal(statementLookupLines(rev.sheet)[0][3],"—");
   const visibleLines=statementLookupLines(active.sheet);
   assert.deepEqual(visibleLines.map(row=>row.slice(1,4)),[["A1","매출","SKU1"],["RET","반품","SKU1"]]);
-  assert.deepEqual(visibleLines[1].slice(5),[-1,undefined,-200,-20,-220]);
+  assert.deepEqual(visibleLines[1].slice(5),[-1,200,-200,-20,-220]);
+  const legacy=statementRegisterRows({entries:[sale,{...returned,price:undefined}],products,revisions:[]})[0];
+  assert.deepEqual(statementLookupLines(legacy.sheet)[1].slice(5),[-1,undefined,-200,-20,-220]);
   assert.equal(visibleLines.reduce((total,line)=>total+line[9],0),880);
   const zeroVat=statementRegisterRows({entries:[sale,{...returned,tax:0}],products,revisions:[]})[0];
   assert.equal(zeroVat.sheet.rows[1][7],0);
@@ -10413,6 +10415,37 @@ import {filterRecentPrices,recentVoucherLabel,recentSupplyPreview,recentBookKey,
   const finance={products,revisions:[first],entries:entries.map(e=>({...e,party_id:"p1"}))};
   const pick=(...ids)=>journalStatementRows(finance,ids.map(id=>({id,factor:1})));
   assert.equal(pick("s","r").length,1);
+  {
+    const source={...finance.entries[0],trade_date:"2026-12-01",balju_order:"O",balju_line:"L1"};
+    const ret={...finance.entries[1],trade_date:"2026-12-03",target:source.reference};
+    const other={...source,id:"b",balju_line:"L2"};
+    const selected=(entries,id="s")=>journalStatementRows({...finance,entries},[{id,factor:1}]);
+    const period=entries=>tradePeriodStatements({...finance,entries},{from:ret.trade_date,to:ret.trade_date});
+    assert.equal(selected([source,ret,other],"r")[0].sheet.subtotal,800n);
+    assert.equal(selected([source,{...ret,balju_order:"O",balju_line:"L1"}]).length,1);
+    for(const change of [{sku_id:"p2"},{party_code:"S02"},{target:"A2"},{balju_order:"X"},{balju_line:"L2"},
+      {price:190,gross:210},{quantity:6,gross:1220},{tax:101,gross:301},{quantity:5,gross:1020},
+      {tax:-1,gross:199},{gross:221},{quantity:0,gross:20},{price:null},{id:""}]){
+      const entries=[source,{...ret,...change},other];
+      assert.deepEqual(selected(entries),[]);
+      assert.ok(period(entries).error);
+      assert.equal(selected(entries,"b").length,1);
+    }
+    for(const extra of [ret,source,{...ret,kind:"receipt"},{...ret,id:"r2",quantity:5,gross:1020},
+      {...ret,id:"r2",tax:81,gross:281},{...ret,id:"r2",quantity:4,gross:820}]){
+      assert.deepEqual(selected([source,ret,extra]),[]);
+      assert.ok(period([source,ret,extra]).error);
+    }
+    assert.deepEqual(selected([source,{...ret,trade_date:"2026-11-30"}]),[]);
+    const complete=[source,ret,{...ret,id:"r2",quantity:4,gross:880,tax:80}];
+    assert.equal(selected(complete)[0].sheet.tax,0n);
+    assert.equal(period(complete).documents[0].subtotal,-1000n);
+    const historical={...source,quantity:3,price:987,tax:296,gross:3257};
+    const partial={...ret,price:987,tax:99,gross:1086};
+    assert.equal(selected([historical,partial])[0].sheet.tax,197n);
+    assert.equal(period([historical,partial]).documents[0].tax,-99n);
+    console.log("PASS selected and period statements reject conflicting return links and excess totals without repricing history");
+  }
   const mixedFinance={...finance,entries:[...finance.entries,
     {id:"buy",state:"posted",kind:"purchase"},{id:"back",state:"posted",kind:"purchase_return"},
     {id:"income1",state:"posted",kind:"income"}]};

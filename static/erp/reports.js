@@ -141,8 +141,41 @@ function originalManualOrder(rows){
   return ordered;
 }
 
+function statementEntryIndex(entries){
+  const index=new Map();
+  for(const e of entries)index.set(e.id,index.has(e.id)?null:e);
+  return index;
+}
+
+// Check only the live lines in the requested scope. Historical tax is authoritative.
+function validStatementSources(entries,index){
+  const totals=new Map();
+  for(const e of entries){
+    if(e.state!=="posted"||e.reversal_id)continue;
+    if(!e.id||index.get(e.id)!==e||!e.party_id||!e.party_code||
+       ![e.quantity,e.price,e.tax,e.gross].every(Number.isSafeInteger)||
+       e.quantity<=0||e.price<=0||e.tax<0||e.quantity*e.price+e.tax!==e.gross)return false;
+    if(e.kind==="sale")continue;
+    const sale=index.get(e.target_id);
+    if(e.kind!=="sale_return"||sale?.kind!=="sale"||sale.state!=="posted"||sale.reversal_id||
+       e.party_id!==sale.party_id||e.party_code!==sale.party_code||e.sku_id!==sale.sku_id||
+       e.price!==sale.price||e.target!=null&&e.target!==sale.reference||
+       e.trade_date<sale.trade_date||e.balju_order&&e.balju_order!==sale.balju_order||
+       e.balju_line&&e.balju_line!==sale.balju_line)return false;
+    const sum=totals.get(sale)||{quantity:0,tax:0};
+    sum.quantity+=e.quantity;
+    sum.tax+=e.tax;
+    if(sum.quantity>sale.quantity||sum.tax>sale.tax)return false;
+    totals.set(sale,sum);
+  }
+  for(const [sale,sum] of totals){
+    if(sum.quantity===sale.quantity&&sum.tax!==sale.tax)return false;
+  }
+  return true;
+}
+
 export function journalStatementRows(finance,selection){
-  const entries=new Map(finance.entries.map(e=>[e.id,e])),ids=new Set();
+  const entries=statementEntryIndex(finance.entries),ids=new Set();
   for(const {id,factor} of selection){
     const row=entries.get(id);
     if(factor!==1||!row||row.state!=="posted"||row.reversal_id||
@@ -154,8 +187,7 @@ export function journalStatementRows(finance,selection){
   }
   if(!ids.size)return [];
   const included=finance.entries.filter(e=>ids.has(e.id)||e.kind==="sale_return"&&ids.has(e.target_id));
-  if(included.some(e=>e.kind==="sale_return"&&e.state==="posted"&&!e.reversal_id&&
-    e.party_id!==entries.get(e.target_id).party_id))return [];
+  if(!validStatementSources(included,entries))return [];
   const rows=statementRegisterRows({...finance,entries:included});
   return rows.length===ids.size?(originalManualOrder(rows)||rows):[];
 }
@@ -384,7 +416,7 @@ function drawJournalStatements(db,dialog,list,actions,{selected,count,focused,pa
   const options={review:printReview(db,api,selected.map(r=>r.sale.id)),written:focused?.trade_date,journalDate:{initial:focused?.trade_date||""},
     lineScope:statementPrintScope(selected)};
   if(!selected.length){
-    add(list,"p","취소되지 않은 매출·반입 전표만 선택하세요. 선택한 내역 전체를 확인한 뒤 다시 시도하세요.");
+    add(list,"p","취소되지 않은 매출·반입 전표만 선택하세요. 원매출과 반입의 거래처·품목·주문행·수량·단가·세액을 다시 확인하세요.");
   }else{
     const {subtotal,tax,gross}=registerTotals(selected);
     add(list,"p",single?`전표 ${single} · ${selected.length}개 품목 · 합계 ${fmt(gross)}원`:
@@ -1239,21 +1271,14 @@ export function registerTotals(selected){
 export function tradePeriodStatements(finance,{from,to,party="",excludeSaved=false}){
   const fail=error=>({documents:[],excluded:0,error});
   if(!from||!to||from>to)return fail("거래 시작일과 종료일을 확인하세요.");
-  const invalid=()=>fail("원매출과 반입의 거래처·품목·전표번호를 확인하세요. 집계를 중단했습니다.");
+  const invalid=()=>fail("원매출과 반입의 거래처·품목·전표번호·주문행·수량·단가·세액을 확인하세요. 집계를 중단했습니다.");
   const items=finance.entries.filter(e=>["sale","sale_return"].includes(e.kind)&&
     e.state==="posted"&&!e.reversal_id&&e.trade_date>=from&&e.trade_date<=to&&(!party||e.party_id===party));
   const ids=new Set(items.map(e=>e.id));
   if(ids.size!==items.length||ids.has(undefined)||ids.has(null))return invalid();
   const originals=new Set(items.map(e=>e.kind==="sale"?e.id:e.target_id));
   const entries=finance.entries.filter(e=>ids.has(e.id)||originals.has(e.id));
-  const byId=new Map(entries.map(e=>[e.id,e]));
-  if(entries.length!==byId.size)return invalid();
-  for(const e of items){
-    const sale=e.kind==="sale"?e:byId.get(e.target_id);
-    if(sale?.kind!=="sale"||sale.state!=="posted"||sale.reversal_id||!sale.party_id||!sale.party_code||
-       sale.party_id!==e.party_id||e.party_code&&sale.party_code!==e.party_code||
-       e.sku_id&&e.sku_id!==sale.sku_id)return invalid();
-  }
+  if(!validStatementSources(entries,statementEntryIndex(finance.entries)))return invalid();
   const groups=new Map();
   let excluded=0;
   for(const {sale,sheet,last} of statementRegisterRows({...finance,entries})){

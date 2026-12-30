@@ -18038,7 +18038,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
           if(!canWrite()||!seller||pending||!sales.length)return;
           const selected=journalStatementRows(db.finance,sales);
           if(!selected.length||selected.some(r=>r.sale.party_id!==scope)){
-            progress.textContent="조회한 매출과 거래처를 다시 확인하세요.";
+            progress.textContent="조회한 매출과 거래처, 연결 반입의 품목·주문행·수량·단가·세액을 다시 확인하세요.";
             return;
           }
           preview.close();
