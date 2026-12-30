@@ -1034,6 +1034,9 @@ import {statementPriorBalance,statementPrintError} from "../static/erp/reports.j
   assert.equal(check({entries:[ret,{...sale,price_order:23},{...sale,id:4}]}),"");
   assert.match(check({entries:[sale,{...ret,reversal_id:4}]}),/중단/);
   assert.match(check({entries:[sale,ret,{...ret,id:4}]}),/중단/);
+  for(const field of ["target","balju_order","balju_line"]){
+    assert.match(check({entries:[sale,{...ret,[field]:"different"}]}),/중단/);
+  }
   assert.match(check({entries:[{...sale,remaining:0},ret]}),/중단/);
   assert.match(check({products:[{id:3,unit:"박스"}]}),/중단/);
   assert.match(check({revisions:[{id:1,sale_id:1,revision:1}]}),/중단/);
@@ -10203,9 +10206,9 @@ import {filterRecentPrices,recentVoucherLabel,recentSupplyPreview,recentBookKey,
 }
 
 {
-  const sale={id:"s",reference:"A1",state:"posted",kind:"sale",party_code:"S01",party:"가게",sku_id:"p",
+  const sale={id:"s",reference:"A1",state:"posted",kind:"sale",party_id:"s1",party_code:"S01",party:"가게",sku_id:"p",
     gross:1100,tax:100,quantity:5,price:200,price_order:1};
-  const returned={id:"r",reference:"RET",kind:"sale_return",target_id:"s",sku_id:"p",party_code:"S01",price:200,state:"posted",gross:220,tax:20,quantity:1,price_order:2};
+  const returned={id:"r",reference:"RET",kind:"sale_return",target_id:"s",sku_id:"p",party_id:"s1",party_code:"S01",price:200,state:"posted",gross:220,tax:20,quantity:1,price_order:2};
   const entries=[sale,returned,{...returned,id:"d",state:"draft"},{...returned,id:"c",reversal_id:"rev"},
     {...returned,id:"a",kind:"receipt"},{...sale,id:"other",kind:"purchase"},{...sale,id:"void",reversal_id:"v"},
     {...sale,id:"two",price_order:5,party_code:"S02",reference:"A2",reversal_id:"rev2"}];
@@ -10241,18 +10244,19 @@ import {filterRecentPrices,recentVoucherLabel,recentSupplyPreview,recentBookKey,
   const visibleLines=statementLookupLines(active.sheet);
   assert.deepEqual(visibleLines.map(row=>row.slice(1,4)),[["A1","매출","SKU1"],["RET","반품","SKU1"]]);
   assert.deepEqual(visibleLines[1].slice(5),[-1,200,-200,-20,-220]);
-  const legacy=statementRegisterRows({entries:[sale,{...returned,price:undefined}],products,revisions:[]})[0];
+  const legacy=statementRegisterRows({entries:[{...sale,reversal_id:"v"}],products,
+    revisions:[{...first,document:{...document,lines:[sale,{...returned,price:undefined}]}}]})[0];
   assert.deepEqual(statementLookupLines(legacy.sheet)[1].slice(5),[-1,undefined,-200,-20,-220]);
   assert.equal(visibleLines.reduce((total,line)=>total+line[9],0),880);
-  const zeroVat=statementRegisterRows({entries:[sale,{...returned,tax:0}],products,revisions:[]})[0];
+  const zeroVat=statementRegisterRows({entries:[sale,{...returned,tax:0,gross:200}],products,revisions:[]})[0];
   assert.equal(zeroVat.sheet.rows[1][7],0);
   assert.equal(statementLookupLines(zeroVat.sheet)[1][8],0);
   const [lookupRow]=statementRegisterRows({entries:[{...sale,memo:"첫 매출",slip_note:"내부 전용",item_note:"비공개 품목비고"},
-    {...returned,memo:"파손 반입",price:220}],products,revisions:[]});
+    {...returned,memo:"파손 반입"}],products,revisions:[]});
   const fields=statementLookupFields(lookupRow);
   assert.ok(!JSON.stringify([fields,statementLookupLines(lookupRow.sheet)],(_,v)=>typeof v==="bigint"?String(v):v).includes("비공개 품목비고"));
   assert.ok(fields.includes("첫 매출")&&fields.includes("파손 반입")&&!fields.includes("내부 전용"));
-  assert.deepEqual(statementLookupLines(lookupRow.sheet)[1].slice(5),[-1,220,-200,-20,-220]);
+  assert.deepEqual(statementLookupLines(lookupRow.sheet)[1].slice(5),[-1,200,-200,-20,-220]);
   const [oldIssue]=register({sale_id:"two",revision:1,document:{...document,code:"OLD",unit:"박스",
     lines:[{...sale,memo:"보관 시 적요"}]}});
   assert.ok(statementLookupFields(oldIssue).includes("보관 시 적요"));
@@ -10260,6 +10264,24 @@ import {filterRecentPrices,recentVoucherLabel,recentSupplyPreview,recentBookKey,
   assert.ok(statementLookupFields(oldIssue).includes("OLD"));
   console.log("PASS sale lookup searches line memos and archived labels without internal notes");
   console.log("PASS focused statement lines preserve archived codes and negative return quantities and amounts");
+  for(const change of [{sku_id:"p2"},{party_code:"S02"},{balju_line:"OTHER"},{price:190,gross:210},
+    {tax:101,gross:301},{quantity:6,gross:1220},{tax:NaN},{gross:undefined}]){
+    const broken={...returned,...change};
+    const unrelated={...sale,id:"standalone",reference:"B1",price_order:3};
+    const [valid,blocked]=statementRegisterRows({entries:[sale,broken,unrelated],products,revisions:[first]});
+    assert.equal(blocked.state,"확인 필요");
+    assert.equal(blocked.last,first);
+    assert.ok(blocked.search.includes("ret"));
+    assert.deepEqual(statementLookupLines(blocked.sheet),[]);
+    assert.equal(registerColumnMatch(blocked,{amount:"0"}),false);
+    assert.equal(registerColumnMatch(blocked,{number:"A1"}),true);
+    assert.equal(registerTotals([valid,blocked]).gross,1100n);
+    assert.deepEqual(groupedStatements([valid,blocked]),[]);
+    const [saved]=statementRegisterRows({entries:[{...sale,reversal_id:"v"},broken],products,revisions:[first]});
+    assert.equal(saved.state,"취소 · 보관본");
+    assert.equal(saved.sheet.subtotal,1000n);
+  }
+  console.log("PASS register isolates unverified returns from totals, lookup and grouping while keeping archived evidence");
   assert.equal(rev.sheet.tax,100n);
   assert.equal(active.state,"보관 후 변경");
   assert.equal(active.sheet.subtotal,800n);
