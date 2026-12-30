@@ -441,12 +441,26 @@ import {shipmentDateWarning,shipmentSourceWarning,fileDraftCandidates,fileCandid
   assert.notDeepEqual(fileReviewTokens(prior),fileReviewTokens([prior[1],{id:"c",state:"draft"}]));
   console.log("PASS file draft reason follows candidate identity and state regardless of display order");
   const move={operation:"ship",action_id:"M",reservation_id:"O",party_id:"P",sku_id:"S",quantity:2,line_ref:"child",moved_on:"2026-12-15"};
-  const order={id:"O",line_ref:"child",party_id:"P",stock_id:"W",component_line:"L",balju_order:"A"};
-  const db={permissions:["erp_view"],orders:[order],fulfilment:[move]};
+  const order={id:"O",line_ref:"child",party_id:"P",stock_id:"W",component_line:"L",balju_order:"A",
+    quantity:5,remaining:2,shipped:2,returned:0};
+  const db={permissions:["erp_view"],orders:[order],fulfilment:[move],stock:[{id:"W",code:"PAN"}],
+    finance:{products:[{id:"S",code:"PAN"}]}};
   const warn=patch=>shipmentRefreshError(db,{...db,...patch},move);
   assert.equal(warn({}),"");
   for(const patch of [{permissions:[]},{fulfilment:[]},{orders:[]},{orders:[{...order,stock_id:"Z"}]},
       {fulfilment:[{...move,quantity:1}]},{fulfilment:[{...move,action_id:"M2"}]}])assert.ok(warn(patch));
+  const returned={...move,action_id:"R",operation:"return",quantity:1};
+  const partial={...move,action_id:"M2",quantity:1};
+  const shipments={orders:[{...order,quantity:5,remaining:1,shipped:3,returned:1}],fulfilment:[move,partial,returned]};
+  assert.equal(warn(shipments),"");
+  for(const patch of [{permissions:"erp_view"},{stock:[...db.stock,...db.stock]},{stock:[]},
+      {orders:[order,order]},{orders:[{...order,shipped:1}]},{orders:[{...order,returned:1}]},
+      {fulfilment:[move,move]},{fulfilment:[move,{...move,action_id:"Z",reservation_id:"?"}]},
+      {fulfilment:[move,{...partial,quantity:0}]},{fulfilment:[null]},
+      {...shipments,fulfilment:[move,returned]},{...shipments,fulfilment:[move,partial]},
+      {...shipments,fulfilment:[move,partial,{...returned,party_id:"other"}]},
+      {...shipments,fulfilment:[move,partial,{...returned,sku_id:"another"}]}])assert.ok(warn(patch));
+  console.log("PASS shipment refresh reconciles unique warehouse, reservation, split shipment and return rows before use");
   const check=(patch,viaFile=true)=>originConflictText({...db,finance:{entries:[{...entry,...patch}]}},
     viaFile?file:null,viaFile?null:move,"P");
   const linked={balju_line:"L",balju_order:"A"};
@@ -454,6 +468,9 @@ import {shipmentDateWarning,shipmentSourceWarning,fileDraftCandidates,fileCandid
   assert.match(check({movement_id:"M",state:"draft"},false),/초안 V/);
   assert.match(check({movement_id:"M"}),/확정 V/);
   assert.equal(check({movement_id:"M2"},false),"");
+  const recovered={...db,...shipments,finance:{products:[{id:"S",unit:"개"}],entries:[]}};
+  assert.match(originConflictText(recovered,null,move,"P"),/회수 1개.*출고.*확인/);
+  assert.doesNotMatch(originConflictText({...recovered,finance:{entries:[{...entry,movement_id:"M"}]}},null,move,"P"),/회수 1개/);
   assert.equal(check({...linked,reversal_id:"R"}),"");
   assert.equal(check({...linked,kind:"purchase"}),"");
   for(const patch of [{...linked,party_id:"Q"},{...linked,balju_order:"B"},{movement_id:"M",sku_id:"part"}]){
@@ -3635,7 +3652,7 @@ import {matchingTradeSource,matchingTradeSources,purchaseLineReview,saleLineRevi
   const linked=(patch,kind="sale")=>tradeLinkSnapshotMatches(sales,{...sales,...patch},"P","S",kind);
   const period={party:"P",side:"sale",start:"2026-01-01",end:"2026-01-30"};
   const refresh=(closedPeriods,rows=[{sku:"S"}])=>tradeRefreshError(sales,
-    {...sales,finance:{products:[sku],entries:[],closedPeriods}},"P","sale",rows);
+    {...sales,finance:{products:[sku],entries:[],activity:[],closedPeriods}},"P","sale",rows);
   assert.equal(refresh([period]),"");
   for(const entries of [undefined,[{}],[{id:"one"},{id:"one"}]]){
     const changed={...snapshot,finance:{...snapshot.finance,closedPeriods:[period],entries}};
@@ -3645,6 +3662,27 @@ import {matchingTradeSource,matchingTradeSources,purchaseLineReview,saleLineRevi
   for(const periods of [undefined,null,[{...period,side:"income"}],[{...period,start:"2026-02-01"}]])
     assert.match(refresh(periods),/정산 마감/);
   for(const rows of [[],[{sku:"S"},{sku:"other"}]])assert.match(refresh([],rows),/품목/);
+  for(const kind of ["sale","purchase"]){
+    const base={...snapshot,parties:[{...party,trade_side:kind}],itemProfiles:[{code:sku.code,tax_free:false}]};
+    const posted={id:"orig",state:"posted",gross:3260},effect={id:"orig",factor:1};
+    const finance={products:[sku],closedPeriods:[],entries:[posted],activity:[effect]};
+    const check=(patch={},data={})=>tradeRefreshError(base,{...base,...data,finance:{...finance,...patch}},"P",kind,[{sku:"S"}]);
+    assert.equal(check(),"");
+    const reversed={entries:[{...posted,reversal_id:"cancel"}]};
+    assert.equal(check({...reversed,activity:[effect,{...effect,factor:-1}]}),"");
+    for(const patch of [reversed,{activity:null},{activity:[]},{activity:[effect,effect]},
+        {activity:[effect,{id:"orphan",factor:1}]},{activity:[effect,{...effect,factor:-1}]}])
+      assert.match(check(patch),/장부/);
+    const other={...base.parties[0],id:"other"};
+    for(const data of [{permissions:base.permissions.join(" ")},{parties:[...base.parties,other]},
+        {parties:[...base.parties,{...other,trade_side:null}]},{itemProfiles:[{code:sku.code,tax_free:true}]},
+        {itemProfiles:[...base.itemProfiles,...base.itemProfiles]},{itemProfiles:{}},{itemProfiles:[null]}])
+      assert.match(check({},data),/권한·거래처·품목/);
+    assert.equal(check({},{parties:[...base.parties,{...other,trade_side:kind==="sale"?"purchase":"sale"}]}),"");
+    for(const products of [null,[null,sku],[sku,{...sku,id:"another"}],[sku,{...sku,code:"other"}]])
+      assert.match(check({products}),/품목/);
+  }
+  console.log("PASS trade reload preserves the original party, item and tax basis and verifies posted and reversed journal activity");
   assert.ok(linked({}));
   assert.equal(linked({},"purchase"),false);
   assert.equal(linked({},"sale_return"),false);
@@ -10427,7 +10465,12 @@ import {copyReviewError,copyLineHTML} from "../static/erp/ledger.js";
   const draft={...ret,id:"draft",state:"draft",quantity:8,tax:2368,gross:26056};
   const party={id:"s",name:row.party,code:row.party_code,trade_side:"sale"};
   const db={parties:[party]};
-  const check=(entries,parties=db.parties,closedPeriods=[])=>copyReviewError(db,{parties,finance:{entries:[row,...entries],closedPeriods}},[row]);
+  const check=(entries,parties=db.parties,closedPeriods=[])=>{
+    const all=[row,...entries];
+    const activity=all.filter(r=>r.state==="posted").map(r=>({id:r.id,factor:1}));
+    return copyReviewError(db,{parties,finance:{entries:all,closedPeriods,activity}},[row]);
+  };
+  assert.match(copyReviewError(db,{...db,finance:{entries:[row],closedPeriods:[],activity:[]}},[row]),/장부/);
   assert.equal(check([ret,draft]),"");
   assert.equal(check([ret,{...draft,reversal_id:"x"}]),"");
   assert.match(check([ret,ret]),/중복/);

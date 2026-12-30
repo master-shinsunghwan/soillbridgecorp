@@ -124,16 +124,18 @@ function productChanged(db,fresh,id){
 }
 
 function priceAccessError(db,fresh){
-  if(!fresh||fresh.actor!==db.actor||!["erp_finance_view","erp_finance_write"].every(p=>fresh.permissions?.includes(p)))
+  if(!fresh||fresh.actor!==db.actor||!Array.isArray(fresh.permissions)||
+      !["erp_finance_view","erp_finance_write"].every(p=>fresh.permissions.includes(p)))
     return "사용자 또는 권한이 변경되었습니다. 다시 로그인해 주세요.";
   return "";
 }
 
 function priceProductError(db,fresh,id){
-  const code=db.finance.products.find(row=>row.id===id)?.code;
+  const code=uniqueRecord(db.finance.products,id)?.code;
   if(productChanged(db,fresh,id)||[db,fresh].some(data=>
-      data.finance.products.some(item=>item.code===code&&item.id!==id)||
-      data.itemProfiles?.filter(profile=>profile.code===code).length>1)||
+      data.finance.products.some(item=>!item||item.code===code&&item.id!==id)||
+      data.itemProfiles!==undefined&&(!Array.isArray(data.itemProfiles)||data.itemProfiles.some(p=>!p)||
+        data.itemProfiles.filter(profile=>profile.code===code).length>1))||
       taxFreeProductIds(db).has(id)!==taxFreeProductIds(fresh).has(id))
     return "품목 정보가 변경되었습니다. 단위와 과세 구분을 다시 확인하세요.";
   return "";
@@ -4906,8 +4908,8 @@ function quickHistory(db,day,onSaved,api,report,inputDay,drafts){
 
 // Both direct and favorite copies resolve the posted source by ID, even in a different ledger.
 export function copySourceError(fresh,db,original,cash,byId=null){
-  if(!fresh||fresh.actor!==db.actor||!["erp_finance_view","erp_finance_write"].every(p=>fresh.permissions?.includes(p)))
-    return "사용자 또는 권한이 변경되었습니다. 다시 로그인해 주세요.";
+  const access=priceAccessError(db,fresh);
+  if(access)return access;
   const rows=fresh.finance?.entries;
   const row=byId?byId.get(original.id):uniqueRecord(rows,original.id);
   if(!row&&(byId?byId.has(original.id):Array.isArray(rows)&&rows.some(r=>r?.id===original.id)))return invalidEntryIds;
@@ -10644,7 +10646,7 @@ export function copySelectedSlips(db,rows,api,refresh,navigate){
     try{
       const fresh=await api();
       if(!modal.open)return;
-      if(fresh.actor!==db.actor||!["erp_finance_view","erp_finance_write"].every(p=>fresh.permissions?.includes(p))||
+      if(priceAccessError(db,fresh)||
          !Array.isArray(fresh.finance?.closedPeriods)||!Array.isArray(fresh.finance.entries)||!Array.isArray(fresh.finance.books))
         throw Error("복사 권한과 장부 자료를 다시 확인하세요.");
       const entries=uniqueRowsById(fresh.finance.entries);
@@ -11289,15 +11291,15 @@ function reviewLabel(review){
 
 function tradePartyMatches(db,fresh,partyId,kind,requireSide=false){
   const party=uniqueRecord(db.parties,partyId),now=uniqueRecord(fresh.parties,partyId);
-  if(requireSide&&party?.code&&[db,fresh].some(data=>data.parties?.some(p=>
-      p?.code===party.code&&p.trade_side===kind&&p.id!==partyId)))return false;
+  if(party?.code&&[db,fresh].some(data=>Array.isArray(data.parties)&&data.parties.some(p=>
+      p?.code===party.code&&(p.trade_side===kind||(!requireSide&&!p.trade_side))&&p.id!==partyId)))return false;
   return !!party&&!!now&&(party.trade_side===kind||(!requireSide&&!party.trade_side))&&
     now.code===party.code&&now.name===party.name&&now.trade_side===party.trade_side;
 }
 
 export function tradeLinkSnapshotMatches(db,fresh,partyId,skuId,kind){
   if(priceAccessError(db,fresh)||!fresh.finance||!trades.includes(kind))return false;
-  return tradePartyMatches(db,fresh,partyId,kind)&&(!skuId||!productChanged(db,fresh,skuId));
+  return tradePartyMatches(db,fresh,partyId,kind)&&(!skuId||!priceProductError(db,fresh,skuId));
 }
 
 function uniqueEntryIds(entries,field="id"){
@@ -11314,14 +11316,15 @@ function uniqueEntryIds(entries,field="id"){
 const invalidEntryIds="전표 식별자가 누락되거나 중복됐습니다. 다시 조회하세요.";
 
 function linkReviewError(finance){
-  if(!uniqueEntryIds(finance.entries))return invalidEntryIds;
+  if(!uniqueEntryIds(finance?.entries))return invalidEntryIds;
+  if(!journalEntryIndex(finance))return "전표와 장부 반영 내역이 일치하지 않습니다. 다시 조회하세요.";
   if(!validClosingPeriods(finance.closedPeriods))return "정산 마감 기간을 확인하지 못했습니다. 다시 조회하세요.";
   return "";
 }
 
 export function tradeRefreshError(db,fresh,party,kind,rows){
   if(!party)return "거래처를 선택하세요.";
-  if(!rows.length||!rows.every(row=>tradeLinkSnapshotMatches(db,fresh,party,row.sku,kind)))
+  if(!Array.isArray(rows)||!rows.length||!rows.every(row=>row&&tradeLinkSnapshotMatches(db,fresh,party,row.sku,kind)))
     return "권한·거래처·품목 확인 필요 · 장부를 다시 조회하세요.";
   return linkReviewError(fresh.finance);
 }
@@ -11893,8 +11896,40 @@ function bindFileCandidates(form,source,payload){
   };
 }
 
+// Reconcile each reservation against its own split shipments and returns.
+// A missing movement must not make a previously billed order look open.
+function shipmentRowsMatch(data){
+  const {orders,fulfilment,stock}=data;
+  if(!uniqueEntryIds(orders)||!uniqueEntryIds(orders,"line_ref")||
+      !uniqueEntryIds(fulfilment,"action_id")||!uniqueEntryIds(stock))return false;
+  const products=data.finance?.products;
+  if(!uniqueEntryIds(products)||!uniqueEntryIds(products,"code"))return false;
+  const skus=new Map(products.map(p=>[p.code,p.id]));
+  const stocks=new Map(stock.map(s=>[s.id,skus.get(s.code)]));
+  const balances=new Map();
+  for(const order of orders){
+    const sku=stocks.get(order.stock_id);
+    if(!sku||!order.party_id||saleReturnableUnits({order})===null)return false;
+    balances.set(order.id,{order,sku,shipped:0,returned:0});
+  }
+  for(const move of fulfilment){
+    const row=balances.get(move.reservation_id);
+    if(!row||move.sku_id!==row.sku||move.party_id!==row.order.party_id||move.line_ref!==row.order.line_ref||
+        !Number.isSafeInteger(move.quantity)||move.quantity<=0)return false;
+    if(move.operation==="ship")row.shipped+=move.quantity;
+    else if(move.operation==="return")row.returned+=move.quantity;
+    else return false;
+  }
+  for(const {order,shipped,returned} of balances.values())
+    if(shipped!==order.shipped||returned!==order.returned)return false;
+  return true;
+}
+
+const shipmentRowsWarning="수주·출고·회수 내역의 번호와 수량을 확인하지 못했습니다. 다시 조회하세요.";
+
 export function shipmentRefreshError(db,fresh,target){
-  if(!fresh.permissions.includes("erp_view"))return "출고 조회 권한을 확인하세요.";
+  if(!Array.isArray(fresh?.permissions)||!fresh.permissions.includes("erp_view"))return "출고 조회 권한을 확인하세요.";
+  if(!shipmentRowsMatch(fresh))return shipmentRowsWarning;
   const move=fresh.fulfilment?.find(m=>m.action_id===target.action_id);
   const order=fresh.orders?.find(o=>o.id===target.reservation_id);
   const prior=db.orders?.find(o=>o.id===target.reservation_id);
@@ -11926,7 +11961,11 @@ export function originConflictText(data,source,shipment,party){
   }
   const matches=data.finance.entries.filter(e=>e.kind===kind&&!e.reversal_id&&["posted","draft"].includes(e.state)&&
     ((uid&&e.balju_line===uid)||movements.has(e.movement_id)));
-  if(!matches.length)return "";
+  if(!matches.length){
+    if(!order?.returned)return "";
+    const unit=uniqueRecord(data.finance.products,sku)?.unit||"";
+    return "주문행 전체 회수 "+money(order.returned)+unit+" · 선택한 출고의 매출과 반입 내역을 확인하세요.";
+  }
   if(matches.some(e=>e.party_id!==party||e.sku_id!==sku||(e.balju_line&&
       (e.balju_order!==number||e.balju_line!==uid))))
     return "연결된 전표의 거래처·품목 또는 주문 정보가 다릅니다. 기존 연결 내역을 확인하세요.";
@@ -12016,7 +12055,8 @@ function saleOrderLookup(db,api,context,snapshot,onRefresh,openShipment){
   }catch{}
   const prev=get("[data-prev]"),next=get("[data-next]"),pageLabel=get(".buttons span");
   const pageSize=25;
-  let data=saleLookupAvailable(snapshot)?snapshot:null,rows=[],page=0,busy=false,picked=null,lookupFailed=false;
+  let data=saleLookupAvailable(snapshot)&&shipmentRowsMatch(snapshot)&&!linkReviewError(snapshot.finance)?snapshot:null;
+  let rows=[],page=0,busy=false,picked=null,lookupFailed=false;
   const add=(parent,tag,text)=>{
     const el=document.createElement(tag);
     el.textContent=text;
@@ -12072,6 +12112,8 @@ function saleOrderLookup(db,api,context,snapshot,onRefresh,openShipment){
         throw new Error("조회 권한 또는 거래처·품목이 변경되었습니다. 입력 창을 닫고 다시 조회하세요.");
       const issue=linkReviewError(fresh.finance);
       if(issue)throw new Error(issue);
+      if(!shipmentRowsMatch(fresh))throw new Error(shipmentRowsWarning);
+      if(target&&priceProductError(db,fresh,target.sku_id))throw new Error("품목 또는 단위가 변경되었습니다. 입력 창을 닫고 다시 조회하세요.");
       data=fresh;
       rows=lookupRows(data);
       onRefresh(fresh);
@@ -19537,7 +19579,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     const applyBookCategory=form.elements.slipCategory&&bindVoucherCategories(form.elements.slipCategory,db.finance,()=>showRepeatWarning(),async()=>{
       if(writing)return null;
       const fresh=await api();
-      if(writing||fresh.actor!==db.actor||!["erp_finance_view","erp_finance_write"].every(p=>fresh.permissions?.includes(p)))return null;
+      if(writing||priceAccessError(db,fresh))return null;
       return fresh.finance?.slipCategories;
     });
     if(copying){
@@ -20734,6 +20776,8 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     if(reloadLinks)reloadLinks.onclick=()=>refreshDraft(reloadLinks,linkStatus,originConflict?"기존 전표":"연결 거래",(fresh,rows,party,kind)=>{
       const issue=tradeRefreshError(db,fresh,party,kind,rows);
       if(issue)return issue;
+      if(source?.side==="sale"&&db.permissions.includes("erp_view")&&
+          (!fresh.permissions.includes("erp_view")||!shipmentRowsMatch(fresh)))return shipmentRowsWarning;
       if(shipment){
         const error=shipmentRefreshError(db,fresh,shipment);
         if(error)return error;
