@@ -1242,8 +1242,11 @@ def entry_history(db, data):
 
 def discarded_list(db, data):
     first, last = (date.fromisoformat(text(data, k, 10)) for k in ("from", "to"))
+    basis = data.get("dateBasis", "discarded")
+    if basis not in ("discarded", "trade"):
+        raise Invalid("폐기 초안 조회 기준을 확인하세요.")
     if first > last:
-        raise Invalid("폐기일 조회 기간을 확인하세요.")
+        raise Invalid("자료일자 조회 기간을 확인하세요." if basis == "trade" else "폐기일 조회 기간을 확인하세요.")
     term = text(data, "query", 80, optional=True)
     field = text(data, "field", 12, optional=True) or "all"
     if field not in ("all", "serial", "book", "party"):
@@ -1273,15 +1276,17 @@ def discarded_list(db, data):
         LEFT JOIN erp.party p ON p.id=e.party_id LEFT JOIN erp.cash_book b ON b.id=e.book_id
         LEFT JOIN current_books c ON c.book=e.book_id
         WHERE e.state='discarded'
-            AND (d.created_at AT TIME ZONE 'Asia/Seoul')::date BETWEEN %s AND %s
+            AND (CASE WHEN %s='trade' THEN e.trade_date
+                      ELSE (d.created_at AT TIME ZONE 'Asia/Seoul')::date END) BETWEEN %s AND %s
             AND CASE %s
                 WHEN 'serial' THEN e.serial::text=%s
                 WHEN 'book' THEN c.book_no::text=%s
                 WHEN 'party' THEN lower(p.code)=lower(%s)
                 ELSE strpos(lower(concat_ws(' ',e.reference,p.name,p.code,b.name,e.memo,e.serial,c.book_no)),lower(%s))>0
             END
-        ORDER BY d.created_at DESC,e.serial DESC LIMIT 201""", (first, last, field, term, term, term, term)).fetchall()
-    return {"items": rows[:200], "more": len(rows)>200}
+        ORDER BY d.created_at DESC,e.serial DESC LIMIT 201""",
+        (basis, first, last, field, term, term, term, term)).fetchall()
+    return {"items": rows[:200], "more": len(rows)>200, "dateBasis": basis}
 
 
 def plan_history(db, data):

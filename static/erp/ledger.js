@@ -12079,9 +12079,13 @@ function discardedAmounts(row){
 }
 
 export function discardedHistoryContext(row,id,result){
+  const decisions=Array.isArray(result?.events)?
+    result.events.filter(e=>["초안 폐기","초안 수정 대체"].includes(e?.label)):[];
+  const decision=decisions[0];
   if(!row||row.id!==id||!result||row.reference!==result.reference||row.serial!==result.serial||
-      row.trade_date!==result.date||!Array.isArray(result.events)||
-      !result.events.some(e=>["초안 폐기","초안 수정 대체"].includes(e?.label)))
+      row.trade_date!==result.date||decisions.length!==1||
+      row.discard_method&&((row.discard_method==="revision")!==(decision.label==="초안 수정 대체")||
+        decision.actor!==row.reviewer||Date.parse(decision.time)!==Date.parse(row.discarded_at)))
     throw new Error("폐기 초안과 이력이 일치하지 않습니다. 다시 조회하세요.");
   const amounts=discardedAmounts(row);
   if(!amounts)return "폐기 초안의 금액과 세액을 확인하세요.";
@@ -12120,6 +12124,12 @@ export function matchDiscarded(values,filters){
   });
 }
 
+export function discardedInPeriod(row,{dateBasis,from,to}){
+  if(!tradeWeekday(row?.trade_date)||!Number.isFinite(Date.parse(row.discarded_at)))return false;
+  const date=dateBasis==="trade"?row.trade_date:historyTime(row.discarded_at).slice(0,10);
+  return from<=date&&date<=to;
+}
+
 export function discardedDateIndex(dates,start){
   if(!start)return -1;
   let nearest=-1;
@@ -12130,7 +12140,7 @@ export function discardedDateIndex(dates,start){
 }
 
 // Search only the fetched preview, never the entire archive or the active ledger.
-function discardedResults(body,items,more,openHistory){
+function discardedResults(body,items,more,openHistory,selectedId,onSelect){
   const rows=items.map(r=>({entry:r,values:discardedValues(r)})),filters={};
   const matchHint=i=>i===8||i===9?"금액 전체 · -는 감액만":exactDiscarded.has(i)?"숫자 전체 입력":"부분 일치";
   body.innerHTML=`<div class="discardFilter">
@@ -12153,7 +12163,28 @@ function discardedResults(body,items,more,openHistory){
   const fields=Array.from(grid.querySelectorAll("[data-column]"));
   const target=body.querySelector("[data-day-target]"),find=body.querySelector("[data-find-day]");
   const position=body.querySelector("[data-position]");
-  let visible=[];
+  let visible=[],selectedIndex=-1,origin=null;
+  function mark(index){
+    const previous=tbody.querySelector('[data-history][tabindex="0"]');
+    if(previous){
+      previous.closest("tr").classList.remove("discardCurrent");
+      previous.tabIndex=-1;
+      previous.removeAttribute("aria-current");
+    }
+    selectedIndex=index;
+    const row=tbody.rows[index];
+    if(!row){
+      if(visible.length)tbody.rows[0].querySelector("[data-history]").tabIndex=0;
+      return;
+    }
+    row.classList.add("discardCurrent");
+    const button=row.querySelector("[data-history]");
+    button.tabIndex=0;
+    button.setAttribute("aria-current","true");
+    selectedId=visible[index].entry.id;
+    onSelect(selectedId);
+    position.textContent=(index+1)+" / "+visible.length+"　·　자료일자 "+visible[index].values[1]+" · 전표번호를 누르면 이력이 열립니다.";
+  }
   function mobileField(){
     const i=Number(select.value);
     input.value=filters[i]||"";
@@ -12187,14 +12218,27 @@ function discardedResults(body,items,more,openHistory){
     for(const [i,tr] of Array.from(tbody.rows).entries()){
       const button=document.createElement("button");
       button.type="button";
+      button.tabIndex=-1;
       button.dataset.history=visible[i].entry.id;
       button.textContent=visible[i].entry.reference;
       button.setAttribute("aria-haspopup","dialog");
       tr.cells[2].replaceChildren(button);
     }
-    grid.scrollTop=0;
+    // The API returns the most recently discarded rows first, regardless of trade day.
+    const index=visible.findIndex(r=>r.entry.id===selectedId);
+    mark(visible.length?Math.max(0,index):-1);
+    const selected=tbody.rows[selectedIndex];
+    grid.scrollTop=selected?Math.max(0,selected.getBoundingClientRect().top-
+      grid.getBoundingClientRect().top+grid.scrollTop-grid.querySelector("thead").offsetHeight):0;
   }
   function bind(field,index){
+    field.onkeydown=e=>{
+      const next=ledgerSearchStep(e,visible.length,selectedIndex);
+      if(next===undefined)return;
+      e.preventDefault();
+      origin=field;
+      focusRow(next);
+    };
     const apply=()=>{
       const i=index??Number(select.value),value=field.value;
       if(value.trim())filters[i]=value;
@@ -12240,16 +12284,16 @@ function discardedResults(body,items,more,openHistory){
   tbody.addEventListener("focusin",e=>{
     const current=e.target.closest("tr");
     if(!current)return;
-    tbody.querySelector(".discardCurrent")?.classList.remove("discardCurrent");
-    current.classList.add("discardCurrent");
-    const index=current.sectionRowIndex;
-    position.textContent=(index+1)+" / "+visible.length+"　·　자료일자 "+visible[index].values[1];
+    mark(current.sectionRowIndex);
   });
   find.onclick=()=>{
     if(!target.reportValidity())return;
     const index=discardedDateIndex(visible.map(r=>r.values[1]),target.value);
-    if(index>=0)return focusRow(index);
-    tbody.querySelector(".discardCurrent")?.classList.remove("discardCurrent");
+    if(index>=0){
+      origin=target;
+      return focusRow(index);
+    }
+    mark(-1);
     position.textContent="입력일 당일 또는 이후의 자료가 없습니다.";
   };
   target.oninput=()=>{position.textContent="현재 결과에서 자료일자를 찾습니다.";};
@@ -12260,6 +12304,12 @@ function discardedResults(body,items,more,openHistory){
   };
   tbody.onkeydown=e=>{
     if(!e.target.matches("[data-history]"))return;
+    if(e.key==="Escape"&&plainEntryKey(e)&&origin?.getClientRects().length){
+      e.preventDefault();
+      origin.focus();
+      origin=null;
+      return;
+    }
     const next=journalRowStep(e,e.target.closest("tr").sectionRowIndex,visible.length);
     if(next===undefined)return;
     e.preventDefault();
@@ -12279,8 +12329,9 @@ export function discardedPreview(db,api){
       <option value="book">장부번호 · 일치</option><option value="party">거래처 코드 · 일치</option>
     </select></label>
     <label>검색어<input type="search" name="query" maxlength="80" placeholder="번호 · 장부명 · 코드 · 적요"></label>
-    <label>폐기 시작일<input name="from" type="date" required max="${today}" value="${today.slice(0,8)}01"></label>
-    <label>폐기 종료일<input name="to" type="date" required max="${today}" value="${today}"></label>
+    <label>조회 기준<select name="dateBasis"><option value="discarded">폐기일</option><option value="trade">자료일자</option></select></label>
+    <label><span data-from-label>폐기 시작일</span><input name="from" type="date" required max="${today}" value="${today.slice(0,8)}01"></label>
+    <label><span data-to-label>폐기 종료일</span><input name="to" type="date" required max="${today}" value="${today}"></label>
     <div><button type="button" data-close>닫기</button><button type="submit" class="primary">조회</button></div>
     </form><section><p role="status"></p><div></div></section>`;
   document.body.append(modal);
@@ -12288,10 +12339,13 @@ export function discardedPreview(db,api){
   modal.onclose=()=>modal.remove();
   modal.showModal();
   const form=modal.querySelector("form"),body=modal.querySelector("section>div"),info=modal.querySelector("[role=status]");
-  const {field,query}=form.elements;
-  let version=0;
+  const {field,query,dateBasis}=form.elements;
+  let version=0,selectedId=null;
   form.oninput=()=>{
     version++;
+    const prefix=dateBasis.value==="trade"?"자료":"폐기";
+    form.querySelector("[data-from-label]").textContent=prefix+" 시작일";
+    form.querySelector("[data-to-label]").textContent=prefix+" 종료일";
     query.required=field.value!=="all";
     query.inputMode=["serial","book"].includes(field.value)?"numeric":"search";
     query.placeholder=query.required?field.selectedOptions[0].textContent.split(" · ")[0]+" 전체 입력":"번호 · 장부명 · 코드 · 적요";
@@ -12302,20 +12356,31 @@ export function discardedPreview(db,api){
     e.preventDefault();
     const filters=Object.fromEntries(new FormData(form)),run=++version;
     body.replaceChildren();
-    if(filters.from>filters.to){info.textContent="폐기 시작일과 종료일을 확인하세요.";return;}
+    const trade=filters.dateBasis==="trade";
+    if(filters.from>filters.to){info.textContent=(trade?"자료":"폐기")+" 시작일과 종료일을 확인하세요.";return;}
     info.textContent="폐기한 초안을 조회하고 있습니다.";
     try{
-      const {items,more}=await api({op:"discarded_list",actor:db.actor,...filters});
+      const {items,more,dateBasis:basis}=await api({op:"discarded_list",actor:db.actor,...filters});
       if(!modal.open||run!==version)return;
+      if((basis??"discarded")!==filters.dateBasis){
+        info.textContent="조회 기준이 일치하지 않습니다. 새로고침 후 다시 조회하세요.";
+        return;
+      }
       if(!uniqueEntryIds(items)||items.some(r=>typeof r.id!=="string"||!r.id.trim())){
         info.textContent=invalidEntryIds;
         return;
       }
-      info.textContent=(more?"최근 200건만 표시합니다. 기간을 좁혀 주세요.":"폐기 초안 "+items.length+"건")+
+      if(!items.every(row=>discardedInPeriod(row,filters))){
+        info.textContent="조회 기간과 일치하지 않는 자료가 있습니다. 다시 조회하세요.";
+        return;
+      }
+      info.textContent=(trade?"자료일자":"폐기일")+" "+filters.from+" ~ "+filters.to+" · "+
+        (more?"최근 200건만 표시합니다. 기간을 좁혀 주세요.":"폐기 초안 "+items.length+"건")+
         "　·　장부번호는 현재 입출금 장부 기준입니다. 확정 후 취소된 전표는 원장에서 확인하세요.";
       if(!items.length)return;
       info.textContent+=" 합계는 세액 포함이며 반입·반출은 감액으로 표시합니다.";
-      discardedResults(body,items,more,row=>showEntryHistory(db,api,row.id,undefined,row));
+      discardedResults(body,items,more,row=>showEntryHistory(db,api,row.id,undefined,row),
+        selectedId,id=>{selectedId=id;});
     }catch(err){if(run===version)info.textContent=err.message;}
   };
   form.requestSubmit();

@@ -9897,7 +9897,7 @@ assert.equal(findSlips(amounts,{order:"price"})[0].price,3400);
 }
 console.log("PASS slip filters, exact item code, amount, date, direction and reversal order");
 const posted={...sale,party_id:"S1",factor:1,state:"posted",manual_stock_id:"warehouse-one"};
-import {copyBlockReason,copiedChargeSummary,copySourceError,copiedCashLabel,journalCopyBook,discardedValues,discardedHistoryContext,matchDiscarded,discardedDateIndex} from "../static/erp/ledger.js";
+import {copyBlockReason,copiedChargeSummary,copySourceError,copiedCashLabel,journalCopyBook,discardedValues,discardedHistoryContext,matchDiscarded,discardedInPeriod,discardedDateIndex} from "../static/erp/ledger.js";
 {
   const a={id:"a",name:"본사",opening_date:"2026-01-01",balance:0},b={...a,id:"b",name:"지점",profile:{book_no:"02"}};
   const books=[a,b],row={id:"entry",kind:"income",state:"posted",book_id:"a",gross:2700,price:2700};
@@ -9948,6 +9948,15 @@ import {copyBlockReason,copiedChargeSummary,copySourceError,copiedCashLabel,jour
     serial:23,party:"동일상사",party_code:"S-023",kind:"sale",memo:"품목 <표시>",gross:11000,tax:1000,author:7,reviewer:10};
   const values=discardedValues(row);
   assert.equal(values[0],"2026-12-25 03:05:07");
+  const includes=(dateBasis,day,item=row)=>discardedInPeriod(item,{dateBasis,from:day,to:day});
+  assert.ok(includes("trade","2026-12-23"));
+  assert.ok(!includes("discarded","2026-12-23"));
+  assert.ok(includes("discarded","2026-12-25"));
+  assert.ok(!includes("trade","2026-12-25"));
+  assert.ok(!includes("discarded","2026-12-24"));
+  assert.ok(!includes("trade","2026-12-23",{...row,discarded_at:null}));
+  assert.ok(!includes("discarded","2026-12-25",{...row,trade_date:"2026-11-31"}));
+  console.log("PASS discarded draft period uses the selected trade day or Korean discard day");
   assert.equal(values[12],"미확인");
   assert.ok(matchDiscarded(discardedValues({...row,discard_method:"single",copied:true}),{12:"선택 복사"}));
   assert.equal(discardedValues({...row,discard_method:"manual"})[12],"품목 일괄");
@@ -9965,6 +9974,13 @@ import {copyBlockReason,copiedChargeSummary,copySourceError,copiedCashLabel,jour
   const sale={...row,id:"d",gross:3257,tax:296};
   const event={reference:sale.reference,date:sale.trade_date,serial:23,events:[{label:"초안 폐기"}]};
   const context=(r,changes={})=>discardedHistoryContext(r,"d",{...event,...changes});
+  const replaced={...sale,discard_method:"revision"};
+  const decision={label:"초안 수정 대체",actor:row.reviewer,time:row.discarded_at};
+  assert.match(context(replaced,{events:[decision]}),/합계/);
+  for(const change of [{label:"초안 폐기"},{actor:3},{time:"2026-12-24T18:05:08Z"}])
+    assert.throws(()=>context(replaced,{events:[{...decision,...change}]}),/일치하지/);
+  assert.throws(()=>context(replaced,{events:[decision,decision]}),/일치하지/);
+  console.log("PASS discarded draft history requires one matching decision, operator and timestamp");
   assert.deepEqual(discardedValues(sale).slice(8,10),["3,257","296"]);
   assert.match(context(sale),/data-trade-tone="sale".*공급가액 .*2,961원.*세액 .*296원.*합계 .*3,257원/);
   for(const kind of ["sale_return","purchase_return"]){

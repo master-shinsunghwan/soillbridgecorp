@@ -2405,6 +2405,28 @@ class Inventory(unittest.TestCase):
             with self.assertRaises(erp.Invalid):
                 discarded_list(db, dict(args, to="2000-01-01"))
 
+    def test_discarded_trade_day(self):
+        from workhub_ledger import discarded_list
+        first, last = "2026-01-31", "2026-02-01"
+        ids = []
+        for day in ("2026-01-30", first, last, "2026-02-02"):
+            key = self.entry("sale", False, date=day, memo="폐기 "+self.code)
+            self.write("discard", entry=key)
+            ids.append(key)
+        with erp.connect() as db:
+            db.execute("SET TRANSACTION READ ONLY")
+            args = {"from": first, "to": last, "query": self.code}
+            result = discarded_list(db, dict(args, dateBasis="trade"))
+            self.assertEqual(result["dateBasis"], "trade")
+            self.assertEqual([str(r["id"]) for r in result["items"]], [ids[2], ids[1]])
+            same = discarded_list(db, dict(args, dateBasis="trade", to=first))
+            self.assertEqual([str(r["id"]) for r in same["items"]], [ids[1]])
+            default = discarded_list(db, args)
+            self.assertEqual(default, discarded_list(db, dict(args, dateBasis="discarded")))
+            self.assertEqual(default["dateBasis"], "discarded")
+            with self.assertRaises(erp.Invalid):
+                discarded_list(db, dict(args, dateBasis="unknown"))
+
     def test_discarded_register_numbers(self):
         from workhub_ledger import discarded_list
         day = datetime.now(erp.KST).date().isoformat()

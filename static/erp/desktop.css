@@ -1958,7 +1958,7 @@ body:has(#moneyDialog[open] #moneyClose[aria-keyshortcuts],#slipMemos[open] form
  #tradePreview.discardedPreview .colSearch input{width:100%;min-width:72px;padding:4px;font-size:12px}
  #tradePreview.discardedPreview .colSearch th:nth-child(3){min-width:148px}
  #tradePreview.discardedPreview [data-history]{line-height:1.3;padding:5px 7px;text-align:left;word-break:break-all}
- #tradePreview.discardedPreview .buttons{grid-template-columns:1.15fr 1.65fr 1fr 1fr auto}
+ #tradePreview.discardedPreview .buttons{grid-template-columns:1.15fr 1.4fr 1fr 1fr 1fr auto}
  #tradePreview.discardedPreview td:is([data-label="적요"],[data-label="장부명 · 코드"]){min-width:110px}
 }
 @media screen and (max-width:760px){
@@ -1968,7 +1968,7 @@ body:has(#moneyDialog[open] #moneyClose[aria-keyshortcuts],#slipMemos[open] form
  #tradePreview.discardedPreview .discardFilter button{min-height:38px}
  #tradePreview.discardedPreview .discardDate{width:100%;justify-content:space-between;flex-wrap:wrap}
  #tradePreview.discardedPreview .discardDate input{min-height:38px;width:140px}
- #tradePreview.discardedPreview .buttons>label:nth-child(2){grid-column:1/-1}
+ #tradePreview.discardedPreview .buttons>label:nth-child(-n+3){grid-column:1/-1}
  #tradePreview.discardedPreview tr :is([data-label="폐기일시 (한국)"],[data-label="장부명 · 코드"],[data-label="적요"],[data-label="전표번호"]){grid-column:1/-1}
  #tradePreview.discardedPreview tr [data-label="자료일자"]{grid-column:span 2}
  #tradePreview.discardedPreview tr [data-label="일련번호"]{grid-row:2;grid-column:3}
