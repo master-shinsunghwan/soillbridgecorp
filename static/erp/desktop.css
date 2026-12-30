@@ -572,6 +572,22 @@ body:has(#daybook:not([hidden])) #moneyTitle{position:sticky;top:0;z-index:1}
 :is(#saleOrderLookup,#purchaseLinks,#purchasePreview) [role=status] [data-amount]{font-weight:750}
 #saleOrderLookup button small{display:block}
 #saleOrderLookup .setSale>div:has(.linkedReturns){width:100%}
+#purchasePaper{display:none}
+@media print{
+ html:has(#purchasePreview[open]),body:has(#purchasePreview[open]),#purchasePaper{page:itemWide}
+ body:has(#purchasePreview[open]){display:block;height:auto;overflow:visible;background:white}
+ body:has(#purchasePreview[open])>:not(#purchasePaper){display:none!important}
+ body:has(#purchasePreview[open]) dialog::backdrop{background:transparent}
+ body:has(#purchasePreview[open])>#purchasePaper{display:block;color:black;background:white;overflow-wrap:anywhere}
+ #purchasePaper h2{font-size:15pt;margin:0 0 3mm}
+ #purchasePaper p{font-size:10pt;margin:2mm 0}
+ #purchasePaper table{width:100%;min-width:0;table-layout:fixed;border-collapse:collapse}
+ #purchasePaper thead{display:table-header-group}
+ #purchasePaper tr{break-inside:avoid}
+ #purchasePaper :is(td,th){position:static;white-space:normal;overflow-wrap:anywhere;overflow:visible;border:1px solid #888;
+   padding:4pt;font-size:9pt;line-height:1.4;text-align:left;color:black;background:white}
+ #purchasePaper :is(td,th):nth-child(n+5){text-align:right;font-variant-numeric:tabular-nums}
+}
 #purchaseLinks[open],#purchasePreview[open]{display:flex;flex-direction:column;overflow:auto;width:min(840px,96vw)}
 :is(#purchaseLinks,#purchasePreview)>:not(.pickerList){flex:none}
 :is(#purchaseLinks,#purchasePreview)>.pickerList{flex:1 1 auto;min-height:min(126px,34dvh)}

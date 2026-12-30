@@ -12263,6 +12263,25 @@ export function purchaseNet(records){
   return "확정 반출 "+money(posted)+"원 · 순매입 "+money(gross-posted)+"원 · 반출 초안 "+money(draft)+"원";
 }
 
+// Print the complete filtered snapshot, never the page controls or the draft underneath.
+export function purchasePrintTable(records,{amounts=false,qty=true}={}){
+  const columns=[
+    ["전표일 · 일련번호",({entry:e})=>esc(e.trade_date)+"<br>"+purchaseSerialText(e)],
+    ["전표번호 · 상태",({entry:e,state})=>esc(e.reference)+" · "+esc(state)],
+    ["주문번호 · 주문행",({entry:e})=>esc(e.balju_order||"미확인")+"<br>"+esc(e.balju_line)],
+    ["품목",r=>esc(r.productLabel)]
+  ];
+  if(qty)columns.push(["수량",r=>money(r.entry.quantity)]);
+  if(amounts)columns.push(["단가",r=>money(r.entry.price)+"원"],
+    ["공급가액",r=>money(BigInt(r.entry.price)*BigInt(r.entry.quantity))+"원"],
+    ["세액",r=>money(r.entry.tax)+"원"],["합계",r=>money(r.entry.gross)+"원"]);
+  const headings=columns.map(([name])=>"<th scope=\"col\">"+name+"</th>").join("");
+  const rows=records.map(r=>"<tr>"+columns.map(([,read])=>"<td>"+read(r)+"</td>").join("")+"</tr>").join("");
+  const totals=amounts?" · "+purchaseLinkTotals(records):"";
+  return `<p>검색 전체 ${money(records.length)}건${totals}</p>
+    <table><thead><tr>${headings}</tr></thead><tbody>${rows}</tbody></table>`;
+}
+
 function previewPurchaseLinks(party,records,filterLabel){
   const modal=document.createElement("dialog");
   modal.id="purchasePreview";
@@ -12276,7 +12295,8 @@ function previewPurchaseLinks(party,records,filterLabel){
       <label><input type="checkbox" name="hideQty"> 수량 숨김</label>
     </div>
     <p role="status"></p><div class="pickerList" tabindex="0"></div>
-    <div class="buttons"><button type="button" data-prev>이전</button>
+    <div class="buttons"><button type="button" data-print class="primary">검색 전체 인쇄</button>
+      <button type="button" data-prev>이전</button>
       <button type="button" data-next>다음</button><button type="button" data-close>닫기</button></div>`;
   const get=selector=>modal.querySelector(selector);
   const prev=get("[data-prev]"),next=get("[data-next]"),list=get(".pickerList");
@@ -12302,7 +12322,25 @@ function previewPurchaseLinks(party,records,filterLabel){
   prev.onclick=()=>{start-=size;draw();list.focus();};
   next.onclick=()=>{start+=size;draw();list.focus();};
   get("[data-close]").onclick=()=>modal.close();
-  modal.onclose=()=>modal.remove();
+  const paper=document.createElement("section");
+  paper.id="purchasePaper";
+  function beforePrint(){
+    if(!modal.open)return;
+    const table=purchasePrintTable(records,{amounts:!get("[name=hideAmount]").checked,qty:!get("[name=hideQty]").checked});
+    paper.innerHTML=`<h2>매입 전표 대조표 · 내부 검토용</h2>
+      <p>${esc(partyLabel(party))} · ${esc(filterLabel)} · 반출 차감 전</p>${table}`;
+    document.body.append(paper);
+  }
+  const clearPrint=()=>paper.remove();
+  window.addEventListener("beforeprint",beforePrint);
+  window.addEventListener("afterprint",clearPrint);
+  get("[data-print]").onclick=()=>window.print();
+  modal.onclose=()=>{
+    window.removeEventListener("beforeprint",beforePrint);
+    window.removeEventListener("afterprint",clearPrint);
+    clearPrint();
+    modal.remove();
+  };
   document.body.append(modal);
   draw();
   modal.showModal();

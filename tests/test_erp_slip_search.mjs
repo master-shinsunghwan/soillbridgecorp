@@ -3981,7 +3981,7 @@ import {statementComparisonRows,filterStatementComparison,comparisonPrintError} 
   console.log("PASS side-specific statement amounts, source memo, original sale vs return, real zero vs missing and invalid amount filters");
 }
 
-import {matchingTradeSource,matchingTradeSources,purchaseLineReview,saleLineReview,purchaseSnapshotMatches,tradeLinkSnapshotMatches,tradeRefreshError,tradeOpeningHistory,purchaseLinkTotals,purchaseAuthorOptions,purchaseLinkPeriod,purchaseLookupOrder,purchaseLinkMatcher} from "../static/erp/ledger.js";
+import {matchingTradeSource,matchingTradeSources,purchaseLineReview,saleLineReview,purchaseSnapshotMatches,tradeLinkSnapshotMatches,tradeRefreshError,tradeOpeningHistory,purchaseLinkTotals,purchaseAuthorOptions,purchaseLinkPeriod,purchaseLookupOrder,purchaseLinkMatcher,purchasePrintTable} from "../static/erp/ledger.js";
 {
   for(const kind of ["purchase","sale"]){
     const sku={id:"s",code:"PAN",unit:"개",name:"팬"};
@@ -4063,6 +4063,21 @@ import {matchingTradeSource,matchingTradeSources,purchaseLineReview,saleLineRevi
     "일련번호:123 일련번호:124","주문번호:so-01","주문행:ROW-020"])assert.equal(find(query),false);
   assert.equal(find("일련번호:123",{...entry,serial:null}),false);
   console.log("PASS purchase search intersects the ERP serial and quoted voucher with exact source order and line");
+  const printable=[
+    {entry:{reference:"<BUY>",trade_date:"2026-12-01",serial:9,balju_order:"SO&01",balju_line:"R-2",quantity:3,price:2961,tax:897,gross:9780,memo:"내부메모"},state:"확정",productLabel:"팬 <20>"},
+    {entry:{reference:"B",trade_date:"2026-12-02",serial:11,balju_order:"SO2",balju_line:"R-3",quantity:1,price:2961,tax:296,gross:3257},state:"취소",productLabel:"뚜껑"}
+  ];
+  const paper=purchasePrintTable(printable);
+  assert.match(paper,/검색 전체 2건/);
+  assert.match(paper,/수량/);
+  assert.match(paper,/&lt;BUY&gt;[\s\S]*SO&amp;01[\s\S]*팬 &lt;20&gt;/);
+  assert.doesNotMatch(paper,/단가|세액|합계|공급가액|원|내부메모|<BUY>/);
+  const prices=purchasePrintTable(printable,{amounts:true,qty:false});
+  assert.doesNotMatch(prices,/수량|내부메모/);
+  assert.match(prices,/확정 9,780원 · 초안 0원 · 취소 3,257원/);
+  assert.match(prices,/8,883원[\s\S]*897원[\s\S]*9,780원/);
+  assert.equal((purchasePrintTable(Array(53).fill(printable[0])).match(/<td>팬/g)||[]).length,53);
+  console.log("PASS internal purchase print covers all matched pages and omits hidden amounts, quantities and notes");
 }
 {
   const party={id:"P",code:"P1",name:"예시",trade_side:"purchase"};
