@@ -2340,7 +2340,9 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
       const item=key==="code"||key==="product";
       fields[key].disabled=fields[key].parentElement.hidden=mode===(item?"trade":"item");
     }
-    draw();
+    // All three tabs share the same index. Preserve the exact line and posting
+    // (including a distinct reversal), never a position in a newly sorted list.
+    redrawList();
     const focus=mode==="item"?fields.code:fields.ref;
     focus.focus();focus.select();
   }
@@ -2485,18 +2487,37 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
       }).join("")+"</tbody></table>";
     out.scrollTop=out.scrollLeft=0;print.disabled=false;
     highlight(out.querySelector("[data-hit]"));
+    return found;
+  }
+  function focusHit(hit){
+    if(!hit)return;
+    const left=out.scrollLeft;
+    hit.focus();
+    out.scrollLeft=left;
+    // A sticky header may cover a focused row even when the browser considers it visible.
+    const header=hit.closest("table").tHead;
+    if(header.offsetHeight){
+      const overlap=header.getBoundingClientRect().bottom-hit.getBoundingClientRect().top;
+      if(overlap>0)out.scrollTop-=overlap;
+    }
+    const title=modal.querySelector("h2");
+    if(getComputedStyle(title).position==="sticky"){
+      const overlap=title.getBoundingClientRect().bottom-hit.getBoundingClientRect().top;
+      if(overlap>0)modal.scrollTop-=overlap;
+    }
   }
   form.onsubmit=e=>{
     e.preventDefault();
     redrawList(true);
-    out.querySelector("[data-hit][aria-selected=true]")?.focus();
+    focusHit(out.querySelector("[data-hit][aria-selected=true]"));
   };
   function redrawList(submit=false){
     const entry=retainedEntry;
     const left=out.scrollLeft;
-    draw(submit);
-    // Clearing the field or typing the first digit must not forget the selected voucher.
-    if(!fields.limit.disabled&&!validLimit()){
+    const found=draw(submit);
+    // An empty tab or unfinished limit has no selection to open. Remember the prior
+    // line until the user edits a search condition, resets or chooses another row.
+    if(!shown.length){
       retainedEntry=entry;
       return;
     }
@@ -2515,6 +2536,7 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
       highlight(null);
       retainedEntry=entry;
       summary.append(reason==="direction"?" · 선택한 전표가 현재 입출구분에 없습니다. 입출구분을 바꾸거나 다른 전표를 선택하세요.":
+        !found.includes(entry)?" · 선택한 전표가 현재 검색 조건에 없습니다. 조건을 바꾸거나 다른 전표를 선택하세요.":
         " · 선택한 전표가 표시 범위를 벗어났습니다. 자료 수를 늘리거나 다시 선택하세요.");
     }
     out.scrollLeft=left;
@@ -2615,7 +2637,7 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
     if(e.defaultPrevented||e.isComposing||e.keyCode===229||e.altKey||e.ctrlKey||e.metaKey||e.shiftKey)return;
     const hit=e.target.closest("[data-hit]");
     if(!hit)return;
-    if(e.key==="Tab"&&e.target===hit&&(tabbed||itemHistory)){
+    if(e.key==="Tab"&&(tabbed||itemHistory)){
       e.preventDefault();
       const count=fields.limit.disabled?fields.count:fields.limit;
       (itemHistory||mode==="item"?count:selectSlip).focus();
@@ -2642,11 +2664,7 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
         while(target[step]&&Math.abs(target[step].offsetTop-top)<height)target=target[step];
       }
     }
-    if(target!==hit){
-      const left=out.scrollLeft;
-      target.focus();
-      out.scrollLeft=left;
-    }
+    if(target!==hit)focusHit(target);
   };
   modal.onclose=()=>modal.remove();
   if(tabbed){
