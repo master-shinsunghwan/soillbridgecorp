@@ -12118,7 +12118,11 @@ export function purchaseAuthorOptions(records,actor,selected=""){
 }
 
 export function purchaseLinkPeriod(from,to){
-  if(from&&!tradeWeekday(from)||to&&!tradeWeekday(to))return {error:"전표일을 정확히 입력하세요."};
+  return tradeLinkPeriod(from,to,"전표일");
+}
+
+function tradeLinkPeriod(from,to,field){
+  if(from&&!tradeWeekday(from)||to&&!tradeWeekday(to))return {error:field+"을 정확히 입력하세요."};
   if(from&&to&&from>to)return {error:"시작일이 종료일보다 늦습니다."};
   const label=!from&&!to?"전체 기간":from===to?from:(from||"처음")+" ~ "+(to||"마지막");
   return {label,includes:day=>!from&&!to||Boolean(tradeWeekday(day)&&(!from||day>=from)&&(!to||day<=to))};
@@ -12670,6 +12674,23 @@ function saleTimestamp(value){
   const time=Date.parse(value);
   return Number.isFinite(time)?time:null;
 }
+export function saleOrderBounds(rows){
+  let min="",max="",unknown=0;
+  for(const {order} of rows){
+    const day=saleOrderDay(order);
+    if(!day){unknown++;continue;}
+    if(!min||day<min)min=day;
+    if(day>max)max=day;
+  }
+  return {min,max,unknown};
+}
+
+export function saleOrderPeriod(from,to){
+  const period=tradeLinkPeriod(from,to,"수주일");
+  if(period.error)return period;
+  return {label:period.label,includes:order=>!from&&!to||period.includes(saleOrderDay(order))};
+}
+
 function saleOrderDay(order){
   const stamp=saleTimestamp(order.created_at);
   return stamp===null?"":historyTime(stamp).slice(0,10);
@@ -12801,6 +12822,24 @@ export function saleMovementDay(move,day){
   const different=valid&&!!tradeWeekday(day)&&date!==day;
   const text=label+" "+(valid?date:"미확인")+(different?" · 거래일과 다름":"");
   return {different,text,recorded};
+}
+
+// Match a labeled calendar day only to its own field, never to a memo or another date.
+export function saleLookupMatcher(query){
+  const required=[];
+  const free=query.replace(/(^|\s)(수주일자?|예정일자|출고요망일|요망일|출고일|회수일)\s*[:：]?\s*(\d{4}-\d{2}-\d{2}|\d{8})(?=\s|$)/g,
+    (_,space,label,date)=>{
+      const field=label==="수주일자"?"수주일":label==="예정일자"||label==="출고요망일"?"요망일":label;
+      required.push(field+date);
+      return space;
+    });
+  const match=ledgerMatcher(free);
+  return (row,fields)=>{
+    if(!match(fields))return false;
+    if(!required.length)return true;
+    const dates=saleLookupDates(row);
+    return required.every(day=>dates.includes(day));
+  };
 }
 
 export function saleLookupDates({order,events}){
@@ -13048,11 +13087,20 @@ function saleOrderLookup(db,api,context,snapshot,onRefresh,openShipment){
         ${compareDay?'<option value="orderDayDiff">수주일 다름</option><option value="shipDayDiff">출고일 다름</option><option value="returnDayDiff">회수일 다름</option><option value="dateDiff">전표일 다름</option>':""}
       </select></label>
       <label>정렬<select name="order"><option value="">기본 정렬</option></select></label>
-      <label class="lookupQuery">주문번호 · 주문행 · 처리 상태 · 품목 · 단위 · 창고 · 전표번호 · 전표일 · 적요<input type="search" maxlength="100" placeholder="수주일·요망일·출고일·회수일 예) 요망일20261226" autofocus></label>
+      <label class="lookupQuery">주문번호 · 주문행 · 처리 상태 · 품목 · 단위 · 창고 · 전표번호 · 전표일 · 적요<input type="search" maxlength="100" placeholder="수주일 20261225 · 예정일자 20261226 · 출고일 · 회수일" autofocus></label>
       <button type="button" data-refresh>다시 조회</button>
       <label>발주모아 주문번호<input name="baljuOrder" type="search" placeholder="전체 번호 일치" autocomplete="off"></label>
       <label>원주문행<input name="baljuLine" type="search" placeholder="세트는 본품 번호" autocomplete="off"></label>
     </div>
+    <details data-order-period><summary>수주일 · 전체 기간</summary>
+      <div class="pickerFields">
+        <label>시작일<input name="orderFrom" type="date"></label>
+        <label>종료일<input name="orderTo" type="date"></label>
+        ${compareDay?'<button type="button" data-order-day>입력 거래일 하루</button>':""}
+        <button type="button" data-clear-order-period>전체 기간</button>
+      </div>
+      <div data-order-bounds></div>
+    </details>
     <p data-tip></p><p role="status"></p>
     <section aria-label="수주 목록"></section>
     <div data-choice hidden></div>
@@ -13061,6 +13109,12 @@ function saleOrderLookup(db,api,context,snapshot,onRefresh,openShipment){
   const get=selector=>modal.querySelector(selector),list=get("section"),status=get("[role=status]");
   const query=get("input"),scope=get("[name=scope]"),choice=get("[data-choice]"),reload=get("[data-refresh]");
   const sort=get("[name=order]"),sortKey="erp.saleOrder.lookupOrder."+db.actor;
+  const from=get("[name=orderFrom]"),to=get("[name=orderTo]");
+  const periodTitle=get("[data-order-period] summary"),useDay=get("[data-order-day]"),clearPeriod=get("[data-clear-order-period]");
+  const bounds=get("[data-order-bounds]");
+  function readPeriod(){
+    return from.validity.valid&&to.validity.valid?saleOrderPeriod(from.value,to.value):{error:"수주일을 정확히 입력하세요."};
+  }
   const exactOrder=get("[name=baljuOrder]"),exactLine=get("[name=baljuLine]");
   for(const [key,,label] of saleLookupFields){
     sort.add(new Option(label+" ↑",key));
@@ -13103,7 +13157,8 @@ function saleOrderLookup(db,api,context,snapshot,onRefresh,openShipment){
   function pending(value){
     busy=value;
     reload.disabled=value;
-    for(const el of [query,exactOrder,exactLine,scope,sort,prev,next,...modal.querySelectorAll("section button,[data-choice] button")])
+    for(const el of [query,exactOrder,exactLine,scope,sort,prev,next,
+      ...modal.querySelectorAll("[data-order-period] input,[data-order-period] button,section button,[data-choice] button")])
       el.disabled=value||lookupFailed;
   }
   function clearChoice(){
@@ -13143,6 +13198,12 @@ function saleOrderLookup(db,api,context,snapshot,onRefresh,openShipment){
           status.textContent=sourceWarning;
           return;
         }
+        const period=readPeriod();
+        if(period.error||!period.includes(item.order)||saleOrderDay(item.order)!==saleOrderDay(selected.order)){
+          render();
+          status.textContent=period.error||"수주일이 달라졌습니다. 수주일과 조회 기간을 확인하세요.";
+          return;
+        }
         const match=item?.events.find(e=>e.move.action_id===target.action_id&&e.loadable);
         const original=db.finance.products.find(p=>p.id===target.sku_id);
         if(match&&(!original||[original,selected.sku].some(p=>!p||p.id!==item.sku.id||
@@ -13169,6 +13230,7 @@ function saleOrderLookup(db,api,context,snapshot,onRefresh,openShipment){
       lookupFailed=true;
       clearChoice();
       rows=[];
+      bounds.replaceChildren();
       list.replaceChildren();
       prev.hidden=next.hidden=true;
       pageLabel.textContent="";
@@ -13268,16 +13330,26 @@ function saleOrderLookup(db,api,context,snapshot,onRefresh,openShipment){
   function render(focusSale=null){
     if(lookupFailed)return;
     clearChoice();
-    const match=ledgerMatcher(query.value);
+    const match=saleLookupMatcher(query.value);
+    const period=readPeriod();
+    periodTitle.textContent="수주일 · "+(period.error?"기간 확인 필요":period.label);
+    bounds.replaceChildren();
+    if(period.error){
+      list.replaceChildren();
+      prev.hidden=next.hidden=true;
+      pageLabel.textContent="";
+      status.textContent=period.error;
+      return;
+    }
     const identity=saleOrderIdentityMatcher({baljuOrder:exactOrder.value,baljuLine:exactLine.value});
     if(skuId&&!scope.querySelector('[value="saleDiff"]')&&rows.some(row=>hasBill(row,reviewSale))){
       add(scope,"option","동일 수량 · 금액 차이").value="saleDiff";
       add(scope,"option","동일 수량 · 금액 일치").value="saleSame";
     }
     const today=historyTime(data.asOf).slice(0,10);
-    const shown=rows.filter(row=>{
+    const eligible=rows.filter(row=>{
       const {search,order,events,imported,setSale}=row;
-      if(!identity(order)||!match([...search,orderStatus(order)]))return false;
+      if(!identity(order)||!match(row,[...search,orderStatus(order)]))return false;
       switch(scope.value){
         case "ready":return events.some(e=>e.loadable);
         case "returnable":return saleReturnableUnits(row)>0;
@@ -13301,6 +13373,23 @@ function saleOrderLookup(db,api,context,snapshot,onRefresh,openShipment){
         default:return orderMatches(order,scope.value,today);
       }
     });
+    if(eligible.length){
+      const {min,max,unknown}=saleOrderBounds(eligible);
+      add(bounds,"span","기간 적용 전");
+      const dayButton=(title,value)=>{
+        const button=add(bounds,"button",title+" "+value);
+        button.type="button";
+        button.onclick=()=>{
+          from.value=to.value=value;
+          filterChanged();
+          from.focus();
+        };
+      };
+      if(min)dayButton(min===max?"수주일":"최초",min);
+      if(max!==min)dayButton("최근",max);
+      if(unknown)add(bounds,"span","수주일 미확인 "+money(unknown)+"건");
+    }
+    const shown=from.value||to.value?eligible.filter(({order})=>period.includes(order)):eligible;
     const {compare}=saleLookupOrder(sort.value);
     if(compare)shown.sort(compare);
     const pages=Math.max(1,Math.ceil(shown.length/pageSize));
@@ -13411,7 +13500,10 @@ function saleOrderLookup(db,api,context,snapshot,onRefresh,openShipment){
       cancelChoice();
     }
   };
-  scope.onchange=()=>{page=0;render();};
+  const filterChanged=()=>{page=0;render();};
+  scope.onchange=from.oninput=to.oninput=from.onchange=to.onchange=filterChanged;
+  clearPeriod.onclick=()=>{from.value=to.value="";filterChanged();};
+  if(useDay)useDay.onclick=()=>{from.value=to.value=day;filterChanged();};
   sort.onchange=()=>{
     page=0;
     render();

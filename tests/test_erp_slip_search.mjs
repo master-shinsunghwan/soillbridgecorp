@@ -505,7 +505,7 @@ import {shipmentDateWarning,shipmentSourceWarning,fileDraftCandidates,fileCandid
   assert.equal(check([{...closed,party:"T"}]),"");
   console.log("PASS shipment sale date needs a known shipping day and validated closing periods");
 }
-import {draftReturnReview,saleLookupAvailable,parentSaleBalance,linkedLedgerReturns,linkedReturnRoom,purchaseNet,saleLookupOrder,saleLookupDates,saleMovementDay,saleOrderIdentityMatcher,saleLookupTotals,saleReturnableUnits,saleReturnableText} from "../static/erp/ledger.js";
+import {draftReturnReview,saleLookupAvailable,parentSaleBalance,linkedLedgerReturns,linkedReturnRoom,purchaseNet,saleLookupOrder,saleLookupDates,saleLookupMatcher,saleOrderPeriod,saleOrderBounds,saleMovementDay,saleOrderIdentityMatcher,saleLookupTotals,saleReturnableUnits,saleReturnableText} from "../static/erp/ledger.js";
 {
   const sale={id:"s",kind:"sale",state:"posted",party_id:"A",sku_id:"SKU",quantity:10,gross:11000,balju_order:"O",balju_line:"L"};
   const ret={id:"r",target_id:"s",kind:"sale_return",state:"posted",party_id:"A",sku_id:"SKU",quantity:2,gross:2200};
@@ -594,6 +594,24 @@ import {draftReturnReview,saleLookupAvailable,parentSaleBalance,linkedLedgerRetu
   console.log("PASS sale lookup separates item and whole kit returns and excludes unverified quantities");
 }
 {
+  const before={created_at:"2026-12-31T14:59:59Z",ship_by:"2027-01-01"};
+  const after={created_at:"2026-12-31T15:00:00Z",ship_by:"2026-12-31"};
+  const missing={created_at:null,ship_by:"2027-01-01"};
+  const one=saleOrderPeriod("2027-01-01","2027-01-01");
+  assert.equal(one.label,"2027-01-01");
+  assert.deepEqual([before,after,missing].filter(one.includes),[after]);
+  assert.ok(saleOrderPeriod("2026-12-31","2027-01-01").includes(before));
+  assert.ok(saleOrderPeriod("2027-01-01","").includes(after));
+  assert.ok(saleOrderPeriod("","2026-12-31").includes(before));
+  assert.ok(saleOrderPeriod("","").includes(missing));
+  assert.match(saleOrderPeriod("2026-02-29","").error,/수주일/);
+  assert.match(saleOrderPeriod("2027-01-01","2026-12-31").error,/시작일/);
+  assert.deepEqual(saleOrderBounds([after,missing,before,after].map(order=>({order}))),
+    {min:"2026-12-31",max:"2027-01-01",unknown:1});
+  assert.deepEqual(saleOrderBounds([{order:missing}]),{min:"",max:"",unknown:1});
+  assert.deepEqual(saleOrderBounds([]),{min:"",max:"",unknown:0});
+  console.log("PASS order day bounds ignore unknown dates and use all eligible rows before paging");
+  console.log("PASS order date filter uses inclusive KST order days, not due dates or unknown stamps");
   const dates=created_at=>saleLookupDates({order:{created_at},events:[]});
   assert.equal(dates("2026-12-31T14:59:59Z")[0],"수주일2026-12-31");
   assert.equal(dates("2026-12-31T15:00:00Z")[0],"수주일2027-01-01");
@@ -640,6 +658,12 @@ import {baljuIdentityMatcher} from "../static/erp/desktop.js";
   const events=[{move:{operation:"ship",moved_on:"2026-12-27"}},{move:{operation:"return",moved_on:"2026-12-28"}}];
   assert.deepEqual(saleLookupDates({order,events}),["수주일2026-12-25","수주일20261225","요망일2026-12-26","요망일20261226",
     "출고일2026-12-27","출고일20261227","회수일2026-12-28","회수일20261228"]);
+  const matches=query=>saleLookupMatcher(query)({order,events},["입력","수주일20261226","2026-12-25"]);
+  assert.ok(matches("수주일자 2026-12-25 예정일자:20261226 입력"));
+  assert.ok(matches("출고요망일20261226 출고일：20261227 회수일 20261228"));
+  for(const q of ["수주일 20261226","수주일20261226","예정일자 2026-12-25","출고일 20261228","회수일 20261227","수주일20260229"])assert.ok(!matches(q));
+  assert.ok(matches("입력 2026-12-25"));
+  console.log("PASS labeled order dates cannot match a different field or memo");
   assert.equal(saleLookupDates({order:{...order,ship_by:null},events:[]}).length,2);
   const recovery={...events[1].move,created_at:"2026-12-28T15:00:00Z"};
   assert.deepEqual(saleMovementDay(recovery,"2026-12-29"),

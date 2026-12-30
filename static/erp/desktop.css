@@ -618,10 +618,15 @@ body:has(#daybook:not([hidden])) #moneyTitle{position:sticky;top:0;z-index:1}
 #saleOrderLookup [data-caption]{font-weight:600;background:var(--soft)}
 #saleOrderLookup .pickerFields{padding:10px 14px;display:grid;grid-template-columns:154px 148px minmax(0,1fr) auto;gap:10px;align-items:end}
 #saleOrderLookup .pickerFields label{display:grid;grid-template-columns:minmax(0,1fr);min-width:0;margin:0;gap:5px;font-size:13px}
+#saleOrderLookup [data-order-period]{flex:none}
+#saleOrderLookup [data-order-bounds]:not(:empty){display:flex;align-items:center;flex-wrap:wrap;gap:6px;padding:0 14px 8px;color:var(--muted);font-size:13px}
+#saleOrderLookup [data-order-bounds] button{color:var(--green);padding:4px 8px}
+#saleOrderLookup [data-order-period] summary{cursor:pointer;padding:6px 14px;color:var(--green);background:var(--soft)}
+#saleOrderLookup [data-order-period] input{width:100%;box-sizing:border-box;padding-inline:4px}
 #saleOrderLookup :is(input,select){min-width:0}
 #saleOrderLookup [data-tip]{color:var(--muted);padding-top:0}
 #saleOrderLookup [role=status]{background:var(--selected);color:var(--green)}
-#saleOrderLookup section{overflow:auto;min-height:0}
+#saleOrderLookup section{overflow:auto;min-height:min(126px,34dvh)}
 #saleOrderLookup .setSale{display:grid;grid-template-columns:minmax(0,1fr);justify-items:start;gap:4px;background:var(--paper);border-block:1px solid var(--control);padding:12px 16px;overflow-wrap:anywhere}
 #saleOrderLookup .setSale>div{display:flex;flex-wrap:wrap;gap:6px;max-width:100%}
 #saleOrderLookup .setSale button{margin-top:3px;max-width:100%;text-align:left;white-space:normal;overflow-wrap:anywhere;color:var(--green)}
