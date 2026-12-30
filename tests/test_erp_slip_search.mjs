@@ -3705,7 +3705,37 @@ import {statementComparisonRows,filterStatementComparison,comparisonPrintError} 
   console.log("PASS side-specific statement amounts, source memo, original sale vs return, real zero vs missing and invalid amount filters");
 }
 
-import {matchingTradeSource,matchingTradeSources,purchaseLineReview,saleLineReview,purchaseSnapshotMatches,tradeLinkSnapshotMatches,tradeRefreshError,purchaseLinkTotals} from "../static/erp/ledger.js";
+import {matchingTradeSource,matchingTradeSources,purchaseLineReview,saleLineReview,purchaseSnapshotMatches,tradeLinkSnapshotMatches,tradeRefreshError,tradeOpeningHistory,purchaseLinkTotals} from "../static/erp/ledger.js";
+{
+  for(const kind of ["purchase","sale"]){
+    const sku={id:"s",code:"PAN",unit:"개",name:"팬"};
+    const party={id:"p",code:"01",trade_side:kind,name:"상사"};
+    const scope={kind,party_id:party.id,sku_id:sku.id,trade_date:"2026-12-29"};
+    const old={...scope,id:"old",state:"posted",quantity:1,price:2961,tax:299,gross:3260,price_order:1};
+    const db={actor:7,permissions:["erp_view","erp_finance_view","erp_finance_write"],parties:[party],
+      finance:{products:[sku],entries:[old],activity:[{id:"old",factor:1}],closedPeriods:[]}};
+    const ledger=new Map([[old.id,old]]);
+    assert.equal(tradeOpeningHistory(db,ledger).priceEntries,ledger);
+    const active={...old,id:"new",price:3300,tax:330,gross:3630,price_order:2,balju_order:"S-101",balju_line:"A-1"};
+    const future={...active,id:"later",price_order:3,trade_date:"2026-12-30"};
+    const finance={...db.finance,entries:[{...old,reversal_id:"void"},active,future],
+      activity:[...db.finance.activity,{id:"old",factor:-1},{id:"new",factor:1},{id:"later",factor:1}]};
+    const fresh={...db,finance};
+    const {priceEntries,historyDb}=tradeOpeningHistory(db,ledger,fresh);
+    assert.equal(historyDb,fresh);
+    assert.equal(priceEntries.get("new"),active);
+    assert.deepEqual(recentPrices(priceEntries.values(),scope),[active]);
+    assert.deepEqual(recentPrices(ledger.values(),scope),[old]);
+    for(const patch of [{actor:8},{permissions:db.permissions.slice(1)},{itemProfiles:[{code:sku.code,tax_free:true}]},
+      {parties:[party,party]},{finance:{...finance,products:[{...sku,unit:"박스"}]}},
+      {finance:{...finance,activity:db.finance.activity}},{finance:{...finance,entries:[active,active]}}]){
+      const result=tradeOpeningHistory(db,ledger,{...fresh,...patch});
+      assert.ok(result.error);
+      assert.equal(result.priceEntries,undefined);
+    }
+  }
+  console.log("PASS copy and recent-party history share a checked price baseline without replacing the parent ledger");
+}
 {
   const line=(state,gross)=>({state,entry:{gross}});
   const matches=Array.from({length:51},()=>line("확정",1100));

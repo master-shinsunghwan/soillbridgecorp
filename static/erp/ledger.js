@@ -14646,6 +14646,30 @@ export function ledgerHistorySide(row){
   if(row.kind==="purchase"||row.kind==="purchase_return")return "purchase";
 }
 
+// The preflight for copies and recent parties is the opening ledger for the
+// new form. Later linked-order checks must not replace its price history.
+export function tradeOpeningHistory(db,entries,snapshot){
+  if(!snapshot)return {historyDb:db,priceEntries:entries};
+  const error=priceAccessError(db,snapshot)||linkReviewError(snapshot.finance)||sourceCatalogIssue(snapshot);
+  if(error)return {error};
+  // The form keeps the register's SKU options, units and tax flags. Never
+  // attach the refreshed prices to a different catalogue or stock role.
+  if(["erp_view","erp_manage"].some(key=>db.permissions.includes(key)!==snapshot.permissions.includes(key)))
+    return {error:"재고 권한이 변경되었습니다. 장부를 다시 조회하세요."};
+  const items=uniqueRowsById(snapshot.finance.products);
+  const invalid="품목대장이 변경되었습니다. 장부를 다시 조회하세요.";
+  if(items.size!==db.finance.products.length||
+      [db,snapshot].some(data=>data.itemProfiles!==undefined&&
+        (!Array.isArray(data.itemProfiles)||data.itemProfiles.some(p=>!p))))return {error:invalid};
+  const before=taxFreeProductIds(db),now=taxFreeProductIds(snapshot);
+  for(const item of db.finance.products){
+    const current=items.get(item.id);
+    if(!current||["code","name","unit"].some(key=>item[key]!==current[key])||
+        before.has(item.id)!==now.has(item.id))return {error:invalid};
+  }
+  return {historyDb:snapshot,priceEntries:new Map(snapshot.finance.entries.map(row=>[row.id,row]))};
+}
+
 // F8 retains the original ledger. Compare the selected line against the refreshed data.
 export function tradeBasisNotice(entries,linked,scope){
   if(entries===linked)return "";
@@ -14943,7 +14967,7 @@ export function copiedStatementItem(row,product,scope){
     taxBasis:{scope,qty,price,tax,method:"전표 복사",sourceDay:row.trade_date}};
 }
 
-function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,{linkData,linkedReturnNote,priceContext,entryOffers},focusSlipField,copyExtras,refreshInput,verifyPrice,verifyTax,finishAmount){
+function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,{inspectHistory,linkData,linkedReturnNote,priceContext,entryOffers},focusSlipField,copyExtras,refreshInput,verifyPrice,verifyTax,finishAmount){
   const hasExemptTax=row=>taxFreeItems.has(row.sku)&&/^\d{1,12}$/.test(row.tax)&&Number(row.tax)>0;
   let catalog,lineSpecs;
   // The link lookup can refresh while a different line is being edited.
@@ -15098,7 +15122,7 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,{l
   const find=$("findItem"),findTitle=find?.title;
   function inspectLine(button){
     const product=catalog?.get(lines[Number(button.dataset.lineHistory)]?.sku);
-    if(product)showVoucherHistory(db,f.party.value,f.kind.value,product,{through:priceCutoff(f.date)});
+    if(product)inspectHistory(product);
   }
   let priceKey,priced;
   function pricedItems(){
@@ -16729,9 +16753,9 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     if(r.state==="posted")return entries.get(r.price_basis_id);
     return latestPrice(entries.values(),r);
   }
-  function hasComparablePrice(r){
+  function hasComparablePrice(r,priceEntries){
     if(!r.party_id||!r.sku_id||!r.trade_date||!trades.includes(r.kind))return false;
-    for(const entry of entries.values())if(samePriceScope(entry,r,true))return true;
+    for(const entry of priceEntries.values())if(samePriceScope(entry,r,true))return true;
     return false;
   }
 
@@ -19423,6 +19447,8 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       [...choices].sort((a,b)=>tradeNumber(a)-tradeNumber(b)):[];
     const direct=manual&&(!connected||!r.movement_id&&!r.balju_line&&!r.balju_link);
     const needsBook=op==="settle"||op==="add"&&isCash();
+    const {historyDb,priceEntries,error:historyError}=tradeOpeningHistory(db,entries,!needsBook&&entrySnapshot);
+    if(historyError)return missingSource(historyError);
     const allowStock=draft&&!needsBook&&!source&&!shipment&&canMove()&&
       (!connected||r.sku_id&&!r.movement_id&&!r.balju_line&&!r.balju_link);
     const initial=choices.includes(preset)?preset:choices[0];
@@ -20066,7 +20092,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       };
       syncSettlement();
     }
-    let used,returnWarning="",exhausted=null,returnPlans=db.finance.plans,refreshRecovery,stockData=db;
+    let used,returnWarning="",exhausted=null,returnPlans=db.finance.plans,refreshRecovery,stockData=historyDb;
     let rejectedReturn;
     function clearReturnRejection(){
       if(rejectedReturn&&$("moneyError").textContent===rejectedReturn.message)$("moneyError").textContent="";
@@ -20523,7 +20549,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     }
     if(op==="settle"||op==="credit"&&!direct)bindLinkedDescription(initial);
     const reviewSide=direct&&op==="add"&&choices.length>1;
-    const reviewReference=draft?bindDraftReference(form,db.actor,continuedAuto,entries.values(),reviewSide):null;
+    const reviewReference=draft?bindDraftReference(form,db.actor,continuedAuto,priceEntries.values(),reviewSide):null;
     if(draft&&form.querySelector("[data-date-digits]"))form.elements.date.autofocus=true;
     if(draft&&(protectInput||quickDay||op==="settle")){
       const f=form.elements;
@@ -20725,11 +20751,11 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       if(recentId)Object.assign(terms.current,{recentId,recentPair:withQuantity});
       terms.notice.hidden=true;
     }
-    let linkSnapshot=db,returnReview;
+    let linkSnapshot=historyDb,returnReview;
     const latestReturns=()=>returnReview??=draftReturnReview(linkSnapshot.finance);
     const linkedReturnNote=row=>linkSnapshot&&row.balju_line&&!row.movement_id?latestReturns().linked(row):"";
     function priceIssue(row){
-      if(!row||linkSnapshot===db)return "";
+      if(!row||linkSnapshot===historyDb)return "";
       if(!linkData(row.party_id,row.sku_id))return "연결 거래와 대조 불가 · 장부를 다시 조회하세요.";
       return latestReturns().priceIssue(row);
     }
@@ -20740,10 +20766,10 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     let privateSelection;
     function entryOffers(party,kind){
       if(!privateSelection||privateSelection.party!==party||privateSelection.kind!==kind)
-        privateSelection={party,kind,...privateEntryOffers(db,party,kind)};
+        privateSelection={party,kind,...privateEntryOffers(historyDb,party,kind)};
       return privateSelection;
     }
-    if($("addManualItem"))batch=manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,{linkData,linkedReturnNote,priceContext,entryOffers},focusSlipField,
+    if($("addManualItem"))batch=manualItemEditor(form,products,payload,historyDb,terms,taxFreeItems,priceEntries,{inspectHistory,linkData,linkedReturnNote,priceContext,entryOffers},focusSlipField,
       multiCopy?statementCopy.slice(1):[],refreshInput,verifyPrice,verifyTax,finishAmount);
     if(batch||copyReview)checkTotal=bindTotalCheck(form,batch,focusSlipField,taxFreeItems);
     const updateCopyQuantity=copyReview?bindQuantityReview(form,terms,
@@ -20753,6 +20779,17 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     if(source)checkTotal=bindSourceTotal(form,source,taxFreeItems.has(source.sku.id));
     $("moneyError").textContent="";
     const findItem=$("findItem");
+    function historyMismatch(party,sku,kind){
+      return historyDb!==db&&sku&&(party?!tradeLinkSnapshotMatches(db,historyDb,party,sku,kind):
+        !!priceProductError(db,historyDb,sku))?"거래처·품목 정보가 변경되었습니다. 장부를 다시 조회하세요.":"";
+    }
+    function inspectHistory(product){
+      const {party,kind,date}=form.elements;
+      const issue=historyMismatch(party.value,product.id,kind.value);
+      if(issue){$("moneyError").textContent=issue;return;}
+      showVoucherHistory(historyDb,party.value,kind.value,product,
+        {through:!source&&!shipment&&priceCutoff(date),linked:linkData(party.value,product.id)});
+    }
     const itemHistory=$("voucherItemHistory");
     if(itemHistory)itemHistory.onclick=()=>{
       if(writing||!dialog.open||itemHistory.hidden)return;
@@ -20764,8 +20801,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       const sku=form.elements.sku;
       if(sku.disabled||!sku.value)return;
       const product=db.finance.products.find(p=>p.id===sku.value);
-      if(product)showVoucherHistory(db,form.elements.party.value,form.elements.kind.value,product,
-        {through:!source&&!shipment&&priceCutoff(form.elements.date),linked:linkData(form.elements.party.value,product.id)});
+      if(product)inspectHistory(product);
     };
     const issued=$("lookupSaleStatements");
     const purchases=$("lookupPurchaseLinks");
@@ -20831,7 +20867,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       // originating input when a shortcut opens the picker from another field.
       if(document.activeElement===findItem)f.sku.focus();
       const options=voucherProducts(stockData||db,f.kind.value,f.party.value);
-      const traded=tradedProductScope(db.finance,f.kind.value,f.party.value);
+      const traded=tradedProductScope(historyDb.finance,f.kind.value,f.party.value);
       findLedgerRow(options,f.sku.value,"sku",db.actor,id=>{
         if(!dialog.open||f.sku.disabled||!products.has(id))return;
         f.sku.value=id;
@@ -21563,16 +21599,17 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         const scope={sku_id:values.get("sku"),kind:values.get("kind"),
           party_id:values.get("party"),trade_date:values.get("date")};
         const invalidDay=!source&&!shipment&&!usablePriceDay(form.elements.date);
-        const basis=invalidDay?null:previousPrice(scope);
+        const mismatch=historyMismatch(scope.party_id,scope.sku_id,scope.kind);
+        const basis=invalidDay||mismatch||!scope.sku_id?null:latestPrice(priceEntries.values(),scope);
         info.className="priceNote";
         info.innerHTML=!scope.party_id?"거래처를 선택하세요.":
           invalidDay?"거래일을 확인한 뒤 이전 단가를 조회하세요.":
           (source||shipment?"":esc(scope.trade_date)+" 기준 · ")+(basis?"이전 확정 거래　":"")+previousPriceHTML(basis,Number(number("price")));
-        const conflictData=reloadLinks&&!reloadLinks.hidden&&scope.party_id?linkData(scope.party_id,scope.sku_id):db;
+        const conflictData=scope.party_id&&(historyDb!==db||reloadLinks&&!reloadLinks.hidden)?linkData(scope.party_id,scope.sku_id):historyDb;
         const priceProgress=row=>conflictData===db?priceReturnNote(row,returned.get(row?.id)):
           conflictData&&row?latestReturns().price(row):"";
-        const lineIssue=priceIssue(basis);
-        const refreshed=!invalidDay&&scope.sku_id&&conflictData&&conflictData!==db;
+        const lineIssue=mismatch||priceIssue(basis);
+        const refreshed=!invalidDay&&scope.sku_id&&conflictData&&conflictData!==historyDb;
         const newer=refreshed&&!lineIssue&&latestPrice(conflictData.finance.entries,scope)?.id!==basis?.id;
         const issue=lineIssue||(newer?"이전 단가 근거가 바뀌었습니다. 최신 단가는 장부를 다시 조회하세요.":"");
         if(issue){
@@ -21680,7 +21717,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
             privateQuoteName(quote)+" · "+money(quote.quantity)+" × "+money(quote.price)+"원";
           use.disabled=!!payload.privateBasis;
           use.onclick=async()=>{
-            if(await verifyPrice(use,fresh=>manualPriceError(db,fresh,scope,{quote})))applyQuote(quote);
+            if(await verifyPrice(use,fresh=>manualPriceError(historyDb,fresh,scope,{quote})))applyQuote(quote);
           };
           info.append(use);
           const comparison=privatePriceComparison(quote,values.get("price"),values.get("qty"));
@@ -21692,7 +21729,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
             info.append(gap);
           }
         }
-        const reference=!blocked&&!source&&!shipment&&!form.elements.sku.disabled&&manualItemReference(db,scope);
+        const reference=!blocked&&!source&&!shipment&&!form.elements.sku.disabled&&manualItemReference(historyDb,scope);
         if(reference?.warning&&!quote){
           const note=document.createElement("div");
           note.dataset.catalogWarning="";
@@ -21700,7 +21737,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
           info.append(note);
         }else if(reference&&!reference.warning){
           const applyReference=async(button,withQuantity)=>{
-            if(!await verifyPrice(button,fresh=>manualPriceError(db,fresh,scope,{reference})))return;
+            if(!await verifyPrice(button,fresh=>manualPriceError(historyDb,fresh,scope,{reference})))return;
             const f=form.elements;
             if(withQuantity)f.qty.value=reference.qty;
             f.price.value=reference.price;
@@ -21744,7 +21781,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
           };
           info.append(use);
         }
-        if(!source&&!shipment&&!invalidDay&&!form.elements.qty.readOnly&&(basis||hasComparablePrice(scope))){
+        if(!source&&!shipment&&!invalidDay&&!mismatch&&!form.elements.qty.readOnly&&(basis||hasComparablePrice(scope,priceEntries))){
           const recent=document.createElement("button");
           recent.type="button";
           recent.textContent=basis?"최근 수량·단가":"다른 거래처 단가 · 조회 전용";
@@ -21752,7 +21789,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
           recent.setAttribute("aria-haspopup","dialog");
           recent.setAttribute("aria-keyshortcuts","Shift+F8");
           recent.title="품목·수량·단가·세액 칸에서 Shift+F8로 조회";
-          recent.onclick=()=>chooseRecentPrice(recentPrices(entries.values(),scope,true),products.get(scope.sku_id),
+          recent.onclick=()=>chooseRecentPrice(recentPrices(priceEntries.values(),scope,true),products.get(scope.sku_id),
             form,db.actor,rememberTerms,Boolean(hint),{returnNote:priceProgress,priceIssue,refreshed},checkPrice);
           info.append(recent);
         }
@@ -21916,13 +21953,13 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
           note.textContent=origin;
           $("gross").append(note);
         }
-        const qtySource=terms.current?.recentQtyId&&recentQuantitySource(terms.current,entries,
+        const qtySource=terms.current?.recentQtyId&&recentQuantitySource(terms.current,priceEntries,
           f.kind.value,f.party.value,f.sku.value,f.qty.value,priceCutoff(f.date));
         if(qtySource){
           const note=document.createElement("div");
           note.dataset.recentQuantity="";
           note.dataset.internalNote="";
-          const origin=entries.get(terms.current.recentQtyId);
+          const origin=priceEntries.get(terms.current.recentQtyId);
           const issue=priceIssue(origin);
           const context=issue||latestReturns().priceRoom(origin);
           if(issue)note.className="baljuWarning";
@@ -21932,7 +21969,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         if(terms.current?.catalogLabel||terms.current?.privatePriceOrigin||terms.current?.calculation){
           const source=selectedPriceSource({appliedTerms:terms.current,privateBasis:payload.privateBasis,
             sku:f.sku.value,qty:f.qty.value,price:f.price.value},
-            entries,f.kind.value,f.party.value,f.date.value);
+            priceEntries,f.kind.value,f.party.value,f.date.value);
           if(source){
             const note=document.createElement("div");
             if(terms.current.calculation){
@@ -21946,7 +21983,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
             $("gross").append(note);
           }
         }
-        const chosen=terms.current?.recentId&&entries.get(terms.current.recentId);
+        const chosen=terms.current?.recentId&&priceEntries.get(terms.current.recentId);
         if(chosen){
           const valid=()=>usablePriceDay(f.date)&&samePriceScope(chosen,{kind:f.kind.value,party_id:f.party.value,
             sku_id:f.sku.value,trade_date:f.date.value});
@@ -22337,7 +22374,11 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     const recent=e.key==="F8"&&e.shiftKey&&form.querySelector("#priceInfo:not([hidden]) #lookupRecentPrice");
     const blankItem=batch&&!form.elements.sku.disabled&&!form.elements.sku.value;
     const settlementLookup=settlement&&(e.key==="F2"||e.key==="F5");
-    const action=slipShortcut(e,protectEntry||pickerClose||settlementLookup,book&&!book.disabled&&!book.value,canAppend,!!recent,!!blankItem);
+    // A single-line copy has the same item lookups but its own close and
+    // navigation rules. Only delegate the advertised product shortcuts.
+    const itemLookup=(e.key==="F8"||e.key==="F12")&&payload?.op==="draft"&&
+      ["sku","qty","price","tax"].includes(e.target.name)&&!!form.querySelector("#findItem:not([hidden])");
+    const action=slipShortcut(e,protectEntry||pickerClose||settlementLookup||itemLookup,book&&!book.disabled&&!book.value,canAppend,!!recent,!!blankItem);
     if(!action||!dialog.open||action==="calendar"&&!e.target.showPicker)return;
     if(action==="reorderManualLines"){
       if(!batch||$("sortManualItems").hidden)return;
