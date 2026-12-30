@@ -20019,7 +20019,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         '<small role="status" data-link-status></small><p class="baljuWarning" data-origin-conflict role="status" hidden></p>';
       if(allowStock&&op==="credit"&&hasManualWarehouse(r))
         html+='<button type="button" data-use-origin-stock hidden>원전표 창고 선택</button>';
-      if(allowStock&&manual&&op==="add")html+='<details class="priceNote" data-kit-requirements hidden><summary>세트 구성품별 소요량 · 현재 품목</summary><div class="stockPreview"></div></details>';
+      if(allowStock&&manualAmountsEntry&&op==="add")html+='<details class="priceNote" data-kit-requirements hidden><summary>세트 구성품별 소요량 · 현재 품목</summary><div class="stockPreview"></div></details>';
       if(!allowStock&&!needsBook)html+="<p>장부만 반영합니다. 재고는 물류에서 관리합니다.</p>";
       if(!quickDay)html+=total;
       if((manual||copyReview)&&op==="add"&&!needsBook)html+='<details class="totalCheck">'+
@@ -21171,8 +21171,8 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     if($("addManualItem"))batch=manualItemEditor(form,products,payload,historyDb,terms,taxFreeItems,priceEntries,{inspectHistory,linkData,linkedReturnNote,priceContext,entryOffers},focusSlipField,
       multiCopy?statementCopy.slice(1):[],refreshInput,verifyPrice,verifyTax,finishAmount);
     if(batch||copyReview)checkTotal=bindTotalCheck(form,batch,focusSlipField,taxFreeItems);
-    const updateCopyQuantity=copyReview?bindQuantityReview(form,terms,
-      sku=>db.finance.products.find(p=>p.id===sku)?.unit,focusSlipField,true):null;
+    const updateSingleQuantity=(copyReview||movementEntry)?bindQuantityReview(form,terms,
+      sku=>db.finance.products.find(p=>p.id===sku)?.unit,focusSlipField,copyReview):null;
     if(batch&&form.elements.slipNote)form.elements.slipNote.title="품목을 선택하기 전에는 F12로 품목 찾기";
     const reviewCandidates=source&&bindFileCandidates(form,source,payload);
     if(source)checkTotal=bindSourceTotal(form,source,taxFreeItems.has(source.sku.id));
@@ -21264,7 +21264,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       if(f.sku.disabled)return;
       // Cancel returns to the item selector for button users. Preserve the
       // originating input when a shortcut opens the picker from another field.
-      if(document.activeElement===findItem)f.sku.focus();
+      if(fromPrivate||document.activeElement===findItem)f.sku.focus();
       const options=voucherProducts(stockData||db,f.kind.value,f.party.value);
       const traded=tradedProductScope(historyDb.finance,f.kind.value,f.party.value);
       findLedgerRow(options,f.sku.value,"sku",db.actor,id=>{
@@ -21280,7 +21280,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       },stockData||db,null,traded,{initialQuery,fromPrivate,stockSide:f.kind.value,historyPartyId:f.party.value});
     }
     if(findItem)findItem.onclick=()=>findCatalog();
-    if(manual&&findItem&&form.elements.sku&&form.elements.qty){
+    if(manualAmountsEntry&&findItem&&form.elements.sku&&form.elements.qty){
       const {sku,qty}=form.elements;
       if(form.querySelector("[data-quick-item-keys]"))sku.addEventListener("keydown",e=>{
         const query=quickItemQuery(e);
@@ -21856,7 +21856,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
           itemHistory.hidden=findItem.hidden||missing||!f.sku.value;
           findItem.textContent=missing?(f.kind.value==="sale"?"매출처 먼저 선택":"매입처 먼저 선택"):"품목 찾기";
           f.sku.title=f.qty.title=findItem.hidden||missing?"":"품목 찾기 (F12)";
-          if(manual&&f.sku.title&&f.sku.value){
+          if(manualAmountsEntry&&f.sku.title&&f.sku.value){
             f.sku.title+=quickDay?" · 숫자 키패드 ÷ 수량으로 이동 후 Enter로 품목 복귀 · 10% 계산을 적용한 과세 품목은 수량 변경 시 세액 재계산":" · 숫자 키패드 ÷ 수량으로 이동";
             f.qty.title+=" · 숫자 키패드 ÷ 품목으로 이동";
             if(quickDay)f.qty.title+=" · 품목에서 ÷로 이동했다면 Enter로 적용, 다시 ÷로 수량 변경 취소";
@@ -22112,7 +22112,8 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
           f.tax.value="";
           f.tax.placeholder="이번 세액 입력 · 면세는 0";
           form.oninput();
-          f.tax.focus();
+          if(movementEntry&&!f.qty.disabled&&!f.qty.readOnly)focusSlipField(f.qty);
+          else f.tax.focus();
         };
         const choices=!source&&!shipment&&entryOffers(scope.party_id,scope.kind);
         const blocked=choices&&scope.sku_id&&choices.issue(scope.sku_id);
@@ -22481,7 +22482,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
           warning+" 이전 세액 기준 · "+previousScopeLabel(db,basis.scope):warning;
         if(terms.taxMessage.textContent!==taxMessage)terms.taxMessage.textContent=taxMessage;
       }
-      updateCopyQuantity?.();
+      updateSingleQuantity?.();
       batch?.update();
       reviewReference?.(batch?batch.dueRows().length:1);
       if(repeatTrade){
