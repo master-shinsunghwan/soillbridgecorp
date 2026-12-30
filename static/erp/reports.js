@@ -432,11 +432,20 @@ export function journalBalances(selected,entries,groups=[]){
   return balances;
 }
 
+// Keep overrides inside one dialog. A reloaded document is a new source even
+// when its id is unchanged. A different preview layout alone is not.
+export function statementDateFor(previous,selection,initial=""){
+  if(!selection.length)return null;
+  if(previous&&previous.initial===initial&&previous.sources.size===selection.length&&
+     selection.every(row=>previous.sources.has(row)))return previous;
+  return {sources:new Set(selection),initial,value:initial,custom:false};
+}
+
 function drawJournalStatements(db,dialog,list,actions,{selected,count,focused,partial,linkedReturns,linkedGross},api){
   const single=originalManualOrder(selected)?.[0].sale.voucher_ref;
   const grouped=groupedStatements(selected);
   // Keep date edits local to this exact selection, including the blank date override.
-  const options={review:printReview(db,api,selected.map(r=>r.sale.id)),written:focused?.trade_date,journalDate:{initial:focused?.trade_date||""},
+  const options={review:printReview(db,api,selected.map(r=>r.sale.id)),statementDate:statementDateFor(null,selected,focused?.trade_date),
     lineScope:statementPrintScope(selected)};
   if(!selected.length){
     add(list,"p","취소되지 않은 매출·반입 전표만 선택하세요. 원매출과 반입의 거래처·품목·주문행·수량·단가·세액을 다시 확인하세요.");
@@ -512,7 +521,7 @@ function drawJournalStatements(db,dialog,list,actions,{selected,count,focused,pa
     review.setAttribute("aria-describedby",info.id);
     review.onclick=()=>{
       if(bill.error)return;
-      printRegister(selected,{...bill,day:db.asOf.slice(0,10)},options.review);
+      printRegister(selected,{...bill,statementDate:options.statementDate,day:db.asOf.slice(0,10)},options.review);
     };
     if(grouped.length&&selected.length>1){
       const combined=add(actions,"button",single?"전표 전체 미리보기":"거래처별 집계");
@@ -706,10 +715,13 @@ function printStatement(documents,options={},actor,asOf){
   const copies=modal.querySelector("[name=copies]"),setsInput=modal.querySelector("[name=sets]");
   const choices=modal.querySelector(".formChoices"),print=modal.querySelector("[data-print]");
   const written=modal.querySelector("[name=written]");
-  if(written&&options.written)written.value=options.written;
-  if(written&&options.journalDate){
+  const date=options.statementDate;
+  if(written&&date){
+    written.value=date.value;
+    let custom=date.custom;
+    written.addEventListener("input",()=>{custom=!!written.value;});
     const label=written.closest("label");
-    label.querySelector("span").textContent+=" · 같은 선택에서 작성일 유지";
+    label.querySelector("span").textContent+=documents[0]?.period?.byTrade?" · 같은 선택에서 작성일 유지":" · 지정일은 같은 선택의 청구서에도 적용";
     const today=document.createElement("button"),resetDate=document.createElement("button");
     today.type=resetDate.type="button";
     today.dataset.writtenToday="";
@@ -717,15 +729,19 @@ function printStatement(documents,options={},actor,asOf){
     today.textContent="오늘";
     today.title="한국 시간 기준 오늘 날짜로 변경";
     resetDate.textContent="기본 작성일";
-    const changeDate=value=>{
+    const changeDate=(value,override=true)=>{
+      custom=override;
       written.value=value;
       draw();
     };
     today.onclick=()=>changeDate(new Date(Date.now()+32400000).toISOString().slice(0,10));
-    resetDate.onclick=()=>changeDate(options.journalDate.initial);
+    resetDate.onclick=()=>changeDate(date.initial,false);
     label.after(today,resetDate);
     modal.addEventListener("close",()=>{
-      if(written.validity.valid)options.written=written.value;
+      if(written.validity.valid){
+        date.value=written.value;
+        date.custom=custom;
+      }
     });
   }
   const ordered=new Map();
@@ -1451,7 +1467,21 @@ function printRegister(selected,bill,review){
     label.className="statementDate";
     const date=add(label,"input");
     date.type="date";date.name="billDate";date.required=true;
-    date.min="0001-01-01";date.max="9999-12-31";date.value=bill.day;
+    date.min="0001-01-01";date.max="9999-12-31";
+    // An untouched statement date and an explicit blank both use the bill's own default.
+    const shared=bill.statementDate;
+    date.value=shared?.custom?shared.value:bill.day;
+    if(shared){
+      add(label,"span","지정일은 같은 선택의 명세서에도 적용");
+      let edited=false;
+      date.addEventListener("input",()=>{edited=true;});
+      modal.addEventListener("close",()=>{
+        if(edited&&date.validity.valid&&date.value){
+          shared.value=date.value;
+          shared.custom=true;
+        }
+      });
+    }
     const itemLabel=add(buttons,"label","품목 표시");
     itemLabel.className="statementDate";
     const mode=add(itemLabel,"select");
@@ -1717,10 +1747,11 @@ export function showTradePeriod(db,filters,seller=null,api){
     f.party.value=filters.party.value;
   }
   const search=dialog.querySelector("[name=customerSearch]"),only=dialog.querySelector("[data-only]");
-  let rows=[],checkedOnly=false,message="";
+  let statementDate,rows=[],checkedOnly=false,message="";
   const selected=()=>rows.filter(row=>row.check.checked).map(row=>row.doc);
   function tick(){
     const chosen=selected();
+    statementDate=statementDateFor(statementDate,chosen,f.to.value);
     if(!chosen.length)checkedOnly=false;
     only.disabled=!chosen.length;
     only.textContent=checkedOnly?"목록 복귀":"선택 보기";
@@ -1798,7 +1829,7 @@ export function showTradePeriod(db,filters,seller=null,api){
   preview.onclick=()=>{
     if(rows.some(row=>row.check.checked&&row.article.hidden))return;
     const docs=selected();
-    if(docs.length&&form.reportValidity())printStatement(docs,{written:f.to.value,
+    if(docs.length&&form.reportValidity())printStatement(docs,{statementDate,
       review:printReview(db,api,[],{from:f.from.value,to:f.to.value,codes:docs.map(d=>d.period.code)})},db.actor);
   };
   dialog.querySelector("[data-close]").onclick=()=>dialog.close();
@@ -1888,7 +1919,7 @@ export function statementRegister(db,view,api,refresh,ledgerRows=null,originHist
   }
   const focus=lookup?issueListFocus(modal,body,footer,f.query):null;
   const order=lookup?bindIssueOrder(db.actor,thead,f.registerOrder,render):null;
-  let shown=[],chosen=new Set(),all,print,groupPrint,registerPrint,billPrint,excel,busy=false;
+  let statementDate,shown=[],chosen=new Set(),all,print,groupPrint,registerPrint,billPrint,excel,busy=false;
   // A sort can replace the checkboxes. Track the record, not its row position.
   const picks=new WeakMap();
   let activeRow;
@@ -1915,6 +1946,7 @@ export function statementRegister(db,view,api,refresh,ledgerRows=null,originHist
     const available=shown.filter(availableStatement);
     const blocked=shown.filter(r=>r.sheet.blocked).length;
     const selected=available.filter(r=>chosen.has(r));
+    statementDate=statementDateFor(statementDate,selected);
     const sum=items=>items.reduce((s,r)=>s+r.sheet.subtotal+r.sheet.tax,0n);
     summary.textContent="확정 "+available.length+"건 "+fmt(sum(available))+"원 · 취소 보관 "+(shown.length-available.length-blocked)+"건";
     if(blocked)summary.textContent+=" · 확인 필요 "+blocked+"건 제외 · "+statementIssue;
@@ -1979,7 +2011,7 @@ export function statementRegister(db,view,api,refresh,ledgerRows=null,originHist
     print.onclick=()=>{
       const selected=shown.filter(r=>chosen.has(r)&&availableStatement(r));
       if(selected.length)restoreAfterPrint(printStatement(selected.map(r=>r.sheet),
-        {lineScope:statementPrintScope(selected),review:reviewFor(selected)},db.actor));
+        {statementDate,lineScope:statementPrintScope(selected),review:reviewFor(selected)},db.actor));
     };
     groupPrint=add(footer,"button","거래처별 집계 인쇄");
     if(ledgerRows){
@@ -1993,7 +2025,7 @@ export function statementRegister(db,view,api,refresh,ledgerRows=null,originHist
         summary.textContent="선택한 매출의 거래처 코드와 전표 정보를 확인하세요.";
         return;
       }
-      restoreAfterPrint(printStatement(documents,{lineScope:statementPrintScope(selected),review:reviewFor(selected)},db.actor));
+      restoreAfterPrint(printStatement(documents,{statementDate,lineScope:statementPrintScope(selected),review:reviewFor(selected)},db.actor));
     };
     registerPrint=add(footer,"button","선택 대장 인쇄");
     billPrint=add(footer,"button","선택 청구서");
@@ -2001,7 +2033,7 @@ export function statementRegister(db,view,api,refresh,ledgerRows=null,originHist
       const selected=shown.filter(r=>chosen.has(r));
       const bill=selectedBill(selected,db.finance.entries);
       if(bill.error){summary.textContent=bill.error;return;}
-      restoreAfterPrint(printRegister(selected,{...bill,day:db.asOf.slice(0,10)},reviewFor(selected)));
+      restoreAfterPrint(printRegister(selected,{...bill,statementDate,day:db.asOf.slice(0,10)},reviewFor(selected)));
     };
     registerPrint.onclick=()=>{
       const selected=shown.filter(r=>chosen.has(r));

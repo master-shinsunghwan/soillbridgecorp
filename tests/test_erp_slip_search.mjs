@@ -7535,7 +7535,25 @@ import {slipButtonStep} from "../static/erp/ledger.js";
 }
 import {statementLookupFields} from "../static/erp/reports.js";
 import {statementLineScope,statementReturnNote,statementArchiveNote,statementChangeNote} from "../static/erp/reports.js";
-import {statementPrintScope} from "../static/erp/reports.js";
+import {statementPrintScope,statementDateFor} from "../static/erp/reports.js";
+{
+  const first={id:"s1"},second={id:"s2"};
+  const initial="2026-12-23";
+  const scope=statementDateFor(null,[first,second],initial);
+  scope.value="2026-12-25";
+  assert.equal(statementDateFor(scope,[second,first],initial).value,"2026-12-25");
+  assert.equal(statementDateFor(null,[first,second],initial).value,initial);
+  assert.equal(statementDateFor(scope,[first,second],"2026-12-28").value,"2026-12-28");
+  assert.equal(statementDateFor(scope,[first,{...second}],initial).value,initial);
+  const subset=statementDateFor(scope,[first],initial);
+  assert.equal(subset.value,initial);
+  assert.equal(statementDateFor(subset,[first,second],initial).value,initial);
+  scope.value="";
+  assert.equal(statementDateFor(scope,[first,second],initial).value,"");
+  assert.equal(statementDateFor(scope,[],initial),null);
+  assert.equal(statementDateFor(null,[first]).value,"");
+  console.log("PASS statement dates follow the exact open selection including explicit blanks and reset on a scope change");
+}
 import {statementOptions,statementRegisterRows,statementLookupLines,statementLookupOrder,registerColumnMatch,printForms,registerTotals,groupedStatements,journalReceipt,journalStatementRows,journalStatementScope,statementSelectionNote,selectedBill,tradePeriodStatements,journalSalesOnly} from "../static/erp/reports.js";
 {
   const rows=[["B10",2n,12,2],["B2",100n,5,3],["B1",12n,null,null]].map(([reference,subtotal,due,day])=>({
