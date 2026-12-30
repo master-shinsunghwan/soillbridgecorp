@@ -1632,6 +1632,7 @@ import {returnPostingIssue,quickHistoryItem,quickItemBreakdown,quickHistoryStock
     quickDraftReviewError(snapshot(before),snapshot(entries),draft);
   assert.equal(check(),"");
   assert.equal(check(receipt),"");
+  assert.match(check(receipt,[sale,prior,{...receipt,book:"다른 금고"}]),/장부|초안/);
   for(const change of [{balju_line:"A-2"},{reviewed_amount:32570},{remaining:0},{party_code:"X"},
                        {reversal_id:"cancel",reversed_on:"2026-12-20"}])
     assert.ok(check(ret,[{...sale,...change},prior,ret],[sale,prior,ret]));
@@ -2024,8 +2025,37 @@ import {returnPostingIssue,quickHistoryItem,quickItemBreakdown,quickHistoryStock
   console.log("PASS quick history validates dated totals in the active author scope before printing");
 }
 {
-  const books=new Map([["b1",{name:"본점",profile:{book_no:"102"},balance:987654}]]);
-  const trade={kind:"sale",party_id:"a",payment_plan:{method:"bank",book:"b1"}};
+  const book={id:"cash",name:"매장금고",opening_date:"2026-12-23",balance:54321};
+  const row={id:"t",party_id:"p",sku_id:"sku",kind:"sale",quantity:1,price:2961,tax:299,gross:3260,
+    trade_date:"2026-12-23",payment_plan:{book:"cash",method:"cash"}};
+  const label=(entry,b)=>quickHistoryPayment(entry,new Map([["cash",b]]));
+  const detail=books=>quickItemBreakdown(row,{books,entries:[row],products:[{id:"sku",code:"SKU",name:"팬"}]});
+  assert.equal(label(row,book),"입력 시 예정 · 현금 · 매장금고");
+  assert.match(detail([book]),/현금 · 매장금고/);
+  assert.match(detail([book,{...book,name:"다른 장부"}]),/장부 재확인/);
+  assert.doesNotMatch(detail([book,book]),/매장금고|54,321/);
+  for(const bad of [null,{...book,opening_date:"2026-12-24"},{...book,opening_date:"미확인"},
+                    {...book,name:" "},{...book,feed:{bank:"테스트"}}]){
+    assert.equal(label(row,bad),"입력 시 예정 · 현금 · 장부 재확인");
+    assert.ok(quickRevisionPayment(row,[bad],{}).error);
+    assert.match(detail([bad]),/장부 재확인/);
+    assert.doesNotMatch(detail([bad]),/매장금고|54,321/);
+  }
+  assert.match(label({...row,payment_plan:{book:"cash",method:"bank"}},{...book,feed:{}}),/은행 · 매장금고/);
+  assert.equal(label({...row,payment_plan:{book:"cash",method:"other"}},book),"입력 시 예정 · 방법 재확인 · 장부 재확인");
+  for(const kind of ["receipt","payment"]){
+    const entry={kind,party_id:"p",trade_date:row.trade_date,book_id:book.id,book:book.name};
+    assert.equal(label(entry,book),book.name);
+    assert.equal(label(entry,null),"장부 재확인");
+    assert.equal(label(entry,{...book,name:"두번째장부"}),"장부 재확인");
+    assert.equal(label(entry,{...book,opening_date:"2026-12-24"}),"장부 재확인");
+  }
+  console.log("PASS quick history and detail verify the same unique book, transaction day and settlement method");
+}
+{
+  const books=new Map([["b1",{id:"b1",name:"본점",opening_date:"2026-01-01",profile:{book_no:"102"},balance:987654}],
+    ["b2",{id:"b2",name:"금고",opening_date:"2026-01-01"}]]);
+  const trade={kind:"sale",party_id:"a",trade_date:"2026-12-23",payment_plan:{method:"bank",book:"b1"}};
   for(const kind of ["sale","purchase"]){
     for(const state of ["posted","draft"])
       assert.equal(quickHistoryPayment({...trade,kind,state},books),"입력 시 예정 · 은행 · 본점 · 102");

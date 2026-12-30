@@ -3487,13 +3487,28 @@ export function quickHistoryItem(row,product){
 
 // The trade records the intended book. Only a separate receipt or payment
 // entry records a settlement, even when the trade is already posted.
-export function quickHistoryPayment(row,books){
-  if(!trades.includes(row.kind))return row.party_id&&row.book_id?row.book||"장부 재확인":"";
-  const plan=row.payment_plan;
-  if(!plan)return "";
+function quickPaymentBook(row,books){
+  const trade=trades.includes(row.kind),plan=row.payment_plan;
+  const id=trade?plan?.book:row.book_id,book=books.get(id);
+  if(typeof id!=="string"||!id||id!==id.trim()||book?.id!==id||
+     typeof book.name!=="string"||!book.name.trim()||!tradeWeekday(row.trade_date)||
+     !tradeWeekday(book.opening_date)||book.opening_date>row.trade_date)return;
+  if(trade){
+    if(!paymentBooks([book],plan.method,row.trade_date).length)return;
+  }else if(row.book!=null&&row.book!==book.name)return;
+  return book;
+}
+
+function quickPaymentLabel(plan,book){
   const method=Object.hasOwn(paymentNames,plan.method)?paymentNames[plan.method]:"방법 재확인";
-  const book=books.get(plan.book);
-  return "입력 시 예정 · "+method+" · "+(book?.name?bookLabel(book):"장부 재확인");
+  return "입력 시 예정 · "+method+" · "+(book?bookLabel(book):"장부 재확인");
+}
+
+export function quickHistoryPayment(row,books){
+  if(trades.includes(row.kind))
+    return row.payment_plan?quickPaymentLabel(row.payment_plan,quickPaymentBook(row,books)):"";
+  if(!row.party_id||!["receipt","payment"].includes(row.kind))return "";
+  return quickPaymentBook(row,books)?.name||"장부 재확인";
 }
 
 function validQuickLine(e){
@@ -3919,11 +3934,9 @@ export function quickRevisionData(row,values,actor,request,exempt=false){
 export function quickRevisionPayment(row,books,result){
   const trade=trades.includes(row.kind),plan=row.payment_plan;
   if(trade&&!plan)return {label:manualPreviewPayment(row.kind,true,"credit"),preview:""};
-  const id=trade?plan.book:row.book_id,book=uniqueRowsById(books).get(id);
-  if(!id||!book?.name||!tradeWeekday(row.trade_date)||!tradeWeekday(book.opening_date)||
-      book.opening_date>row.trade_date||trade&&!paymentBooks([book],plan.method,row.trade_date).length)
-    return {error:"거래일과 장부 정보를 확인할 수 없습니다. 발행내역에서 다시 조회하세요."};
-  const label=trade?quickHistoryPayment(row,new Map([[id,book]])):"입출금 장부 · "+bookLabel(book);
+  const book=quickPaymentBook(row,uniqueRowsById(books));
+  if(!book)return {error:"거래일과 장부 정보를 확인할 수 없습니다. 발행내역에서 다시 조회하세요."};
+  const label=trade?quickPaymentLabel(plan,book):"입출금 장부 · "+bookLabel(book);
   if(!result.data&&!result.unchanged)return {label,preview:""};
   if(!knownCashBalance(book))return {label,preview:"잔액 확인 필요"};
   const line=result.unchanged?{qty:row.quantity,price:row.price,tax:row.tax}:
@@ -3993,10 +4006,7 @@ export function quickReviewHolds(rows,report){
       if(!r.book_id){
         const limit=quickReturnLimitError(source,returns.get(source.id)||[],r);
         if(limit)return limit;
-      }else{
-        const book=accounts.get(r.book_id);
-        if(!tradeWeekday(book?.opening_date)||book.opening_date>r.trade_date)return "결제 장부 확인 필요";
-      }
+      }else if(!quickPaymentBook(r,accounts))return "결제 장부 확인 필요";
       if(!Number.isSafeInteger(r.gross))return "전표 금액 확인 필요";
       if(!checks.has(source.id))checks.set(source.id,tradeAllocationCheck(source,linkedRows.get(source.id)));
       return checks.get(source.id)(r.trade_date,BigInt(r.gross),r);
@@ -4050,8 +4060,9 @@ function quickDraftError(db,fresh,row,linked=""){
   const productIssue=row.sku_id&&priceProductError(db,fresh,row.sku_id);
   if(productIssue)return productIssue+" 발행내역에서 다시 조회하세요.";
   if(linked&&!row.book_id||trades.includes(row.kind)&&!row.payment_plan)return "";
-  const id=row.payment_plan?.book||row.book_id;
-  if(!id||!sameCashBook(uniqueRowsById(db.finance.books).get(id),uniqueRowsById(fresh.finance.books).get(id)))
+  const before=quickPaymentBook(row,uniqueRowsById(db.finance.books));
+  const current=quickPaymentBook(next,uniqueRowsById(fresh.finance.books));
+  if(!sameCashBook(before,current))
     return "장부 정보가 변경되었습니다. 발행내역에서 다시 조회하세요.";
   return "";
 }
@@ -4487,14 +4498,15 @@ function quickHistory(db,day,onSaved,api,report,inputDay){
     const rows=quickHistoryRows(entries,db.actor,from,to,f.state.value);
     const origins=new Map(entries.map(entry=>[entry.id,entry]));
     const products=new Map(items.map(p=>[p.id,p]));
-    const books=new Map(accounts.map(book=>[book.id,book]));
+    const books=uniqueRowsById(accounts);
     const totals=new Map();
     const body=rows.map(({entry:r,status})=>{
       const {gross,tax}=quickHistoryAmounts(r);
       const sum=totals.get(status)||{count:0,tax:0n,gross:0n};
       sum.count++;sum.tax+=tax;sum.gross+=gross;
       totals.set(status,sum);
-      const label=[r.party||r.book,r.party_code].filter(Boolean).join(" · ");
+      const label=["income","expense"].includes(r.kind)?quickPaymentBook(r,books)?.name||"장부 재확인":
+        [r.party,r.party_code].filter(Boolean).join(" · ");
       const values=[r.trade_date,label,caption(r),voucherNumber(r),r.memo,gross-tax,tax,gross,
         quickHistoryPayment(r,books),labels[status]];
       return "<tbody>"+reportRow(values,columns,r.kind)+"</tbody>";
