@@ -1534,7 +1534,7 @@ import {manualOrderRows,sortManualOrder,manualQuantityReview,manualQuantityParts
   console.log("PASS manual item order keeps original rows, units, stock, quotes, stable ties and missing tax apart from zero");
 }
 
-import {quickHistoryItem,quickItemBreakdown,quickHistoryStock,quickPrivateReview,quickHistoryOrigin,quickHistoryPayment,quickHistoryError,quickHistoryMonth,quickHistoryPeriods,quickHistoryShifts,quickRevisionData,quickRevisionPayment,quickRevisionBalanceError,quickDraftReviewError,quickReviewHolds,quickReviewStops,revisionDescriptionError,reportRow} from "../static/erp/ledger.js";
+import {quickHistoryItem,quickItemBreakdown,quickHistoryStock,quickPrivateReview,quickHistoryOrigin,quickHistoryPayment,quickHistoryError,quickHistoryMonth,quickHistoryPeriods,quickHistoryShifts,quickRevisionField,quickRevisionData,quickRevisionPayment,quickRevisionBalanceError,quickDraftReviewError,quickReviewHolds,quickReviewStops,revisionDescriptionError,reportRow} from "../static/erp/ledger.js";
 {
   const book={id:"b",name:"본사 금고",balance:"10000",opening_date:"2026-01-01"};
   const source={id:"s",quick_entry:true,quick_editable:true,state:"draft",author:5,kind:"sale",trade_date:"2026-12-30",
@@ -1860,15 +1860,30 @@ import {quickHistoryItem,quickItemBreakdown,quickHistoryStock,quickPrivateReview
   console.log("PASS quick revisions validate grouped won and preview the actual adjustment before saving");
   assert.match(change(row,{...values,tax:"0",price:"101"}).error,/음수/);
   assert.match(quickRevisionData(row,values,3,"new",true).error,/면세/);
+  for(const kind of ["purchase","sale"]){
+    const trade={...row,kind};
+    assert.equal(quickRevisionField(trade,3),"qty");
+    assert.equal(quickRevisionField(trade,3,"적요"),"memo");
+    assert.equal(quickRevisionField(trade,3,"금액"),"price");
+    assert.equal(quickRevisionField(trade,3,"세액"),"tax");
+    assert.equal(quickRevisionField(trade,3,"합계"),"qty");
+    assert.equal(quickRevisionField({...trade,quantity:2},3,"금액"),"qty");
+  }
   for(const invalid of [{quick_editable:false},{author:1},{quick_entry:false},{state:"posted"},{sku_id:null},
-                         {kind:"purchase_return"},{kind:"receipt"},{balju_order:"B"},{balju_link:"L"},
+                         {kind:"purchase_return"},{kind:"receipt"},{balju_order:"B"},{balju_link:"L"},{balju_line:"A-1"},
                          {booking_batch:"BB"},{movement_id:"M"},{private_basis:"P"},{manual_group:"G"},
-                         {manual_stock_id:"S"},{due_plan:{}},{target_id:"T"},{bank_ref:"ABC"}])
+                         {receipt_group:"R"},{settlement_group:"S"},{credit_source_id:"C"},{reversal_id:"R"},{cost_type:"freight"},
+                         {manual_stock_id:"S"},{due_plan:{}},{target_id:"T"},{bank_ref:"ABC"}]){
+    assert.equal(quickRevisionField({...row,...invalid},3,"적요"),"");
     assert.ok(change({...row,...invalid}).error);
+  }
   const expense={id:"cash",author:3,quick_editable:true,quick_entry:true,state:"draft",kind:"expense",
     quantity:1,book_id:"safe",price:500,tax:0,memo:"택시비",trade_date:"2026-12-29",reference:"E-1"};
   const cash=change(expense);
+  console.log("PASS quick draft editor maps clicked columns and rejects linked or non-editable rows");
   for(const kind of ["income","expense"]){
+    assert.equal(quickRevisionField({...expense,kind},3,"적요"),"memo");
+    assert.equal(quickRevisionField({...expense,kind},3,"세액"),"price");
     const revise=price=>change({...expense,kind},{price,memo:"수정"});
     const result=revise("3,257");
     assert.equal(result.gross,3257);

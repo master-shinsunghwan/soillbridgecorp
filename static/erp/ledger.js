@@ -3592,9 +3592,11 @@ function showQuickItemDetail(list,index,report){
     e.preventDefault();
     show(position);
   };
+  const opener=document.activeElement;
   modal.onclose=()=>{
     modal.remove();
-    list[index].button.focus();
+    // A new row can already have focus by the time the close event arrives.
+    if(document.activeElement===opener||document.activeElement===document.body)list[index].button.focus();
   };
   show(index);
   document.body.append(modal);
@@ -3713,12 +3715,23 @@ function wholeWonDigits(value){
   return wholeWonInput(text)?text.replaceAll(",",""):"";
 }
 
-export function quickRevisionData(row,values,actor,request,exempt=false){
+export function quickRevisionField(row,actor,column){
   const trade=trades.includes(row.kind);
-  if(!row.quick_editable||!row.quick_entry||row.author!==actor||row.state!=="draft"||
+  if(row.quick_editable!==true||row.quick_entry!==true||row.author!==actor||row.state!=="draft"||
       (trade?!row.sku_id:!["income","expense"].includes(row.kind))||
       row.manual_group||row.manual_stock_id||row.movement_id||row.balju_order||row.balju_link||
-      row.balju_line||row.booking_batch||row.bank_ref||row.target_id||row.private_basis||row.due_plan)
+      row.balju_line||row.booking_batch||row.bank_ref||row.target_id||row.private_basis||row.due_plan||
+      row.receipt_group||row.settlement_group||row.credit_source_id||row.reversal_id||row.cost_type)return "";
+  if(column==="적요")return "memo";
+  if(!trade)return "price";
+  if(column==="세액")return "tax";
+  // The amount column contains quantity × price. Only a single unit has that price.
+  return column==="금액"&&row.quantity===1?"price":"qty";
+}
+
+export function quickRevisionData(row,values,actor,request,exempt=false){
+  const trade=trades.includes(row.kind);
+  if(!quickRevisionField(row,actor))
     return {error:"본인이 입력한 미확정 단일 빠른전표만 수정할 수 있습니다."};
   const qty=trade?values.qty:"1",price=wholeWonDigits(values.price),tax=trade?wholeWonDigits(values.tax):"0";
   const issue=entryAmountIssue({qty,price,tax});
@@ -4004,8 +4017,9 @@ export function quickDraftReviewError(db,fresh,row){
   return tradeDateReview(fresh.finance.closedPeriods,current.party_id,current.kind,current.trade_date).warning;
 }
 
-function editQuickDraft(db,api,row,done){
-  if($("quickRevision"))return;
+function editQuickDraft(db,api,row,done,column){
+  const field=quickRevisionField(row,db.actor,column);
+  if(!field||$("quickRevision"))return;
   const modal=document.createElement("dialog"),trade=trades.includes(row.kind);
   const product=trade&&db.finance.products.find(p=>p.id===row.sku_id);
   const exempt=trade&&taxFreeProductIds(db).has(row.sku_id);
@@ -4196,8 +4210,10 @@ function editQuickDraft(db,api,row,done){
   modal.onclose=()=>modal.remove();
   document.body.append(modal);
   review();
+  const start=field==="tax"&&exempt?f.qty:f[field];
+  start.autofocus=true;
   modal.showModal();
-  (trade?f.qty:f.price).select();
+  start.select();
 }
 
 // Keep the refreshed report across openings without replacing in-progress form data.
@@ -4333,8 +4349,24 @@ function quickHistory(db,day,onSaved,api,report,inputDay){
         link.focus({preventScroll:true});
         showEntryHistory({...db,finance:report.finance},api,r.id);
       };
-      cell.parentElement.ondblclick=e=>{
-        if(e.target.closest("button,a,input,select,textarea,label"))return;
+      const tr=cell.parentElement;
+      let edit;
+      const editable=()=>edit?.isConnected&&!edit.disabled&&!loading&&!section.inert&&!report.printIssue;
+      function revise(column){
+        if(!editable())return;
+        selected={id:r.id};
+        edit.focus({preventScroll:true});
+        editQuickDraft({...db,finance:report.finance,itemProfiles:report.itemProfiles,asOf:report.asOf},api,r,id=>{
+          selected={id};
+          loadReport(true);
+        },column);
+      }
+      tr.ondblclick=e=>{
+        if(e.button!==0||e.target.closest("button,a,input,select,textarea,label"))return;
+        if(editable()&&!e.target.closest("[data-history-item]")){
+          revise(e.target.closest("td")?.dataset.label);
+          return;
+        }
         (cell.querySelector("[data-history-detail]")||link).click();
       };
       // Keep arrows on read-only controls, even beside edit and approval buttons.
@@ -4368,17 +4400,15 @@ function quickHistory(db,day,onSaved,api,report,inputDay){
         note.textContent="검토 보류 · "+held;
         cell.append(note);
       }
-      if(report.refresh&&r.state==="draft"&&r.quick_editable&&db.permissions.includes("erp_finance_write")){
-        const edit=document.createElement("button");
+      if(canReview&&!held&&!report.printIssue&&quickRevisionField(r,db.actor)){
+        edit=document.createElement("button");
         edit.type="button";
         edit.dataset.editQuick="";
         edit.setAttribute("aria-haspopup","dialog");
         edit.textContent="초안 수정";
-        edit.onclick=()=>editQuickDraft({...db,finance:report.finance,itemProfiles:report.itemProfiles,asOf:report.asOf},api,r,id=>{
-          selected={id};
-          loadReport(true);
-        });
-        cell.parentElement.lastElementChild.append(edit);
+        edit.title="행을 두 번 클릭해도 수정할 수 있습니다.";
+        edit.onclick=()=>revise();
+        tr.lastElementChild.append(edit);
       }
       if(canReview&&rows[i].status==="draft"&&!held){
         const review=document.createElement("button");
@@ -4485,6 +4515,7 @@ function quickHistory(db,day,onSaved,api,report,inputDay){
       status.textContent=report.printIssue;
       section.setAttribute("data-history-unverified","");
       section.querySelector("[data-review-summary]")?.remove();
+      for(const button of section.querySelectorAll("[data-edit-quick]"))button.remove();
       print.disabled=true;
       reload.focus();
       return;
