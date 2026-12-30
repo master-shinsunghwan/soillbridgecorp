@@ -7897,7 +7897,34 @@ import {manualKitAvailability,warehouseKitCapacity,manualKitRequirements,manualS
   assert.equal(manualKitAvailability(stocks,parts,"4"),null);
   console.log("PASS manual kit capacity uses only available units by component warehouse");
 }
-import {gradeReference,manualItemReference,manualPriceError,batchItemReference,batchCatalogError,draftStockError,manualDecisionStockError,manualStockPreview,manualStockWarnings,manualHoldHint,returnStockLimit,returnQuantityOptions} from "../static/erp/ledger.js";
+import {checkedInventoryHolds,gradeReference,manualItemReference,manualPriceError,batchItemReference,batchCatalogError,draftStockError,manualDecisionStockError,manualStockPreview,manualStockWarnings,manualHoldHint,returnStockLimit,returnQuantityOptions} from "../static/erp/ledger.js";
+{
+  const asOf="2026-12-30T13:00:00+09:00",parties=[{id:"A",name:"거래처"},{id:"B",name:"다른 업체"}];
+  const hold={id:"H",party_id:"A",party:"거래처",stock_id:"W",quantity:5,remaining:3,state:"approved",
+    status:"approved",expires_at:"2026-12-31 13:00:00+09:00",soon:true,recent:false,autoReleased:false};
+  const pending={...hold,id:"P",state:"pending",status:"pending",remaining:5,soon:false};
+  const list=[hold,pending];
+  const check=(holds,held=3,previous=list,patch={})=>checkedInventoryHolds({
+    asOf,holds,stock:[{id:"W",held}],parties,...patch},previous);
+  assert.deepEqual(check([],0,[]),[]);
+  assert.equal(check(list),list);
+  for(const rows of [null,undefined,{},[],[null],[hold],[hold,hold,pending],[pending]])
+    assert.equal(check(rows),null);
+  for(const patch of [{quantity:6},{party_id:"B",party:"다른 업체"},{party:"오류"},{soon:1},{recent:true},
+      {autoReleased:true},{expires_at:"?"},{soon:false},{expires_at:"2027-01-01T13:00:00+09:00"}])
+    assert.equal(check([{...hold,...patch},pending]),null);
+  assert.equal(check(list,4),null);
+  assert.equal(check(list,3,list,{parties:[...parties,parties[0]]}),null);
+  assert.equal(check(list,3,list,{stock:[{id:"W",held:3},{id:"W",held:3}]}),null);
+  const expired={...hold,expires_at:"2026-12-30T12:59:00+09:00",status:"expired",soon:false,autoReleased:true,recent:true};
+  assert.ok(check([expired,pending],0));
+  assert.equal(check([{...expired,recent:false},pending],0),null);
+  assert.ok(check([{...expired,expires_at:"2026-12-29T13:00:00+09:00",recent:false},pending],0));
+  assert.ok(check([{...hold,remaining:0,status:"used",soon:false},{...pending,state:"released",status:"released"}],0));
+  assert.ok(check([hold,{...hold,id:"P",remaining:5}],8));
+  assert.ok(check([{...hold,expires_at:"2026-12-31T13:00:00.500+09:00",soon:false},pending]));
+  assert.ok(check(list));
+}
 {
   const stock={warehouse:"본창고",unit:"개",available:3};
   const check=(qty,max="8",s=stock,kind="purchase_return")=>returnQuantityOptions(kind,s,qty,max);

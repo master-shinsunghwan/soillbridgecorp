@@ -5529,7 +5529,7 @@ function saleKitLookup(db){
 export function voucherProducts(db,kind,partyId,selectedId=null){
   const visible=db.permissions.includes("erp_view");
   const showHolds=visible&&kind==="sale"&&partyId;
-  const holds=showHolds?partyHoldBalances(db.holds??[],partyId):null;
+  const holds=showHolds?partyHoldBalances(db.holds===undefined?[]:db.holds,partyId):null;
   const profiles=new Map(visible?(db.itemProfiles||[]).map(p=>[p.code,p]):[]);
   const stock=new Map();
   if(visible)for(const s of db.stock){
@@ -13536,11 +13536,36 @@ function holdsRetained(previous,fresh){
   if(!previous.holds?.length)return true;
   const before=uniqueRowsById(previous.stock);
   if(!stockHoldsMatch(previous,before))return true; // Allow recovery from an invalid first load.
-  const current=uniqueRowsById(fresh.holds);
-  return previous.holds.every(h=>{
+  return sameHoldRequests(previous.holds,fresh.holds);
+}
+
+function sameHoldRequests(previous,holds){
+  const current=uniqueRowsById(holds);
+  return previous.every(h=>{
     const next=current.get(h.id);
     return next&&next.stock_id===h.stock_id&&next.party_id===h.party_id&&next.quantity===h.quantity;
   });
+}
+
+// Only a complete inventory snapshot carries the party labels and server-time
+// flags. A null result must never be counted as an empty list of requests.
+export function checkedInventoryHolds(data,previous=[]){
+  if(!uniqueEntryIds(data?.stock)||!stockHoldsMatch(data,uniqueRowsById(data.stock))||
+      !sameHoldRequests(previous,data.holds))return null;
+  const parties=uniqueRowsById(data.parties);
+  const observed=Date.parse(data.asOf),day=86400000;
+  for(const h of data.holds){
+    const gap=Date.parse(String(h.expires_at).replace(" ","T"))-observed;
+    if(!h.party||h.party!==parties.get(h.party_id)?.name||!Number.isFinite(gap)||
+        typeof h.soon!=="boolean"||(h.soon&&h.status!=="approved")||
+        h.autoReleased!==(h.status==="expired"&&h.state==="approved")||
+        typeof h.recent!=="boolean"||(h.recent&&!h.autoReleased))return null;
+    // asOf truncates fractional seconds. Trust server labels within that second.
+    if((["approved","pending"].includes(h.status)&&gap<=0)||(h.status==="expired"&&gap>=1000)||
+        (h.status==="approved"&&(h.soon?gap>=day+1000:gap<=day))||
+        (h.autoReleased&&(h.recent?gap<=-day:gap>=1000-day)))return null;
+  }
+  return data.holds;
 }
 
 function holdBalanceText({approved,pending},unit=""){

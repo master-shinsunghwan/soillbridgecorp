@@ -1584,15 +1584,17 @@ export function updateTime(t){
     el.classList.toggle("stale",!t);
   }
 }
+export const holdRetry='<span role="status">업체별 홀딩 확인 필요</span> <button type="button" data-retry-holds>홀딩 다시 조회</button>';
 export function signals(db,selected,lastStockCheck){
   const groups=[
     ["empty","판매 불가",db.stock],["low","보충 필요",db.stock],
     ["soon","만료 임박",db.holds],["recent","자동 해제",db.holds]
   ];
   $("stockSignals").innerHTML=groups.map(([key,title,rows])=>{
+    if(rows===null)return `<button data-signal="${key}" disabled>${title} <b>확인 필요</b></button>`;
     const count=rows.filter(r=>signalMatch(r,key)).length;
     return `<button data-signal="${key}" aria-pressed="${selected===key}" class="${count?"counted":""}">${title} <b>${count}</b></button>`;
-  }).join("")+'<small>전체 창고 · 만료 전후 24시간</small><small id="stockTime"></small>';
+  }).join("")+(db.holds===null?holdRetry:"")+'<small>전체 창고 · 만료 전후 24시간</small><small id="stockTime"></small>';
   updateTime(lastStockCheck);
 }
 
