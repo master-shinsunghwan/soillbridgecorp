@@ -8021,6 +8021,14 @@ import {voucherProducts,privateStockTotals,privateItemOrder,privateItemSort,priv
   assert.match(purchaseStock,/창고 전체 홀딩 5개/);
   assert.doesNotMatch(purchaseStock,/선택 매출처|승인 대기/);
   assert.deepEqual(voucherProducts({...splitStock,permissions:[]},"sale","S1")[0][3].inventory,[]);
+  const selectedStock=(source,kind,party)=>voucherProducts(source,kind,party,"a")[0][3].inventory;
+  assert.deepEqual(selectedStock(splitStock,"sale","S1"),[main,branch]);
+  assert.equal(selectedStock(splitStock,"purchase","P1").join(" "),purchaseStock);
+  assert.deepEqual(selectedStock({...splitStock,permissions:[]},"sale","S1"),[]);
+  const refreshed={...splitStock,stock:splitStock.stock.map(s=>s.id==="main"?{...s,actual:10,available:4}:s)};
+  assert.match(selectedStock(refreshed,"sale","S1")[0],/현재고 10 · 판매가능 4개 .*선택 매출처 확정 홀딩 4개/);
+  assert.equal(selectedStock(refreshed,"sale","S1")[1],branch);
+  console.log("PASS selected stock ledger item refresh keeps warehouse and customer hold visibility scoped");
   console.log("PASS item selection isolates holds by customer and warehouse without changing search terms");
   assert.ok(sale[3].labels.includes("2등급 매출단가 800원"));
   assert.ok(voucherProducts(db,"purchase","P1")[0][3].labels.includes("매입단가 0원"));

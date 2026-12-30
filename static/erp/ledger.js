@@ -19902,7 +19902,8 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     const copyReview=copying&&!needsBook&&!multiCopy;
     // Movement entry stays a single stock-ledger slip, with the same keyboard protection as manual entry.
     const movementEntry=Boolean(fromMoves)&&op==="add";
-    const canResetTradeDate=(direct||movementEntry||copyDate)&&!connected&&!needsBook;
+    const manualFields=direct||movementEntry;
+    const canResetTradeDate=(manualFields||copyDate)&&!connected&&!needsBook;
     const manualAmountsEntry=manual||movementEntry;
     const singleReview=copyReview||movementEntry;
     const reviewTradeLinks=manualAmountsEntry&&!connected&&!needsBook;
@@ -19936,7 +19937,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       const kindField=direct&&op==="add"&&!copying&&db.permissions.includes("erp_finance_view")?
         '<div class="entryBook">'+kindSelect+'<button type="button" data-entry-memo aria-haspopup="dialog">거래 메모</button></div>'+
         '<small data-entry-memo-status role="status" hidden></small>':kindSelect;
-      const dateInput=direct||movementEntry||op==="settle"||copyDate||shipment||recoveries.length?slipDateEntry(date):date;
+      const dateInput=manualFields||op==="settle"||copyDate||shipment||recoveries.length?slipDateEntry(date):date;
       html=dateInput+(bookFirst?"":kindField);
       if(shipment||op==="credit"||journalDay||lastDay||canResetTradeDate)html+='<div class="movementDate" hidden><small role="status"></small><button type="button"></button></div>';
       html+=needsBook?'<p class="baljuWarning" data-cash-date role="status" hidden></p>':
@@ -19977,9 +19978,9 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         opts([...products])+'</select></label>'+(!source&&!shipment?
           '<button type="button" id="findItem" aria-keyshortcuts="F2 F5 F12" title="품목 찾기 (F2 · F5 또는 품목·수량 칸에서 F12)">품목 찾기</button> <button type="button" id="pickPrivate" hidden>전용품목 선택</button> '+
           '<button type="button" id="voucherItemHistory" aria-keyshortcuts="F8" title="품목·수량·단가·세액 칸에서 F8로 조회" hidden>품목 거래내역 (F8)</button>':"")+'<div id="priceInfo" hidden></div>';
-      if(direct&&!needsBook&&!connected&&db.permissions.includes("erp_view"))
+      if(manualFields&&!needsBook&&!connected&&db.permissions.includes("erp_view"))
         html+='<details class="priceNote" data-slip-product hidden><summary>품목 정보</summary><div></div></details>';
-      const reference=field("reference","전표번호")+(direct?
+      const reference=field("reference","전표번호")+(manualFields?
         '<label class="priceCheck autoReference"><input type="checkbox" data-auto-reference>빈칸이면 전표번호 자동 부여</label>':"");
       const priceField=needsBook?field("price","금액 (원)","number",connected?r.remaining:""):
         field("price","단가 (세별도)","number",connected?r.price:"");
@@ -19999,7 +20000,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       const referenceLast=movementEntry||manual||quickDay||shipment||source||copyDate||statementCopy;
       const sourceTotal=source?'<div class="totalCheck" data-source-check><strong></strong><small></small><div role="status"></div></div>':"";
       const memoField=field("memo","품목 · 적요","text",shipment?shipment.line_ref:connected?r.memo:"",160);
-      const memo=direct||movementEntry?'<div class="memoEntry">'+memoField+
+      const memo=manualFields?'<div class="memoEntry">'+memoField+
         '<button type="button" tabindex="-1" id="findDescription" title="적요 찾기 (F12)" aria-label="적요 찾기">찾기</button>'+
         '<button type="button" tabindex="-1" id="lockDescription" title="적요 고정·해제 (Alt+L)" aria-label="적요 고정">고정</button></div>':
         copying?'<div class="memoEntry">'+memoField+
@@ -20086,8 +20087,8 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       }
       if(copying&&entries.has(r.id))html+=reviewHistoryLink(entries.get(r.id),"복사 원본 이력");
       if(protectInput&&!quickDay)html+='<small class="slipKeys">금액·적요에서 Enter로 다음 칸 이동　·　전표번호에서 Enter로 입력 내용 확인</small>';
-      if(direct||movementEntry)html+='<small class="slipKeys" data-slip-buttons>저장 버튼에서 <span>← 연속 저장 · </span>→ 닫기로 이동</small>';
-      if(!direct&&!movementEntry&&protectInput)html+='<small class="slipKeys">Ctrl+Enter 초안 저장　·　Shift+Enter 저장 버튼으로 이동</small>';
+      if(manualFields)html+='<small class="slipKeys" data-slip-buttons>저장 버튼에서 <span>← 연속 저장 · </span>→ 닫기로 이동</small>';
+      if(!manualFields&&protectInput)html+='<small class="slipKeys">Ctrl+Enter 초안 저장　·　Shift+Enter 저장 버튼으로 이동</small>';
       if(quickDay&&direct&&op==="add"&&!needsBook)
         html+='<small class="slipKeys">F6 거래일 입력　·　<span data-quick-item-keys>F7 거래처 찾기</span>　·　거래 구분 칸에서 F8 매입·매출 전환　·　숫자 키패드 + 명세 미리보기</small>';
       if(quickDay)html+='<small class="slipKeys">숫자 칸 전체 선택 시 ← → 칸 이동　·　↑ ↓ 값 유지</small>';
@@ -20972,7 +20973,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       optionalShortcut(partyButton,"F7","거래처 찾기")(true);
     }
     if(op==="settle"||op==="credit"&&!direct)bindLinkedDescription(initial);
-    const reviewSide=direct&&op==="add"&&choices.length>1;
+    const reviewSide=manualFields&&op==="add"&&choices.length>1;
     const reviewReference=draft?bindDraftReference(form,db.actor,continuedAuto,priceEntries.values(),reviewSide):null;
     if(draft&&form.querySelector("[data-date-digits]"))form.elements.date.autofocus=true;
     if(draft&&(protectInput||quickDay||op==="settle")){
@@ -21480,7 +21481,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     const updateDue=batch&&$("setDuePlan")?bindDueDraft(form,payload,batch,db):null;
     const movementPhrase=movementEntry?source=>selectMemoSource(form.elements.memo,historyDb,source):null;
     const updateDescription=$("findDescription")?
-      bindDescription(form,historyDb,api,terms,reviewSide||movementEntry,movementPhrase):null;
+      bindDescription(form,historyDb,api,terms,reviewSide,movementPhrase):null;
     if(copying&&!multiCopy){
       const memo=form.elements.memo,find=$("findCopyDescription");
       const memoDb=entrySnapshot||db;
