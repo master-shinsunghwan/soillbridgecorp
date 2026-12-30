@@ -9131,9 +9131,57 @@ import {privateReportRow,privatePrintSelection} from "../static/erp/ledger.js";
 
 import {tradePrivateAliases} from "../static/erp/ledger.js";
 {
+  const owner={id:"s",trade_side:"sale",code:"S1"},other={...owner,id:"b",trade_side:"purchase"};
+  const pan={id:"p",code:"PAN",name:"팬",unit:"개"},lid={id:"l",code:"LID",name:"뚜껑",unit:"개"};
+  const quote={id:"q",party_id:"s",side:"sale",sku_id:"p",alias:"전용팬",quantity:3,price:2961,revision:1,active:true,suspended:false};
+  const lidQuote={...quote,id:"ql",sku_id:"l",alias:"전용뚜껑"};
+  const sample=(products=[pan,lid],parties=[owner,other])=>({permissions:["erp_finance_view"],parties,
+    finance:{privateBooks:[],products,privateItems:[quote,lidQuote]}});
+  const aliases=db=>[...tradePrivateAliases(db,"sale","s").keys()];
+  const summary=db=>partyPrivateSummary(db.finance,"s","sale",db.parties);
+  assert.deepEqual(aliases(sample()),["p","l"]);
+  assert.match(summary(sample()),/등록 2개 · 선택 가능 2개/);
+  for(const parties of [[owner,owner],[owner,{...owner,id:"s2"}],[{...owner,code:""}],[other]]){
+    const db=sample(undefined,parties);
+    assert.deepEqual(aliases(db),[]);
+    assert.equal(privateEntryOffers(db,"s","sale").offers.size,0);
+    assert.match(summary(db),/등록 2개 · 선택 가능 0개/);
+    assert.ok(voucherProducts(db,"sale","s").every(row=>!row[3].privateAlias));
+  }
+  for(const products of [[lid],[pan,lid,{...pan,id:"x"}],[pan,lid,{...pan,code:"X"}],
+      [pan,lid,{code:"PAN"}],[{...pan,code:""},lid],[{...pan,code:" "},lid]]){
+    const db=sample(products);
+    assert.deepEqual(aliases(db),["l"]);
+    assert.match(summary(db),/등록 2개 · 선택 가능 1개/);
+    assert.deepEqual([...privateEntryOffers(db,"s","sale").offers.keys()],["l"]);
+    const rows=voucherProducts(db,"sale","s");
+    assert.equal(rows.length,products.length);
+    for(const [id,,fields,info] of rows){
+      assert.equal(info.privateAlias,id==="l"?"전용뚜껑":undefined);
+      assert.equal(fields.includes("전용팬"),false);
+    }
+  }
+  const collision=sample();
+  collision.finance.privateItems=[{...quote,alias:"팬  blue"},{...lidQuote,alias:" 팬 Blue "}];
+  const marked=()=>voucherProducts(collision,"sale","s").filter(row=>row[3].labels.some(label=>label.includes("동일 별칭")));
+  assert.equal(marked().length,2);
+  assert.ok(marked().every(row=>row[2].every(field=>!field.includes("동일 별칭"))));
+  assert.ok(!voucherProducts(collision,"sale","s","p")[0][3].privateAlias);
+  collision.finance.privateItems[1].suspended=true;
+  assert.equal(marked().length,0);
+  const partial=sample();
+  partial.finance.privateItems=[{...quote,price:0},lidQuote];
+  assert.deepEqual(aliases(partial),["p","l"]);
+  assert.match(summary(partial),/등록 2개 · 선택 가능 1개/);
+  assert.deepEqual([...privateEntryOffers(partial,"s","sale").offers.keys()],["l"]);
+  assert.equal(tradePrivateAliases(sample(null),"sale","s").size,0);
+  console.log("PASS quick search excludes ambiguous private aliases without hiding other SKUs or applying unverified prices");
+}
+{
   const row={party_id:"s",side:"sale",sku_id:"p",alias:"전용 팬",active:true};
-  const db={parties:[{id:"s",trade_side:"sale"},{id:"b",trade_side:"purchase"}],permissions:["erp_finance_view"],
-    finance:{privateBooks:[],privateItems:[row,{...row,party_id:"b",side:"purchase",alias:"매입용"},
+  const db={parties:[{id:"s",trade_side:"sale",code:"S1"},{id:"b",trade_side:"purchase",code:"P1"}],permissions:["erp_finance_view"],
+    finance:{products:["p","k","hidden","suspended"].map(id=>({id,code:id})),
+      privateBooks:[],privateItems:[row,{...row,party_id:"b",side:"purchase",alias:"매입용"},
       {...row,sku_id:"k"},{...row,sku_id:"hidden",active:false},{...row,sku_id:"suspended",suspended:true}]
         .map((entry,i)=>({...entry,id:"alias-"+i}))}};
   assert.deepEqual([...tradePrivateAliases(db,"sale","s")],[["p","전용 팬"],["k","전용 팬"]]);

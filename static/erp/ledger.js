@@ -177,33 +177,36 @@ function privateScopeIssue(finance,party,kind,sku){
   return privateOffers(finance,party,kind).issue(sku);
 }
 
-// Use the same verified subset for the entry hint, picker and multi-line review.
-export function privateEntryOffers(db,party,kind){
+// Search aliases and quoted prices must identify the same book and product.
+// Finding a name alone does not authorize a quantity or price.
+function privateEntryRows(db,party,kind,requirePrice){
   if(!party||!trades.includes(kind))return {offers:new Map(),issue:()=>false};
   const owner=uniqueRecord(db.parties,party);
-  if(!owner?.code||owner.trade_side!==kind||!Array.isArray(db.finance.privateBooks)||
+  if(typeof owner?.code!=="string"||!owner.code.trim()||owner.trade_side!==kind||
+      !Array.isArray(db.finance.privateBooks)||!Array.isArray(db.finance.products)||
       db.parties.some(p=>p?.code===owner.code&&p.id!==party&&p.trade_side===kind))
     return {offers:new Map(),issue:()=>true};
   const {offers,issue}=privateOffers(db.finance,party,kind);
-  const codes=new Map(),ids=new Set(),ambiguous=new Set();
-  for(const p of db.finance.products){
-    if(!p?.id)continue;
-    if(ids.has(p.id))ambiguous.add(p.id);
-    if(!p.code||codes.has(p.code)){
-      ambiguous.add(p.id);
-      ambiguous.add(codes.get(p.code));
-    }
-    codes.set(p.code,p.id);
-    ids.add(p.id);
+  const byId=uniqueRowsById(db.finance.products),byCode=uniqueRowsByKey(db.finance.products,"code");
+  const rejected=new Set();
+  function invalid(sku){
+    const product=byId.get(sku);
+    return issue(sku)||rejected.has(sku)||typeof product?.code!=="string"||
+      !product.code.trim()||byCode.get(product.code)!==product;
   }
   for(const [sku,q] of offers){
-    if(typeof q.alias!=="string"||!q.alias.trim()||!Number.isSafeInteger(q.revision)||q.revision<1||
+    if(typeof q.alias!=="string"||!q.alias.trim()||requirePrice&&(
+        !Number.isSafeInteger(q.revision)||q.revision<1||
         !Number.isSafeInteger(q.quantity)||q.quantity<1||q.quantity>99999999||
-        !Number.isSafeInteger(q.price)||q.price<1||q.price>999999999999||q.suspended!==false)ambiguous.add(sku);
+        !Number.isSafeInteger(q.price)||q.price<1||q.price>999999999999||q.suspended!==false))rejected.add(sku);
+    if(invalid(sku))offers.delete(sku);
   }
-  const invalid=sku=>issue(sku)||ambiguous.has(sku)||!ids.has(sku);
-  for(const sku of offers.keys())if(invalid(sku))offers.delete(sku);
   return {offers,issue:invalid};
+}
+
+// Use the same verified subset for the entry hint, picker and multi-line review.
+export function privateEntryOffers(db,party,kind){
+  return privateEntryRows(db,party,kind,true);
 }
 
 // Explicit catalogue prices and private quotes have different sources.
@@ -5503,14 +5506,13 @@ export function tradedProductScope(finance,side,party){
 
 // Alias matches identify products, never a price or a warehouse. Keep the
 // registered code first so an exact code query cannot hit another alias.
+function privateSearchOffers(db,kind,partyId){
+  if(!db.permissions.includes("erp_finance_view"))return new Map();
+  return privateEntryRows(db,partyId,kind,false).offers;
+}
+
 export function tradePrivateAliases(db,kind,partyId){
-  const aliases=new Map();
-  if(!partyId||!trades.includes(kind)||!db.permissions.includes("erp_finance_view")||
-      uniqueRecord(db.parties,partyId)?.trade_side!==kind||!Array.isArray(db.finance.privateItems)||
-      !Array.isArray(db.finance.privateBooks))return aliases;
-  for(const [sku,row] of privateOffers(db.finance,partyId,kind).offers)
-    if(typeof row.alias==="string"&&row.alias.trim())aliases.set(sku,row.alias.trim());
-  return aliases;
+  return new Map(Array.from(privateSearchOffers(db,kind,partyId),([sku,row])=>[sku,row.alias.trim()]));
 }
 
 // Reference information only. Selecting a product never selects a warehouse or a price.
@@ -5546,7 +5548,9 @@ export function voucherProducts(db,kind,partyId,selectedId=null){
   const grade=visible&&kind==="sale"&&Array.isArray(db.itemProfiles)?customerGrade(db,partyId):null;
   const gradeName=grade&&gradeLabel(db.finance,grade);
   const kitFor=saleKitLookup(db);
-  const privateAliases=selectedId?null:tradePrivateAliases(db,kind,partyId);
+  const privateRows=selectedId?null:privateSearchOffers(db,kind,partyId);
+  // Detect shared aliases before search, stock filters or prior batch picks hide a match.
+  const shared=privateRows?.size>1?sharedAliasSkus(privateRows.values()):null;
   const products=selectedId?db.finance.products.filter(p=>p.id===selectedId):db.finance.products;
   return products.map(product=>{
     const {id,code,name,unit}=product;
@@ -5584,10 +5588,11 @@ export function voucherProducts(db,kind,partyId,selectedId=null){
         (balance===null?" · "+holdWarning:balance?(balance.approved&&s.held>0?" · 홀딩 중 선택 매출처 ":" · 선택 매출처 ")+holdBalanceText(balance,unit):"");
     })||[];
     const info={labels,inventory};
-    const alias=privateAliases?.get(id);
+    const alias=privateRows?.get(id)?.alias.trim();
     if(alias){
       fields.push(alias);
       info.privateAlias=alias;
+      if(shared?.has(id))labels.push("동일 별칭 · 품목코드를 확인하세요.");
     }
     if(visible)info.hasStock=(locations||[]).reduce((sum,s)=>sum+BigInt(s.actual),0n)>0n;
     if(visible&&kind==="sale")info.hasAvailable=hasAvailable;
@@ -10947,12 +10952,14 @@ function bindBusinessFormat(input){
   return validate;
 }
 
-export function partyPrivateSummary(finance,party,side){
+export function partyPrivateSummary(finance,party,side,parties){
   if(!party||!trades.includes(side)||!Array.isArray(finance.privateBooks)||!Array.isArray(finance.privateItems))return "";
-  const matches=row=>row.party_id===party&&row.side===side;
+  const matches=row=>row?.party_id===party&&row.side===side;
   const stopped=finance.privateBooks.some(row=>matches(row)&&!row.enabled);
   const total=finance.privateItems.filter(matches).length;
-  const available=privateBatchQuotes(finance,party,side).length;
+  // When the party directory is present, count exactly what the slip picker can offer.
+  const available=parties===undefined?privateBatchQuotes(finance,party,side).length:
+    privateEntryOffers({finance,parties},party,side).offers.size;
   return "전용품목장 "+(stopped?"사용 해제":"사용 중")+" · 등록 "+total+"개 · 선택 가능 "+available+"개 (장부 조회 기준)";
 }
 
@@ -11088,7 +11095,7 @@ export function partyInfo(db,api,initial,refresh,fromSlip=false){
     branch.title="예로 설정하면 새 수기 거래의 증빙없음이 기본 선택됩니다.";
     body.prepend(branch);
     const party=pick.value,side=info.trade_side;
-    const summary=partyPrivateSummary(db.finance,party,side);
+    const summary=partyPrivateSummary(db.finance,party,side,db.parties);
     if(summary&&db.parties.some(p=>p.id===party&&p.trade_side===side)){
       const line=document.createElement("small");
       line.className="wide";
