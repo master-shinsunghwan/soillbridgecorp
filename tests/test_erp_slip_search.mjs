@@ -6494,7 +6494,7 @@ import {missingTradeParty} from "../static/erp/ledger.js";
   assert.doesNotMatch(missingTradeParty("sale",null,true),/등록/);
   console.log("PASS ledger party prompt separates codes without assuming legacy roles");
 }
-import {recentQuickParty,quickCashEntry,revealQuickDescription,quickEntryKey,quickFavoriteEnter,quickSettlementRows,manualKindKey,cashDateLimit,quickHistoryRows,quickHistoryAmounts,quickBookAmountReview,quickSlipStep,directSlipStep,slipDateDigits,slipDatePreview,quickFavoriteNumbers,registerQuickFavorite,slipArrow,recentPriceMove,selectSlipZero} from "../static/erp/ledger.js";
+import {recentQuickParty,quickCashEntry,revealQuickDescription,quickEntryKey,quickFavoriteEnter,quickSettlementRows,manualKindKey,cashDateLimit,quickHistoryRows,quickHistoryTotals,quickHistoryAmounts,quickBookAmountReview,quickSlipStep,directSlipStep,slipDateDigits,slipDatePreview,quickFavoriteNumbers,registerQuickFavorite,slipArrow,recentPriceMove,selectSlipZero} from "../static/erp/ledger.js";
 {
   const up={key:"ArrowUp"},down={key:"ArrowDown"},enter={key:"Enter"};
   assert.equal(recentPriceMove(up,-1,3),2);
@@ -7113,6 +7113,32 @@ import {slipButtonStep} from "../static/erp/ledger.js";
   assert.deepEqual(quickHistoryRows(entries,3,from,from,"draft").map(r=>r.entry),[sample]);
   console.log("PASS quick history excludes invalid trade dates and can restore the exact entry day");
   console.log("PASS quick voucher history requires recorded origin and author, separates statuses and checks both dates");
+}
+{
+  const day="2026-12-29";
+  const a={id:"a",author:1,quick_entry:true,state:"draft",kind:"sale",party_id:"S",trade_date:day,
+    reference:"R",voucher_ref:"V",manual_group:"a",voucher_line:1,voucher_count:2,gross:3260,tax:299};
+  const b={...a,id:"b",voucher_line:2,gross:6590,tax:604};
+  const back={...a,id:"r",state:"posted",kind:"sale_return",manual_group:null,voucher_ref:null,gross:6514,tax:592};
+  const voided={...back,id:"v",reversal_id:"void",gross:9771,tax:888};
+  const summary=(entries,state="")=>quickHistoryTotals(quickHistoryRows(entries,1,day,"2026-12-30",state));
+  const rows=[a,b,back,voided,{...b,author:2},{...a,state:"discarded"}];
+  const {count,totals}=summary(rows);
+  assert.equal(count,3);
+  assert.deepEqual(totals.get("draft"),{vouchers:1,lines:2,gross:9850n,tax:903n});
+  assert.deepEqual(totals.get("posted"),{vouchers:1,lines:1,gross:-6514n,tax:-592n});
+  assert.deepEqual(totals.get("reversed"),{vouchers:1,lines:1,gross:-9771n,tax:-888n});
+  assert.equal(summary(rows,"draft").count,1);
+  const visible=quickHistoryRows([a,{...b,quick_entry:false}],1,day,day,"draft");
+  assert.equal(journalPartialNote(visible),"묶음 전표 1건은 일부 품목만 출력");
+  assert.deepEqual(quickHistoryTotals(visible).totals.get("draft"),{vouchers:1,lines:1,gross:3260n,tax:299n});
+  for(const change of [{manual_group:"b"},{voucher_ref:null},{party_id:"T"},{trade_date:"2026-12-30"},
+      {kind:"purchase"},{state:"posted"}])assert.equal(summary([a,{...b,...change}]).count,2);
+  const standalone=[a,b].map(e=>({...e,manual_group:null,voucher_ref:null,balju_order:"SO",balju_line:e.id}));
+  assert.equal(summary(standalone).count,2);
+  assert.equal(summary(standalone.map(e=>({...e,kind:"receipt",settlement_group:"pay"}))).count,1);
+  assert.deepEqual(summary([]),{count:0,totals:new Map()});
+  console.log("PASS quick history separates voucher counts from line amounts by status and trade date");
 }
 {
   const gross="9007199254740993";

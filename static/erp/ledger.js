@@ -1,6 +1,6 @@
 import {amountHTML,amountTone,highlightWon,markAmount,entryAmountIssue,roundItemGross} from "./amounts.js";
 export {roundItemGross};
-import {bookingAdjustment,bookingReviewAmount,dispatchFreightIndex,dispatchParcels,slipOrigin,ledgerVoucherCount,tradeTone,tradeAttribute,tradeLabel,slipPeriodError,cashOpeningHint,reportBookClass,alignLedgerSelection,ledgerSelectionTop,ledgerSearchStep,ledgerReferenceIndex,ledgerLineLookup,originalLookup,journalMovementLine,movementLineLookup} from "./desktop.js";
+import {bookingAdjustment,bookingReviewAmount,dispatchFreightIndex,dispatchParcels,slipOrigin,ledgerVoucherCount,journalPartialNote,tradeTone,tradeAttribute,tradeLabel,slipPeriodError,cashOpeningHint,reportBookClass,alignLedgerSelection,ledgerSelectionTop,ledgerSearchStep,ledgerReferenceIndex,ledgerLineLookup,originalLookup,journalMovementLine,movementLineLookup} from "./desktop.js";
 export {bookingAdjustment,ledgerVoucherCount,ledgerSearchStep,ledgerReferenceIndex,ledgerLineLookup};
 import {normalizePriceRate,returnAllocations,returnProgress,slipSearch,currentProductSpecs,journalAccount,baljuIdentityMatcher,bookSlotOptions,slipStockDetail} from "./desktop.js";
 import {columns,compare,renderComparison} from "./reconcile.js";
@@ -3590,6 +3590,29 @@ export function quickHistoryRows(entries,actor,from,to,state){
   return rows.sort((a,b)=>a.entry.trade_date.localeCompare(b.entry.trade_date)||a.entry.serial-b.entry.serial);
 }
 
+// The history lists stored rows by trade date, not separate ledger movements.
+// Count explicit vouchers within each status while summing every visible line.
+export function quickHistoryTotals(rows){
+  const groups=new Map();
+  for(const {entry,status} of rows){
+    const sum=groups.get(status)||{lines:[],gross:0n,tax:0n};
+    const {gross,tax}=quickHistoryAmounts(entry);
+    sum.gross+=gross;
+    sum.tax+=tax;
+    const {manual_group,voucher_ref,settlement_group,party_id,kind,trade_date}=entry;
+    sum.lines.push({manual_group,voucher_ref,settlement_group,party_id,kind,effective_on:trade_date});
+    groups.set(status,sum);
+  }
+  const totals=new Map();
+  let count=0;
+  for(const [status,{lines,gross,tax}] of groups){
+    const vouchers=ledgerVoucherCount(lines);
+    count+=vouchers;
+    totals.set(status,{vouchers,lines:lines.length,gross,tax});
+  }
+  return {count,totals};
+}
+
 // History can span both books. Resolve the shortcut in the row's own book,
 // independent of the tab that opened the report.
 function historyFavorites(section,rows,actor,onSaved,originals){
@@ -4858,24 +4881,23 @@ function quickHistory(db,day,onSaved,api,report,inputDay,drafts){
     const origins=new Map(entries.map(entry=>[entry.id,entry]));
     const products=uniqueRowsById(items);
     const books=uniqueRowsById(accounts);
-    const totals=new Map();
+    const {count,totals}=quickHistoryTotals(rows);
+    const partial=journalPartialNote(rows);
     const body=rows.map(({entry:r,status})=>{
       const {gross,tax}=quickHistoryAmounts(r);
-      const sum=totals.get(status)||{count:0,tax:0n,gross:0n};
-      sum.count++;sum.tax+=tax;sum.gross+=gross;
-      totals.set(status,sum);
       const label=["income","expense"].includes(r.kind)?quickPaymentBook(r,books)?.name||"장부 재확인":
         [r.party,r.party_code].filter(Boolean).join(" · ");
       const values=[r.trade_date,label,caption(r),voucherNumber(r),r.memo,gross-tax,tax,gross,
         quickHistoryPayment(r,books),labels[status]];
       return "<tbody>"+reportRow(values,columns,r.kind)+"</tbody>";
     }).join("");
-    const sums=Array.from(totals,([key,t])=>`<p class="printSum"><span>${labels[key]} ${t.count}건</span>
+    const sums=Array.from(totals,([key,t])=>`<p class="printSum"><span>${labels[key]} ${money(t.vouchers)}건 · 상세 ${money(t.lines)}행</span>
       <span>금액 ${amountHTML(t.gross-t.tax,true)}</span>
       <span>세액 ${amountHTML(t.tax,true)}</span>
       <span>합계 ${amountHTML(t.gross,true)}</span></p>`).join("");
     section.innerHTML=`<h2>빠른전표 발행내역</h2>
-      <p>거래일 기준　${esc(from)} ~ ${esc(to)}　내 입력 · ${esc(labels[f.state.value]||"전체")}　${rows.length}건<small data-history-asof>　${esc(basis)} (한국)</small></p>
+      <p>거래일 기준　${esc(from)} ~ ${esc(to)}　내 입력 · ${esc(labels[f.state.value]||"전체")}　전표 ${money(count)}건 · 상세 ${money(rows.length)}행<small data-history-asof>　${esc(basis)} (한국)</small></p>
+      ${partial?`<p role="status">${esc(partial)} · 조회된 행만 합산합니다.</p>`:""}
       ${body?`<div><table><thead><tr>${columns.map(c=>"<th>"+c+"</th>").join("")}</tr></thead>${body}</table></div>${sums}`:
         '<p role="status">조건에 맞는 빠른전표가 없습니다.</p>'}
       <small>빠른전표로 저장한 거래만 원래 거래일과 현재 상태로 표시합니다. 경로 기록 전 자료와 폐기 건은 제외합니다.<br>
