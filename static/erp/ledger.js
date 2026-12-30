@@ -19932,9 +19932,9 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         choices.map(k=>[k,kinds[k]]);
       const accountHint=direct&&needsBook&&op==="add"?
         '<small data-cash-account aria-live="polite"></small><small data-cash-retained role="status" class="baljuWarning" hidden></small>':
-        op==="credit"||direct&&op==="add"?'<small data-trade-account aria-live="polite"></small>':"";
+        op==="credit"||manualFields&&op==="add"?'<small data-trade-account aria-live="polite"></small>':"";
       const kindSelect='<label>거래 구분<select name="kind">'+opts(kindOptions,initial)+'</select>'+accountHint+'</label>';
-      const kindField=direct&&op==="add"&&!copying&&db.permissions.includes("erp_finance_view")?
+      const kindField=manualFields&&op==="add"&&!copying&&db.permissions.includes("erp_finance_view")?
         '<div class="entryBook">'+kindSelect+'<button type="button" data-entry-memo aria-haspopup="dialog">거래 메모</button></div>'+
         '<small data-entry-memo-status role="status" hidden></small>':kindSelect;
       const dateInput=manualFields||op==="settle"||copyDate||shipment||recoveries.length?slipDateEntry(date):date;
@@ -20026,7 +20026,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       if(referenceLast)html+=reference;
       html+=slipNoteInput;
       // Start individual copies at normal priority and use the destination's proof default.
-      if(direct||(copying&&!favorite&&!statementCopy))html+='<label>자료중요도<select name="slipPriority">'+
+      if(manualFields||(copying&&!favorite&&!statementCopy))html+='<label>자료중요도<select name="slipPriority">'+
         '<option value="normal">보통</option><option value="important">중요</option>'+
         '<option value="very_important">매우중요</option></select></label>'+
         '<div class="proofChoice"><label class="priceCheck"><input type="checkbox" name="noProof" aria-describedby="proofHint">증빙없음</label>'+
@@ -21784,13 +21784,14 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
           f.date.value=kstDate();
         }
       }
+      if(savedMemo&&(savedMemo.id!==(needsBook?form.elements.book:form.elements.party).value||
+          savedMemo.date!==form.elements.date.value)){
+        savedMemo=null;
+        memoStatus.hidden=true;
+        memoStatus.textContent="";
+      }
       if((direct||copying)&&op==="add"){
         const f=form.elements,id=(needsBook?f.book:f.party).value;
-        if(!copying&&savedMemo&&(savedMemo.id!==id||savedMemo.date!==f.date.value)){
-          savedMemo=null;
-          memoStatus.hidden=true;
-          memoStatus.textContent="";
-        }
         const caption=quickDay?"빠른전표입력":view.journalEntry?"거래 입력":"수기 거래 입력";
         const title=$("moneyTitle"),heading=copyHeading||caption+" · "+kinds[f.kind.value];
         const selectedBook=needsBook?books.find(b=>b.id===id):db.parties.find(p=>p.id===id);

@@ -3773,7 +3773,22 @@ import {proofSelection,proofListError,rejectedProof,quickRevisionMarks,quickRevi
   assert.match(internalMarks({no_proof:true,slip_priority:"very_important"}),/매우중요.*증빙없음/);
   console.log("PASS proof flags reset by book and kind without overwriting user decisions or implying issuance");
 }
-import {priorityMark,priorityText,slipMemoCell,slipMemoLines} from "../static/erp/desktop.js";
+import {journalAccount,priorityMark,priorityText,slipMemoCell,slipMemoLines} from "../static/erp/desktop.js";
+{
+  for(const [side,account,party,other] of [["purchase","매입","P","sale"],["sale","매출","S","purchase"]]){
+    const branches=[party];
+    const initial=proofSelection(null,side,party,branches);
+    const edited={...initial,checked:false,edited:true};
+    assert.equal(journalAccount(side),account);
+    assert.equal(proofSelection(edited,side,party,branches),edited);
+    const cleared=proofSelection(edited,other,"",branches);
+    assert.equal(cleared.checked,false);
+    assert.equal(cleared.basis,false);
+    assert.deepEqual(proofSelection(cleared,side,party,branches),initial);
+    assert.deepEqual(proofSelection(null,side,party,[]),{kind:side,account:party,basis:false,checked:false});
+  }
+  console.log("PASS stock ledger trade sides use automatic accounts and reset slip-only proof choices after switching parties");
+}
 {
   const normal={memo:"검산",slip_priority:"normal"};
   assert.equal(slipMemoCell(normal),"검산");
