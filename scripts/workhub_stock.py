@@ -118,14 +118,17 @@ def schedule_order(db, uid, data):
     return {"saved":True}
 
 
-ORDER_ROWS_SQL = """
+_ORDER_ROWS_QUERY = """
         SELECT r.*,p.name AS party,CASE WHEN kit.group_id IS NOT NULL THEN kit.note END AS component_note,
                kit.group_id AS component_id,
                kit.lots AS component_lots,kit.parent_stock AS component_parent,kit.line AS component_line,
-               coalesce(due.ship_by,kit.ship_by,'') AS ship_by,due.id AS due_version
+               coalesce(due.ship_by,kit.ship_by,'') AS ship_by,due.id AS due_version{author_column}
         FROM erp.reservation r JOIN erp.party p ON p.id=r.party_id
         LEFT JOIN (
-            SELECT m.reservation_id,m.note,parent.id AS group_id,parent.payload->'qty' AS lots,
+            SELECT m.reservation_id,m.note,parent.id AS group_id,
+                   CASE WHEN a.payload->>'componentOrder' IS NULL OR a.actor=parent.actor
+                        THEN a.actor END AS reserved_by,
+                   parent.payload->'qty' AS lots,
                    parent.payload->>'stock' AS parent_stock,parent.payload->>'line' AS line,
                    coalesce(parent.payload->>'shipBy',a.payload->>'shipBy') AS ship_by
             FROM erp.stock_move m JOIN erp.action a ON a.id=m.action_id AND a.operation='reserve'
@@ -137,6 +140,8 @@ ORDER_ROWS_SQL = """
             FROM erp.action WHERE operation='order_due' ORDER BY payload->>'anchor',created_at DESC,id DESC
         ) due ON due.anchor=coalesce(kit.group_id,r.id)::text
         """
+# Keep the internal report column out of the general order snapshot.
+ORDER_ROWS_SQL = _ORDER_ROWS_QUERY.format(author_column="")
 
 
 def verified_order_parts(rows, parts, party):
@@ -615,7 +620,7 @@ def report_range(data):
 ORDER_REPORT_SQL = f"""
     SELECT r.*,p.code AS party_code,k.warehouse,s.code,s.name,s.unit,
            parent.code AS parent_code,parent.name AS parent_name
-    FROM ({ORDER_ROWS_SQL}) r JOIN erp.party p ON p.id=r.party_id
+    FROM ({_ORDER_ROWS_QUERY.format(author_column=",kit.reserved_by")}) r JOIN erp.party p ON p.id=r.party_id
     JOIN erp.stock_key k ON k.id=r.stock_id JOIN erp.sku s ON s.id=k.sku_id
     LEFT JOIN erp.stock_key pk ON pk.id::text=r.component_parent
     LEFT JOIN erp.sku parent ON parent.id=pk.sku_id
@@ -640,7 +645,8 @@ def order_report(db, data):
     scope = text(data, "scope")
     basis = text(data, "basis")
     display = text(data, "display")
-    titles = {"open": "기간 미출고 내역서", "daily": "일일 수주 내역서", "party": "거래처별 수주내역"}
+    titles = {"open": "기간 미출고 내역서", "daily": "일일 수주 내역서", "party": "거래처별 수주내역",
+              "author": "예약 입력자별 수주내역 (내부용)", "mine": "내가 입력한 수주내역 (내부용)"}
     if scope not in titles or basis not in ("created", "due") or display not in ("qty", "hidden"):
         raise Invalid("수주내역 종류와 날짜 기준, 수량 표시를 확인하세요.")
     warehouse = text(data, "warehouse", 40, True)
@@ -649,12 +655,18 @@ def order_report(db, data):
     parent = text(data, "setCode", 32, True).upper()
     order = text(data, "orderNumber", 100, True)
     line = text(data, "orderLine", 64, True)
+    by_author = scope in ("author", "mine")
+    # The handler checks the session actor. Never accept a separate staff ID.
+    owner = data.get("actor") if scope == "mine" else None
+    if scope == "mine" and (type(owner) is not int or not 0 < owner < 2**63):
+        raise Invalid("로그인 계정을 확인하세요.")
     # Select physical reservation lines only. Never expand today's recipe or re-open returns.
     date_filter = ("r.created_at >= %s AND r.created_at < %s" if basis == "created"
                    else "r.ship_by >= %s AND r.ship_by < %s")
     period = (start, stop) if basis == "created" else (start.date().isoformat(), stop.date().isoformat())
     records = db.execute("WITH selected AS (" + ORDER_REPORT_SQL + f"""
         WHERE {date_filter} AND (%s OR r.remaining>0)
+          AND (%s::bigint IS NULL OR r.reserved_by=%s)
           AND (%s='' OR k.warehouse=%s) AND (%s='' OR p.code=%s)
           AND (%s='' OR s.code=%s) AND (%s='' OR parent.code=%s)
           AND (%s='' OR r.balju_order=%s) AND (%s='' OR COALESCE(NULLIF(r.component_line,''),r.line_ref)=%s)
@@ -666,30 +678,41 @@ def order_report(db, data):
             GROUP BY f.reservation_id
         )
         SELECT s.*, h.last_shipped FROM selected s
-        LEFT JOIN shipments h ON h.reservation_id=s.id""", (*period, scope != "open", warehouse, warehouse, party, party,
+        LEFT JOIN shipments h ON h.reservation_id=s.id""", (*period, scope != "open", owner, owner,
+                        warehouse, warehouse, party, party,
                         item, item, parent, parent, order, order, line, line)).fetchall()
     if len(records) > 2000:
         raise Invalid("수주내역이 2,000행을 넘습니다. 기간이나 거래처를 좁혀 주세요.")
     headers = ["예약 등록일", "출고요망일", "거래처코드", "거래처명", "주문번호", "주문행", "창고",
                "세트코드", "품목코드", "품목명", "단위", "처리 상태", "최근 출고일"]
     widths = [16, 16, 16, 22, 24, 24, 15, 16, 16, 28, 9, 36, 16]
+    if by_author:
+        headers.append("예약 입력자")
+        widths.append(23)
     if display == "qty":
         headers += ["예약 원수량", "누적 출고", "취소", "반품", "미출고"]
         widths += [14, 13, 10, 10, 11]
     rows = []
-    for r in records:
+    def sort_key(r):
+        day = r["ship_by"] if basis == "due" else r["created_at"].astimezone(KST).date().isoformat()
+        party_key = (r["party"], r["party_code"])
+        group = (*party_key, day) if scope == "party" else (day, *party_key)
+        if by_author:
+            group = (r["reserved_by"] is None, r["reserved_by"], *group)
+        return group, r["balju_order"] or "", r["component_line"] or r["line_ref"], r["warehouse"], r["code"]
+
+    for r in sorted(records, key=sort_key):
         row = [r["created_at"].astimezone(KST).date().isoformat(), r["ship_by"], r["party_code"], r["party"],
                r["balju_order"] or "", r["component_line"] or r["line_ref"], r["warehouse"], r["parent_code"] or "",
                r["code"], r["name"], r["unit"], order_dispatch_state([r]),
                r["last_shipped"].isoformat() if r["last_shipped"] else ""]
+        if by_author:
+            row.append(f"#{r['reserved_by']}" if r["reserved_by"] else "미확인")
         if display == "qty":
             row += [r["quantity"], r["shipped"], r["quantity"] - r["shipped"] - r["remaining"],
                     r["returned"], r["remaining"]]
         rows.append(row)
-    day = 1 if basis == "due" else 0
-    rows.sort(key=lambda row: ((row[3], row[2], row[day]) if scope == "party" else (row[day], row[3], row[2]),
-                               row[4], row[5], row[6], row[8]))
-    criteria = [scope, basis, period, warehouse, party, item, parent, order, line]
+    criteria = [scope, basis, period, warehouse, party, item, parent, order, line, owner]
     revision = hashlib.sha256(json.dumps([criteria, headers, rows], default=str).encode()).hexdigest()
     if data["op"] == "order_xlsx":
         if not rows or data.get("revision") != revision:

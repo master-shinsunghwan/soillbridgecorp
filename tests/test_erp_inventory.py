@@ -515,6 +515,46 @@ class Inventory(unittest.TestCase):
                              ["출고 종료 · 취소 포함 · 반품 포함", day])
         self.quantity(98,0,2,94)  # Returned stock stays blocked pending inspection.
 
+    def test_order_report_reservation_actor(self):
+        import workhub_stock
+        from io import BytesIO
+        from openpyxl import load_workbook
+
+        day = datetime.now(erp.KST).date().isoformat()
+        params = {"op":"order_report", "from":day, "to":day, "basis":"created",
+                  "scope":"author", "party":self.code, "display":"hidden", "actor":2}
+        def report(**kw):
+            with erp.connect() as db:
+                return workhub_stock.order_report(db, dict(params, **kw))
+
+        for actor in (10, 2):
+            self.write("reserve", actor=actor, stock=self.stock, party=self.part,
+                       line=self.code+str(actor), qty=2)
+        orders = self.state()["orders"]
+        self.assertTrue(all("reserved_by" not in row for row in orders))
+        target = next(row for row in orders if row["line_ref"]==self.code+"2")
+        self.write("ship", actor=10, stock=self.stock, order=str(target["id"]), qty=1)
+        view = report()
+        self.assertEqual(view["headers"][-1], "예약 입력자")
+        self.assertEqual([r[-1] for r in view["rows"]], ["#2", "#10"])
+        self.assertEqual(view["rows"][0][11], "부분 출고")
+        self.assertEqual(report(scope="mine")["rows"], view["rows"][:1])
+        self.assertEqual(report(scope="mine",actor=10)["rows"], view["rows"][1:])
+        self.assertFalse(report(scope="mine",actor=3)["rows"])
+        for invalid in (None, 0, -1, True, "2", 2**63):
+            with self.assertRaises(erp.Invalid):
+                report(scope="mine",actor=invalid)
+        for scope in ("open","party","daily"):
+            regular = report(scope=scope)
+            self.assertEqual(len(regular["rows"]), 2)
+            self.assertNotIn("예약 입력자", regular["headers"])
+        with self.assertRaises(erp.Invalid):
+            report(op="order_xlsx",scope="mine",revision=view["revision"])
+        body, name = report(op="order_xlsx",revision=view["revision"])
+        self.assertIn("내부용", name)
+        ws = load_workbook(BytesIO(body)).active
+        self.assertEqual([ws["N2"].value,ws["N3"].value], ["#2","#10"])
+
     def test_order_history(self):
         import workhub_stock
         order, _ = self.reserve()
@@ -711,6 +751,10 @@ class Inventory(unittest.TestCase):
             orders = workhub_stock.order_report(db,filters)
             self.assertEqual(len(orders["rows"]),2)
             self.assertTrue(all(r[11]=="부분 출고 · 취소 포함 · 반품 포함" and r[12] for r in orders["rows"]))
+            mine = workhub_stock.order_report(db,dict(filters,scope="mine",actor=1))
+            self.assertEqual(mine["lines"],1)
+            self.assertEqual([r[13] for r in mine["rows"]],["#1","#1"])
+            self.assertFalse(workhub_stock.order_report(db,dict(filters,scope="mine",actor=2))["rows"])
         self.quantity(98,0,2,94)
         before = data("ship")
         self.write("ship",stock=other,order=str(rows()[other]["id"]),qty=1)

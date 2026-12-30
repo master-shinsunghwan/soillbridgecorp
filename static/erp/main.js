@@ -1463,7 +1463,9 @@ function orderReport(v,warehouses){
   modal.setAttribute("aria-label","수주내역 인쇄");
   modal.innerHTML=`<form class="buttons">
     <label>수주내역 인쇄<select name="scope"><option value="open">기간 미출고 내역서</option>
-      <option value="daily">일일 수주 내역서</option><option value="party">거래처별 수주내역</option></select></label>
+      <option value="daily">일일 수주 내역서</option><option value="party">거래처별 수주내역</option>
+      <option value="author">예약 입력자별 수주내역 (내부용)</option>
+      <option value="mine">내가 입력한 수주내역 (내부용)</option></select></label>
     <label>시작일<input type="date" name="from" required></label>
     <label>종료일<input type="date" name="to" required></label>
     <label>날짜 기준<select name="basis"><option value="created">예약 등록일</option>
@@ -1488,7 +1490,9 @@ function orderReport(v,warehouses){
   fields.party.value=db.parties.find(p=>p.id===v.moveParty)?.code||"";
   bindStockReport(modal,db.actor,"order",(q,range,report)=>{
     modal.querySelector("h2").textContent=report.title;
-    return [fields.basis.selectedOptions[0].text,range,q.warehouse||"전체 창고",q.party&&"거래처 "+q.party,
+    return [fields.basis.selectedOptions[0].text,range,
+      ["author","mine"].includes(q.scope)&&`최초 예약 입력자 기준 · 내 계정 #${db.actor}`,
+      q.warehouse||"전체 창고",q.party&&"거래처 "+q.party,
       q.itemCode.trim()&&"품목 "+q.itemCode.trim(),q.setCode.trim()&&"세트 "+q.setCode.trim(),
       q.orderNumber.trim()&&"주문번호 "+q.orderNumber.trim(),q.orderLine.trim()&&"주문행 "+q.orderLine.trim(),
       fields.display.selectedOptions[0].text,`거래처 ${fmt(report.parties)}곳 · 주문행 ${fmt(report.lines)}건 · 품목 ${fmt(report.rows.length)}행`];
