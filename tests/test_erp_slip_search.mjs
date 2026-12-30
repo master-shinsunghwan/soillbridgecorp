@@ -2570,7 +2570,27 @@ import {voucherSettlementStep,returnCreditStep} from "../static/erp/ledger.js";
   console.log("PASS individual receipts and payments review the amount before saving");
   console.log("PASS voucher settlement walks payment fields to review without intercepting shortcuts");
 }
-import {amountShortcut,changedTaxBasis,manualTaxBasis,enteredTaxBasis,reviewTaxDate,manualTaxReminder} from "../static/erp/ledger.js";
+import {quickQuantityAmounts,amountShortcut,changedTaxBasis,manualTaxBasis,enteredTaxBasis,reviewTaxDate,manualTaxReminder} from "../static/erp/ledger.js";
+{
+  const fields={party:"S",kind:"sale",sku:"PAN",costType:"",qty:"2",price:"2961",tax:"296"};
+  const basis={scope:JSON.stringify(["S","sale","PAN",""]),qty:"1",price:"2961",tax:"296",calcMode:"round"};
+  const calc=(change={},patch={})=>quickQuantityAmounts(
+    Object.fromEntries(Object.entries({...fields,...change}).map(([k,value])=>[k,{value}])),{...basis,...patch});
+  assert.deepEqual([calc().supply,calc().tax,calc().gross],[5922,588,6510]);
+  assert.equal(calc({qty:"3"}).gross,9770);
+  for(const [mode,tax] of [["round",1485],["truncate",1475]]){
+    const result=calc({price:"2959",qty:"5",tax:"300"},{price:"2959",tax:"300",calcMode:mode});
+    assert.equal(result.tax,tax);
+    assert.equal(result.supply,14795);
+  }
+  for(const patch of [{calcMode:undefined},{calcMode:"zero"},{scopeChanged:true},{price:"1"},{early:true},{later:true}])
+    assert.equal(calc({},patch),null);
+  for(const patch of [{qty:"1"},{sku:"LID"},{kind:"purchase"},{party:"other"},{tax:"297"},{costType:"shipping"}])
+    assert.equal(calc(patch),null);
+  assert.match(calc({price:"1"},{price:"1"}).error,/음수/);
+  assert.ok(calc({qty:"99999999",price:"999999999999"},{price:"999999999999"}).error);
+  console.log("PASS quick quantity edits preserve the selected VAT method and adjust only the current product tax");
+}
 {
   const basis={qty:"4",price:"1800",tax:"720"};
   const message=(changes,extra={})=>manualTaxReminder({...basis,...changes,taxBasis:{...basis,...extra}});

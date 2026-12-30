@@ -8268,6 +8268,16 @@ export function reviewTaxDate(basis,day){
   return Boolean(basis.later)===later?basis:{...basis,later};
 }
 
+// Only an explicit percentage calculation on the same line is reusable.
+// Never infer a rate from a typed, copied or back-calculated tax amount.
+export function quickQuantityAmounts(f,basis){
+  if(!["round","truncate"].includes(basis?.calcMode)||basis.early||basis.later||basis.scopeChanged||
+      f.costType.value||!f.sku.value||!f.party.value||!trades.includes(f.kind.value)||
+      basis.scope!==taxScope(f)||basis.qty===f.qty.value||basis.price!==f.price.value||
+      basis.tax!==f.tax.value||!f.price.value||Number(f.price.value)===0)return null;
+  return roundedManualAmounts(manualAmounts(f.qty.value,f.price.value,"",basis.calcMode));
+}
+
 export function changedTaxBasis({taxBasis,qty,price,tax}){
   return !!taxBasis&&taxBasis.tax===tax&&(taxBasis.later===true||taxBasis.scopeChanged===true||
     taxBasis.qty!==qty||taxBasis.price!==price);
@@ -8454,6 +8464,7 @@ function openManualAmounts(form,terms,marked,batch,verifyTax){
     terms.roundingBasis=lineRoundingBasis({party:f.party.value,kind:f.kind.value,sku,qty,
       price:f.price.value,tax:f.tax.value},null,r.adjustment);
     terms.taxBasis={scope,qty,price:f.price.value,tax:f.tax.value,
+      ...(!fromTotal&&!marked?{calcMode:field.value}:{}),
       method:mode?.value==="zero"?"세액 0원":fromTotal?"합계 역산":field.value==="truncate"?"버림":"반올림"};
     form.oninput();
     f.tax.focus();
@@ -14932,6 +14943,7 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,{l
       row.tax=tax;
       row.roundingBasis=lineRoundingBasis({...row,party:f.party.value,kind:f.kind.value},null,change);
       row.taxBasis={scope:taxScope(f,row.sku),qty:row.qty,price:row.price,tax,
+        ...(mode!=="zero"?{calcMode:mode}:{}),
         method:mode==="zero"?"면세 일괄 0원":mode==="round"?"일괄 반올림":"일괄 버림"};
       if(index===current){
         f.tax.value=tax;
@@ -20712,12 +20724,36 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       });
       // Only a quick-entry detour from the SKU has a return destination.
       // Normal quantity entry still advances to the price.
-      let returnSku="";
-      const switchItemQuantity=e=>{
+      let returnSku=null,quickTaxError="";
+      qty.addEventListener("input",()=>{
+        if(quickTaxError&&$("moneyError").textContent===quickTaxError)$("moneyError").textContent="";
+        quickTaxError="";
+      });
+      const switchItemQuantity=async e=>{
         if(!plainEntryKey(e,true))return;
-        if(e.key==="Enter"&&e.target===qty&&returnSku&&returnSku===sku.value&&!sku.disabled){
+        if(e.key==="Enter"&&e.target===qty&&returnSku?.id===sku.value&&!sku.disabled){
           e.preventDefault();
           if(writing||e.repeat||!qty.reportValidity())return;
+          const f=form.elements,basis=terms.taxBasis;
+          const result=op==="add"&&!copying&&!f.tax.disabled&&!f.tax.readOnly&&
+            !taxFreeItems.has(sku.value)&&quickQuantityAmounts(f,basis);
+          if(result){
+            if(result.error){
+              quickTaxError=result.error;
+              $("moneyError").textContent=quickTaxError;
+              return;
+            }
+            const index=batch?.currentIndex()??0,quantity=qty.value,id=sku.value,trip=returnSku;
+            if(!await verifyTax(qty,[{index,sku:id}])||document.activeElement!==qty||
+                returnSku!==trip||sku.value!==id||qty.value!==quantity||(batch?.currentIndex()??0)!==index||
+                terms.taxBasis!==basis||basis.scope!==taxScope(f)||f.tax.value!==basis.tax||
+                f.price.value!==basis.price)return;
+            f.tax.value=String(result.tax);
+            terms.taxBasis={...basis,qty:quantity,tax:f.tax.value,quickRecalculated:true};
+            terms.roundingBasis=lineRoundingBasis({party:f.party.value,kind:f.kind.value,sku:id,
+              qty:quantity,price:f.price.value,tax:f.tax.value},null,result.adjustment);
+            form.oninput();
+          }
           focusSlipField(sku);
           return;
         }
@@ -20725,10 +20761,10 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         if(sku.disabled||qty.disabled||qty.readOnly||findItem.hidden||!sku.value)return;
         e.preventDefault();
         if(writing||e.repeat)return;
-        returnSku=quickDay&&e.target===sku?sku.value:"";
+        returnSku=quickDay&&e.target===sku?{id:sku.value}:null;
         focusSlipField(e.target===sku?qty:sku);
       };
-      qty.addEventListener("blur",()=>{returnSku="";});
+      qty.addEventListener("blur",()=>{returnSku=null;});
       sku.addEventListener("keydown",switchItemQuantity);
       qty.addEventListener("keydown",switchItemQuantity);
     }
@@ -21204,7 +21240,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
           findItem.textContent=missing?(f.kind.value==="sale"?"매출처 먼저 선택":"매입처 먼저 선택"):"품목 찾기";
           f.sku.title=f.qty.title=findItem.hidden||missing?"":"품목 찾기 (F12)";
           if(manual&&f.sku.title&&f.sku.value){
-            f.sku.title+=quickDay?" · 숫자 키패드 ÷ 수량으로 이동 후 Enter로 품목 복귀":" · 숫자 키패드 ÷ 수량으로 이동";
+            f.sku.title+=quickDay?" · 숫자 키패드 ÷ 수량으로 이동 후 Enter로 품목 복귀 · 10% 계산을 적용한 과세 품목은 수량 변경 시 세액 재계산":" · 숫자 키패드 ÷ 수량으로 이동";
             f.qty.title+=" · 숫자 키패드 ÷ 품목으로 이동";
           }
           if(form.querySelector("[data-quick-item-keys]")&&f.sku.title&&!f.sku.disabled){
@@ -21695,6 +21731,16 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
           }
           $("gross").append(info);
           if(rounding.error)f.tax.setCustomValidity(rounding.error);
+        }
+        const basis=terms.taxBasis;
+        if(basis?.quickRecalculated&&!warning&&!rounding?.error&&basis.scope===taxScope(f)&&
+            !changedTaxBasis({taxBasis:basis,qty:f.qty.value,price:f.price.value,tax:f.tax.value})&&basis.tax===f.tax.value){
+          const note=document.createElement("small");
+          note.className="priceNote";
+          note.dataset.internalNote="";
+          note.dataset.quickQuantityTax="";
+          note.textContent="수량 변경 · 세액 10% 재계산 · 원 미만 "+(basis.calcMode==="round"?"반올림":"버림");
+          $("gross").append(note);
         }
         const breakdown=form.querySelector("[data-line-breakdown]");
         if(breakdown){
