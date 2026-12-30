@@ -7995,10 +7995,10 @@ import {ledgerCategoryOptions,filterLedgerCategories,primaryCategoryOrder} from 
   const entries=[],activity=[];
   function add(kind,gross,party_id,book_id,values,credit_amount=0,reverse=false){
     const id=entries.length;
-    entries.push({id,reference:"V"+id,kind,gross,party_id,book_id,state:"posted",trade_date:day,credit_amount,
+    entries.push({id:"e"+id,reference:"V"+id,kind,gross,quantity:1,price:gross,tax:0,party_id,book_id,state:"posted",trade_date:day,credit_amount,
       reversal_id:reverse?"rev":null,reversed_on:reverse?next:null});
     const [ar,ar_balance,ap,ap_balance,cash,book_balance]=values;
-    activity.unshift({id,ar,ar_balance,ap,ap_balance,cash,book_balance,factor:1,effective_on:day});
+    activity.unshift({id:"e"+id,ar,ar_balance,ap,ap_balance,cash,book_balance,factor:1,effective_on:day});
   }
   add("sale",1000,"S",null,[1000,"1000",0,"0"]);
   add("receipt",700,"S","B",[-700,"300",0,"0",700,"550"]);
@@ -8012,11 +8012,39 @@ import {ledgerCategoryOptions,filterLedgerCategories,primaryCategoryOrder} from 
   add("expense",250,null,"B",[0,0,0,0,-250,200],0,true);
   activity.unshift({...activity[0],factor:-1,cash:250,book_balance:"450",effective_on:next});
   entries.push({id:"d",state:"draft",book_id:"B",gross:1500});
-  const db={parties:[{id:"S"},{id:"P"}],finance:{books:[{id:"B",opening:-150,balance:"450"},
-    {id:"empty",opening:23,balance:"23"}],entries,activity}};
+  const db={parties:[{id:"S"},{id:"P"}],finance:{books:[{id:"B",opening:-150,opening_date:day,balance:"450"},
+    {id:"empty",opening:23,opening_date:day,balance:"23"}],entries,activity}};
   const [cash,empty]=verifyBalances(db,true);
   assert.deepEqual([cash.balance,cash.count,cash.issues,empty.count,empty.balance],[450n,6,[],0,23n]);
   assert.deepEqual(verifyBalances(db,false).map(r=>[r.ar,r.ap,r.issues]),[[0n,0n,[]],[0n,400n,[]]]);
+  const audit=(patch={},cash=true,scope="")=>verifyBalances({...db,finance:{...db.finance,...patch}},cash,scope);
+  assert.throws(()=>audit({},true,"missing"),/선택한 장부/);
+  assert.throws(()=>audit({entries:[...entries,entries[0]]}),/중복/);
+  assert.throws(()=>audit({books:[...db.finance.books,db.finance.books[0]]}),/중복/);
+  assert.throws(()=>audit({books:[db.finance.books[1]]}),/입출금 장부 연결/);
+  assert.throws(()=>verifyBalances({...db,parties:[db.parties[0]]},false),/거래처 코드/);
+  const original=(i,change)=>entries.map((e,n)=>n===i?{...e,...change}:e);
+  for(const change of [{tax:null},{price:999},{gross:1.25},{credit_amount:1001},{credit_amount:-1},
+                        {reversed_on:day},{trade_date:"2026-02-30"},{state:"unknown"}])
+    assert.throws(()=>audit({entries:original(0,change)},false));
+  for(const opening of ["",null,"1.0",false,Number.MAX_SAFE_INTEGER+1])
+    assert.throws(()=>audit({books:[{...db.finance.books[0],opening}]}),/기초잔액/);
+  for(const factor of [null,true,0,"1",2])
+    assert.throws(()=>audit({activity:[{...activity[0],factor},...activity.slice(1)]}),/확정·취소/);
+  assert.throws(()=>audit({activity:[...activity].reverse()}),/반영일 순서/);
+  assert.match(audit({books:[{...db.finance.books[0],balance:"9007199254740993"}]})[0].issues[0],
+    /조회 9,007,199,254,740,993원.*\+9,007,199,254,740,543원/);
+  assert.match(audit({activity:[{...activity[0],book_balance:""},...activity.slice(1)]})[0].issues[0],/조회값 확인/);
+  assert.match(audit({books:[{...db.finance.books[0],opening_date:next}]})[0].issues.join(),/기초일 이전/);
+  console.log("PASS recalculation rejects lost scopes, ambiguous sources, malformed amounts, keys and date order");
+  for(const omitted of [0,1,2]){
+    const [row]=audit({activity:activity.filter((a,i)=>i!==omitted)});
+    assert.deepEqual([row.balance,row.count],[450n,6]);
+    assert.match(row.issues.join(),/반영 누락/);
+  }
+  const [absent]=audit({activity:[]},false,"P");
+  assert.deepEqual([absent.ap,absent.count,absent.issues.length],[400n,4,4]);
+  console.log("PASS missing posted or reversed activity still counts exactly once in the independent voucher total");
   activity[1].book_balance="201";
   assert.match(verifyBalances(db,true,"B")[0].issues[0],/V9.*200.*201/);
   activity.pop();

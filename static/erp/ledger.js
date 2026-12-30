@@ -3683,13 +3683,16 @@ function quickSnapshotError(db,fresh){
   return "";
 }
 
+function validLedgerTimestamp(asOf){
+  return typeof asOf==="string"&&/^\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/.test(asOf)&&
+    !!tradeWeekday(asOf.slice(0,10))&&Number.isFinite(Date.parse(asOf));
+}
+
 export function quickHistoryError(db,fresh){
   const issue=quickSnapshotError(db,fresh);
   if(issue)return issue;
   const {asOf,finance:{entries}}=fresh;
-  if(typeof asOf!=="string"||!/^\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/.test(asOf)||
-      !tradeWeekday(asOf.slice(0,10))||!Number.isFinite(Date.parse(asOf)))
-    return "조회 시각을 확인할 수 없습니다. 다시 조회하세요.";
+  if(!validLedgerTimestamp(asOf))return "조회 시각을 확인할 수 없습니다. 다시 조회하세요.";
   if(!uniqueEntryIds(entries))return invalidEntryIds;
   for(const row of entries){
     if(row.quick_entry!==true||row.author!==db.actor||row.state==="discarded")continue;
@@ -7247,26 +7250,85 @@ export function partyPeriodBalances(activity,party,from,to){
   return result;
 }
 
+function balanceInteger(value){
+  return Number.isSafeInteger(value)||typeof value==="string"&&/^-?\d+$/.test(value);
+}
+
+function balanceDifference(label,value,expected){
+  if(!balanceInteger(value))return label+" · 계산 "+money(expected)+"원 / 조회값 확인 필요";
+  const delta=BigInt(value)-expected;
+  return delta===0n?"":label+" · 계산 "+money(expected)+"원 / 조회 "+money(value)+"원 / 조회−계산 "+
+    (delta>0n?"+":"")+money(delta)+"원";
+}
+
+// An incomplete source must not produce a zero balance or a clean report.
+function balanceSourceError(e){
+  if(!Object.hasOwn(kinds,e.kind)||!tradeWeekday(e.trade_date)||
+      !!e.reversal_id!==!!e.reversed_on||e.reversal_id&&
+      (!tradeWeekday(e.reversed_on)||e.reversed_on<e.trade_date))return "거래 구분·거래일·취소일";
+  if(![e.quantity,e.price,e.tax,e.gross].every(Number.isSafeInteger)||
+     entryAmountIssue({qty:e.quantity,price:e.price,tax:e.tax})||e.quantity*e.price+e.tax!==e.gross)
+    return "수량·단가·세액과 합계";
+  if(!Number.isSafeInteger(e.credit_amount)||e.credit_amount<0||e.credit_amount>e.gross||
+      e.credit_amount&&!["sale_return","purchase_return"].includes(e.kind))return "반품 차감액";
+  return "";
+}
+
+function applyBalanceLine(row,e,factor,cash){
+  const amount=BigInt(e.gross)*BigInt(factor);
+  row.count++;
+  if(cash){
+    const change=cashChange(e.kind,amount);
+    row.balance+=change;
+    return {change};
+  }
+  const net=amount-BigInt(e.credit_amount)*BigInt(factor);
+  const ar=e.kind==="sale"?amount:["sale_return","receipt","sale_credit"].includes(e.kind)?-net:0n;
+  const ap=e.kind==="purchase"?amount:["purchase_return","payment","purchase_credit"].includes(e.kind)?-net:0n;
+  row.ar+=ar;
+  row.ap+=ap;
+  return {ar,ap};
+}
+
 // Rebuild from original vouchers, independently of the server's running totals.
 // Activity is newest-first, with the server's exact tie order for same-day edits.
 export function verifyBalances(db,cash,scope=""){
   const {books,entries,activity}=db.finance;
   const key=cash?"book_id":"party_id";
   const groups=new Map(),pending=new Map(),seen=new Set();
-  for(const item of cash?books:db.parties){
+  const items=cash?books:db.parties;
+  if(!uniqueEntryIds(items))throw new Error("장부 식별자가 누락되거나 중복됐습니다. 다시 조회하세요.");
+  if(!uniqueEntryIds(entries))throw new Error(invalidEntryIds);
+  if(!Array.isArray(activity))throw new Error("확정·취소 내역을 다시 조회하세요.");
+  const known=new Set(items.map(item=>item.id));
+  if(scope&&!known.has(scope))throw new Error("선택한 장부가 현재 목록에 없습니다. 다시 조회하세요.");
+  for(const item of items){
     if(scope&&item.id!==scope)continue;
+    if(cash&&(!balanceInteger(item.opening)||!tradeWeekday(item.opening_date)))
+      throw new Error("장부 기초일과 기초잔액을 확인하세요.");
     groups.set(item.id,{item,count:0,opening:cash?BigInt(item.opening):0n,
       balance:cash?BigInt(item.opening):0n,ar:0n,ap:0n,issues:[]});
   }
   const ledger=new Map(entries.map(e=>[e.id,e]));
   for(const e of entries){
-    if(e.state!=="posted"||!groups.has(e[key]))continue;
+    if(e.state==="draft")continue;
+    if(e.state!=="posted"||!Object.hasOwn(kinds,e.kind))throw new Error("전표 상태와 거래 구분을 확인하세요.");
+    const belongs=cash?cashChange(e.kind,0n)!==null:!["income","expense"].includes(e.kind);
+    if(belongs?!known.has(e[key]):e[key]!=null)
+      throw new Error(e.reference+" · "+(cash?"입출금 장부":"거래처 코드")+" 연결을 확인하세요.");
+    const row=groups.get(e[key]);
+    if(!row)continue;
+    const issue=balanceSourceError(e);
+    if(issue)throw new Error(e.reference+" · "+issue+" 확인 필요");
+    if(cash&&e.trade_date<row.item.opening_date)row.issues.push(e.reference+" · 장부 기초일 이전 거래");
     pending.set(e.id+"/1",e);
     if(e.reversal_id)pending.set(e.id+"/-1",e);
   }
   for(let i=activity.length-1;i>=0;i--){
-    const a=activity[i],e=ledger.get(a.id);
+    const a=activity[i],e=ledger.get(a?.id);
     if(!e)throw new Error("전표 원본을 확인할 수 없습니다. 다시 조회하세요.");
+    if(![1,-1].includes(a.factor)||!tradeWeekday(a.effective_on)||i&&a.effective_on>activity[i-1]?.effective_on)
+      throw new Error("확정·취소 구분과 반영일 순서를 확인하세요.");
     const row=groups.get(e[key]);
     if(!row)continue;
     const id=e.id+"/"+a.factor,ref=a.effective_on+" · "+e.reference;
@@ -7275,34 +7337,32 @@ export function verifyBalances(db,cash,scope=""){
       continue;
     }
     seen.add(id);
-    row.count++;
-    const factor=BigInt(a.factor),amount=BigInt(e.gross)*factor;
-    const net=amount-BigInt(e.credit_amount??0)*factor;
+    const {change,ar,ap}=applyBalanceLine(row,e,a.factor,cash);
     if((a.factor===1?e.trade_date:e.reversed_on)!==a.effective_on)row.issues.push(ref+" 반영일 확인");
     function check(label,value,expected){
-      if(value==null||BigInt(value)!==expected)
-        row.issues.push(ref+" "+label+" · 계산 "+money(expected)+"원 / 조회 "+(value==null?"없음":money(value)+"원"));
+      const difference=balanceDifference(label,value,expected);
+      if(difference)row.issues.push(ref+" "+difference);
     }
     if(cash){
-      const change=cashChange(e.kind,amount);
-      if(change===null){row.issues.push(ref+" 입출금 구분 확인");continue;}
-      row.balance+=change;
       check("입출금액",a.cash,change);
       check("장부 잔액",a.book_balance,row.balance);
     }else{
-      const ar=e.kind==="sale"?amount:["sale_return","receipt","sale_credit"].includes(e.kind)?-net:0n;
-      const ap=e.kind==="purchase"?amount:["purchase_return","payment","purchase_credit"].includes(e.kind)?-net:0n;
-      row.ar+=ar;
-      row.ap+=ap;
       check("미수 증감",a.ar,ar);
       check("미지급 증감",a.ap,ap);
       check("미수 잔액",a.ar_balance,row.ar);
       check("미지급 잔액",a.ap_balance,row.ap);
     }
   }
-  for(const [id,e] of pending)groups.get(e[key]).issues.push(e.reference+(id.endsWith("/1")?" 확정":" 취소")+" 반영 누락");
+  // A missing activity has no reliable position for a running check. It still
+  // belongs in the independent final total derived from posted originals.
+  for(const [id,e] of pending){
+    const row=groups.get(e[key]),posted=id.endsWith("/1");
+    row.issues.push(e.reference+(posted?" 확정":" 취소")+" 반영 누락");
+    applyBalanceLine(row,e,posted?1:-1,cash);
+  }
   if(cash)for(const row of groups.values()){
-    if(row.item.balance==null||BigInt(row.item.balance)!==row.balance)row.issues.push("최종 장부 잔액 확인");
+    const difference=balanceDifference("최종 장부 잔액",row.item.balance,row.balance);
+    if(difference)row.issues.push(difference);
   }
   return Array.from(groups.values());
 }
@@ -7318,7 +7378,7 @@ function balanceCheck(db,api,cash,scope){
     <div class="pickerFields"><select aria-label="계산할 장부"></select>
     <button type="button" data-calc>계산</button><button type="button" data-all>전체계산</button></div>
     <p role="status"></p><section></section>
-    <div class="buttons"><small>전 기간 확정·취소 내역 기준 · 전표와 잔액은 변경되지 않습니다.</small>
+    <div class="buttons"><small>전 기간 원전표의 확정·취소 기준입니다. 누락 건도 계산에 포함하며 장부는 변경하지 않습니다.</small>
     <button type="button" data-close>닫기</button></div>`;
   const pick=modal.querySelector("select"),calc=modal.querySelector("[data-calc]"),all=modal.querySelector("[data-all]");
   const status=modal.querySelector("[role=status]"),list=modal.querySelector("section");
@@ -7334,9 +7394,11 @@ function balanceCheck(db,api,cash,scope){
     try{
       const result=await api();
       if(!modal.open)return;
-      if(result.actor!==db.actor||!result.finance)throw new Error("장부 조회 권한을 확인하세요.");
-      choices(result,id);
+      if(result?.actor!==db.actor||!result.finance||!Array.isArray(result.permissions)||
+          !result.permissions.includes("erp_finance_view"))throw new Error("장부 조회 권한을 확인하세요.");
+      if(!validLedgerTimestamp(result.asOf))throw new Error("조회 시각을 확인할 수 없습니다. 다시 조회하세요.");
       const rows=verifyBalances(result,cash,id);
+      choices(result,id);
       const failed=rows.filter(r=>r.issues.length).length;
       const count=rows.reduce((n,r)=>n+r.count,0);
       status.textContent=historyTime(result.asOf)+" 기준 · "+rows.length+"개 장부 · "+money(count)+"건 · "+
@@ -7346,6 +7408,8 @@ function balanceCheck(db,api,cash,scope){
         <tbody>${rows.map(r=>reportRow([label(r.item),money(r.count),...(cash?[r.opening,r.balance]:[r.ar,r.ap]),
           r.issues.length?"확인 "+r.issues.length+"건":r.count?"일치":"거래 없음"],columns)+
           (r.issues.length?`<tr class="differences"><td colspan="5">${r.issues.map(esc).join("<br>")}</td></tr>`:"")).join("")}</tbody></table>`;
+      for(const cell of list.querySelectorAll("tbody tr:not(.differences) td:is(:nth-child(3),:nth-child(4))"))
+        markAmount(cell,cell.textContent);
     }catch(err){status.textContent=err.message;}
     finally{pick.disabled=all.disabled=false;calc.disabled=!pick.value;}
   }
@@ -7357,7 +7421,7 @@ function balanceCheck(db,api,cash,scope){
   modal.onclose=()=>modal.remove();
   document.body.append(modal);
   modal.showModal();
-  run(pick.value);
+  run(scope||"");
 }
 
 // Positive, whole-won manual item only. No rate is applied while typing a voucher.

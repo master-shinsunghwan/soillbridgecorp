@@ -1439,6 +1439,8 @@ body:has(#daybook:not([hidden])) #moneyTitle{position:sticky;top:0;z-index:1}
 #balanceCheck :is(td,th){padding:8px;text-align:right;white-space:normal;overflow-wrap:anywhere}
 #balanceCheck :is(td,th):first-child{text-align:left;width:36%}
 #balanceCheck .differences td{color:var(--red);background:var(--soft);line-height:1.65}
+#balanceCheck tr td[data-amount]:nth-child(n){text-align:right;font-variant-numeric:tabular-nums}
+#balanceCheck tr td[data-amount]:nth-child(4),#balanceCheck tr td[data-label="미수 잔액"]{font-weight:750}
 #balanceCheck .buttons small{flex:1;line-height:1.6}
 @media screen and (max-width:760px){
  #balanceCheck[open]{display:flex;flex-direction:column}
