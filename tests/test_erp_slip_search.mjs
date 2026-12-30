@@ -9371,7 +9371,7 @@ import {renewalPreview,renewalChange,renewalSourceError,filterRenewals} from "..
   assert.deepEqual(renewalChange({price:0},1000),{label:"비교 불가"});
   assert.equal(renewalChange({price:1000},0).label,"단가 미확인");
   const opts={party:"s",side:"sale",priceOnly:true,includeNew:true};
-  const item={id:"i",sku_id:"p",party_id:"s",side:"sale",price:1810,quantity:4,active:true,alias:"전용팬",revision:1};
+  const item={id:"i",sku_id:"p",party_id:"s",side:"sale",price:1810,quantity:4,active:true,suspended:false,alias:"전용팬",revision:1};
   const entry={id:"e",sku_id:"p",party_id:"s",party_code:"S1",kind:"sale",state:"posted",quantity:10,serial:44,
     price:2961,gross:32570,tax:2960,reviewed_amount:32571,reference:"V-1",balju_order:"S-101",balju_line:"A-1"};
   const extra={...entry,id:"e2",sku_id:"k",serial:42,reference:"V-2",balju_order:"S-1010",balju_line:"A-10"};
@@ -9400,6 +9400,31 @@ import {renewalPreview,renewalChange,renewalSourceError,filterRenewals} from "..
   assert.match(verify({privateItems:[item,{...item,id:"second"}]}),/중복/);
   assert.match(verify({privateItems:[{...item,revision:2}]}),/전용 조건/);
   assert.match(verify({privateBooks:[{party_id:"s",side:"sale",enabled:false}]}),/중지/);
+  const book={party_id:"s",side:"sale",enabled:true,revision:2};
+  const checked={...finance,privateBooks:[book]};
+  const apply=privateBooks=>renewalSourceError({...db,finance:checked},
+    {...db,finance:{...finance,privateBooks}},opts,pane);
+  assert.equal(apply([book]),"");
+  for(const books of [[null],[book,book],[{...book,enabled:1}],[{...book,revision:0}],
+      [{...book,revision:undefined}],[],[{...book,revision:4}]])
+    assert.match(apply(books),/전용품목장/);
+  assert.match(verify({privateBooks:[book]}),/전용품목장/);
+  assert.equal(verify({privateBooks:[{...book,side:"purchase",enabled:false}]}),"");
+  for(const change of [{suspended:undefined},{suspended:null},{active:undefined},{active:1},
+      {suspended:true},{revision:0},{quantity:0},{sku_id:""},{alias:" "},{price:undefined}]){
+    const patch={privateItems:[{...item,...change}]};
+    const result=renewalPreview({...finance,...patch},opts);
+    assert.equal(result.rows.length,0);
+    assert.match(result.error,/전용품목/);
+    assert.match(verify(patch),/전용품목/);
+  }
+  assert.equal(verify({privateItems:[item,{...item,id:"b",side:"purchase",suspended:undefined}]}),"");
+  assert.equal(verify({privateItems:[item,{...item,id:"c",party_id:"other",suspended:true}]}),"");
+  assert.match(verify({products:[...finance.products,{id:"dup",code:"PAN"}]}),/품목 정보/);
+  for(const code of [undefined,"",null," ",5])
+    assert.match(verify({products:[finance.products[0],{...finance.products[1],code}]}),/품목 정보/);
+  assert.match(verify({entries:[{...entry,reviewed_amount:32570},extra,ret,pending]}),/최근 전표/);
+  console.log("PASS private renewal rejects missing availability and changed book revisions within the selected ledger");
   assert.match(renewalSourceError(db,{...db,actor:2},opts,pane),/사용자/);
   assert.match(renewalSourceError(db,{...db,parties:[{...db.parties[0],code:"S2"}]},opts,pane),/거래처/);
   for(const problem of [[{...entry,reviewed_amount:99},extra],[entry,extra,{...ret,quantity:11}]]){

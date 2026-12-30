@@ -5763,6 +5763,8 @@ export function renewalCandidates(finance,{party,side,includeNew,priceOnly}){
     const qty=priceOnly?(item?.quantity??1):source.quantity;
     if(item&&item.price===source.price&&item.quantity===qty){unchanged++;continue;}
     if(BigInt(qty)*BigInt(source.price)>999999999999n){exceeded++;continue;}
+    if(typeof product.code!=="string"||!product.code.trim())
+      return {...empty,error:"품목 정보에서 코드를 확인할 수 없습니다. 다시 조회하세요."};
     rows.push({source,product,item,qty});
   }
   rows.sort((a,b)=>a.product.code.localeCompare(b.product.code,"ko",{numeric:true}));
@@ -5782,22 +5784,47 @@ export function renewalChange(item,price){
   return {label:positive?"인상":"인하",detail:(positive?"+":"")+money(delta)+"원 · "+percent};
 }
 
+// A book without an explicit setting starts at revision zero. A disabled
+// book can be re-enabled while the dialog is open, so compare revisions too.
+function renewalBookRevision(finance,{party,side}){
+  const books=finance?.privateBooks;
+  if(!Array.isArray(books)||books.some(b=>!b))return null;
+  const matches=books.filter(b=>b.party_id===party&&b.side===side);
+  if(!matches.length)return 0;
+  const [book]=matches;
+  if(matches.length!==1||typeof book.enabled!=="boolean")return null;
+  if(!book.enabled)return -1;
+  return Number.isSafeInteger(book.revision)&&book.revision>0?book.revision:null;
+}
+
 export function renewalPreview(finance,options){
   const invalid=error=>({rows:[],error});
   if(!uniqueEntryIds(finance?.entries))return invalid(invalidEntryIds);
-  if(!uniqueEntryIds(finance.products)||!uniqueEntryIds(finance.privateItems)||!Array.isArray(finance.privateBooks))
+  const revision=renewalBookRevision(finance,options);
+  if(!uniqueEntryIds(finance.products)||!uniqueEntryIds(finance.privateItems)||revision===null)
     return invalid("품목대장과 전용품목장 정보를 확인할 수 없습니다. 다시 조회하세요.");
+  if(revision<0)return invalid("사용 중지된 전용품목장입니다.");
+  const products=uniqueRowsById(finance.products),codes=uniqueRowsByKey(finance.products,"code");
   const existing=new Set();
   for(const item of finance.privateItems){
     if(item.party_id!==options.party||item.side!==options.side)continue;
+    if(typeof item.active!=="boolean"||typeof item.suspended!=="boolean")
+      return invalid("전용품목 사용 상태를 확인할 수 없습니다. 장부를 다시 조회하세요.");
     if(existing.has(item.sku_id)||item.suspended)
       return invalid("전용품목이 중복되거나 사용 중지되었습니다. 장부를 다시 조회하세요.");
-    if(item.active&&(!Number.isSafeInteger(item.quantity)||item.quantity<=0||!Number.isSafeInteger(item.revision)))
+    if(!products.has(item.sku_id))return invalid("전용품목의 품목 정보를 다시 확인하세요.");
+    if(item.active&&(!Number.isSafeInteger(item.quantity)||item.quantity<1||item.quantity>99999999||
+        !Number.isSafeInteger(item.revision)||item.revision<1))
       return invalid("기존 전용품목의 수량과 변경 차수를 확인하세요.");
+    if(item.active&&(typeof item.alias!=="string"||!item.alias.trim()||
+        !Number.isSafeInteger(item.price)||item.price<1||item.price>999999999999))
+      return invalid("기존 전용품목의 별칭과 단가를 확인하세요.");
     existing.add(item.sku_id);
   }
   const result=renewalCandidates(finance,options);
   if(!result.rows.length)return result;
+  if(result.rows.some(({product})=>codes.get(product.code)!==product))
+    return invalid("품목 정보에 누락되거나 중복된 코드가 있습니다. 다시 조회하세요.");
   const review=draftReturnReview(finance);
   // Do not fall back to an older price if the most recent line is incomplete.
   result.excluded=[];
@@ -5830,6 +5857,8 @@ export function renewalSourceError(db,fresh,options,selected){
   if(!tradePartyMatches(db,fresh,party,side))return "거래처 정보가 변경되었습니다. 장부를 다시 조회하세요.";
   const review=renewalPreview(fresh.finance,options);
   if(review.error)return review.error;
+  if(renewalBookRevision(db.finance,options)!==renewalBookRevision(fresh.finance,options))
+    return "전용품목장 설정이 변경되었습니다. 장부를 다시 조회하세요.";
   const current=new Map(review.rows.map(row=>[row.product.id,row]));
   for(const row of selected){
     const {product,source,item}=row,next=current.get(product.id);
