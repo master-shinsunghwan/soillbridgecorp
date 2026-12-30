@@ -8442,7 +8442,7 @@ import {returnStockSource} from "../static/erp/ledger.js";
   for(const link of ["movement_id","balju_line","balju_order","balju_link"])
     assert.equal(returnStockSource({[link]:"x"}),"연동");
 }
-import {manualWarehouseHint,unselectedStockHint,manualWarehouseReset,manualWarehouseResetText,returnWarehouseHint,returnStockDecision,returnSplitRows} from "../static/erp/ledger.js";
+import {warehouseStockAlert,manualWarehouseHint,unselectedStockHint,manualWarehouseReset,manualWarehouseResetText,returnWarehouseHint,returnStockDecision,returnSplitRows} from "../static/erp/ledger.js";
 {
   const s={id:"A",warehouse:"본창고",unit:"개",actual:14,available:5,reserved:9,held:0,blocked:0,safety:0};
   const view=(qty,kind="sale",stock=s)=>unselectedStockHint([stock],kind,qty);
@@ -8528,6 +8528,32 @@ import {manualWarehouseHint,unselectedStockHint,manualWarehouseReset,manualWareh
   assert.match(warning,/창고1 · 실재고 1,001개 · 판매가능 1개[\s\S]*외 1곳/);
   assert.equal(rows[0].id,"0");
   console.log("PASS manual warehouse comparison excludes selected shortage and keeps stock order");
+}
+{
+  const base={id:"a",warehouse:"본창고",unit:"개",actual:11,available:1,reserved:10,held:0,blocked:0,safety:0};
+  const other={...base,id:"b",warehouse:"보조",available:2,actual:12};
+  const safety={...other,id:"c",warehouse:"제3창고",available:-1,safety:3};
+  const negative={...base,id:"d",warehouse:"제4창고",actual:-1,available:-1,reserved:0};
+  const list=[base,other,safety,negative];
+  const alert=(id="",qty="",kind="sale")=>warehouseStockAlert(list,id,kind,qty);
+  assert.match(alert(),/실재고 음수.*제4창고 · 실재고 -1개/);
+  assert.match(alert("d","","purchase"),/실재고 음수/);
+  assert.equal(alert("b","2"),"");
+  assert.equal(alert("a","3","purchase"),"");
+  assert.equal(alert("a","1"),"");
+  assert.match(alert("a","3"),/판매가능 1개.*2개 부족/);
+  assert.match(alert("c"),/판매가능 음수/);
+  assert.doesNotMatch(alert("c"),/실재고 음수/);
+  assert.match(alert("c","3"),/판매가능 -1개.*4개 부족/);
+  assert.equal(alert("c","3","purchase_return"),"");
+  for(const qty of ["","0","0.2","e","100000000","-2","2"])assert.equal(warehouseStockAlert([base,other],"","sale",qty),"");
+  assert.match(warehouseStockAlert([base,other],"","sale","3"),/한 창고.*3개.*최대 2개/);
+  assert.equal(warehouseStockAlert([base,other],"","purchase","3"),"");
+  assert.equal(warehouseStockAlert([],"","sale","3"),"");
+  assert.match(warehouseStockAlert([{...base,available:null}],"a","sale","3"),/재고 수량 확인/);
+  assert.match(warehouseStockAlert([{...base,available:5}],"a","sale","3"),/재고 수량 확인/);
+  assert.deepEqual(list.map(w=>w.id),["a","b","c","d"]);
+  console.log("PASS manual stock warnings distinguish actual negatives, safety deficits and unsplit warehouse quantities");
 }
 import {manualKitAvailability,warehouseKitCapacity,manualKitRequirements,manualSharedParts} from "../static/erp/ledger.js";
 {
