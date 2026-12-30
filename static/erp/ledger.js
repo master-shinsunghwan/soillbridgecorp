@@ -5339,7 +5339,8 @@ function quickTrade(db,cash,source,choose,startNew,products,{switchBook,date,dat
       try{
         fresh=await api();
         if(!modal.open)return;
-        const error=priceAccessError(db,fresh)||linkReviewError(fresh.finance);
+        const error=priceAccessError(db,fresh)||linkReviewError(fresh.finance)||
+          entryListError(db.finance,fresh.finance,{automatic:true,numbered:true});
         const now=!error&&recentQuickParty(fresh);
         if(!now||now.partyId!==recent.partyId||now.kind!==recent.kind||now.code!==recent.code||now.name!==recent.name){
           status.textContent=error||"최근 거래처 또는 구분이 바뀌었습니다. 새로고침 후 다시 확인하세요.";
@@ -5372,7 +5373,8 @@ function quickTrade(db,cash,source,choose,startNew,products,{switchBook,date,dat
     try{
       const fresh=await api();
       if(!modal.open||!current())return;
-      const error=copySourceError(fresh,db,r,cash)||copyReviewError(db,fresh,[r]);
+      const error=copySourceError(fresh,db,r,cash)||copyReviewError(db,fresh,[r])||
+        entryListError(db.finance,fresh.finance,{numbered:!!fastEntry});
       if(error){
         if(fresh?.actor===actor&&Array.isArray(fresh.finance?.entries)&&!copyableSlip(uniqueRecord(fresh.finance.entries,id),cash)){
           if(preview?.id===id)clearPreview();
@@ -9329,15 +9331,49 @@ function sharedListAccessError(db,fresh,viewOnly){
     "":"사용자 또는 권한이 변경되었습니다. 다시 로그인해 주세요.";
 }
 
+function descriptionRowsValid(rows){
+  return Array.isArray(rows)&&rows.every(r=>typeof r?.template==="string"&&r.template.trim()&&
+    descriptionKinds.includes(r.kind)&&typeof r.name==="string"&&r.name.trim()&&
+    typeof r.body==="string"&&r.body.trim()&&!r.body.startsWith("?")&&typeof r.retired==="boolean"&&
+    (r.keywords==null||typeof r.keywords==="string"));
+}
+
+// A preflight must keep the category key, its current version and the
+// numbered description list together. Never combine two register reads.
+export function entryListError(previous,current,{automatic=false,numbered=false}={}){
+  const categories=current?.slipCategories;
+  if(!categoryRevisionPlan(previous.slipCategories||[],[],categories))
+    return "거래범주 목록을 확인하지 못했습니다. 다시 조회하세요.";
+  if(automatic){
+    const defaults=current.partyAutoCategories,inactive=current.partyInactiveCategories;
+    const active=new Set(categories.filter(c=>c.kind==="memo"&&!c.retired).map(c=>c.category));
+    if(!defaults||typeof defaults!=="object"||Array.isArray(defaults)||
+        !Array.isArray(inactive)||inactive.some(id=>!id||typeof id!=="string"||Object.hasOwn(defaults,id))||
+        Object.entries(defaults).some(([id,key])=>!id||!active.has(key)))
+      return "거래처 자동범주를 확인하지 못했습니다. 다시 조회하세요.";
+  }
+  if(!numbered)return "";
+  const rows=current.slipDescriptions;
+  const message="적요 목록을 확인하지 못했습니다. 다시 조회하세요.";
+  if(!descriptionRowsValid(rows)||!uniqueEntryIds(rows,"template")||
+      rows.some(r=>!Number.isSafeInteger(r.revision)||r.revision<1))return message;
+  const templates=new Map(rows.map(r=>[r.template,r]));
+  for(const old of previous.slipDescriptions||[]){
+    const row=templates.get(old.template);
+    if(!row||row.kind!==old.kind||row.revision<old.revision||
+        row.revision===old.revision&&(row.name!==old.name||row.body!==old.body||
+          row.retired!==old.retired||(row.keywords??"")!==(old.keywords??"")))return message;
+  }
+  return "";
+}
+
 export async function checkDescriptions(db,api,viewOnly=false){
   try{
     const fresh=await api();
     const error=sharedListAccessError(db,fresh,viewOnly);
     if(error)return {error};
     const rows=fresh.finance?.slipDescriptions;
-    if(Array.isArray(rows)&&rows.every(r=>r?.template&&descriptionKinds.includes(r.kind)&&
-        typeof r.name==="string"&&typeof r.body==="string"&&typeof r.retired==="boolean"&&
-        (r.keywords==null||typeof r.keywords==="string")))return {rows};
+    if(descriptionRowsValid(rows))return {rows};
   }catch{}
   return {error:"적요를 확인하지 못했습니다. 다시 시도하세요."};
 }
@@ -19283,7 +19319,8 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     if(!button.getClientRects().length||db!==snapshot||selected?.id!==original.id||
       writing||document.querySelector("dialog[open]"))return;
     if(held&&document.activeElement===document.body)button.focus({preventScroll:true});
-    const error=fresh?copySourceError(fresh,snapshot,original,cash)||copyReviewError(snapshot,fresh,[original]):
+    const error=fresh?copySourceError(fresh,snapshot,original,cash)||copyReviewError(snapshot,fresh,[original])||
+      entryListError(snapshot.finance,fresh.finance):
       "원전표를 확인하지 못했습니다. 다시 시도하세요.";
     if(error){
       missingSource(error);
@@ -19392,7 +19429,8 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     if(op==="plan"&&selected)return planEditor(db,selected,api,refresh);
     if(op==="register"&&!isCash())return statementRegister(db,view,api,refresh,null,null,{
       prepare:sales=>canWrite()&&!isCash()&&statementCopySource(db,sales),
-      verify:statementCopyError,
+      verify:(before,fresh,lines)=>statementCopyError(before,fresh,lines)||
+        entryListError(before.finance,fresh.finance,{automatic:lines.length>1,numbered:lines.length>1}),
       open:(lines,copySnapshot)=>openForm("copySlip",{original:lines[0],statementCopy:lines,copySnapshot})
     });
     if(op==="documents")return documents(db,view,api);
@@ -19428,6 +19466,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     quickPicker?.close();
     // Recent-party entry rechecks the books like a copy but starts with a blank trade.
     const entrySnapshot=copySnapshot||quickPicker?.recentSnapshot;
+    const entryFinance=(entrySnapshot||db).finance;
     let r=original||favorite||selected;
     if((op==="settle"||op==="credit")&&invalidBooking(r))return missingSource(bookingMismatch);
     if(op==="settle"&&!quickDay){
@@ -19608,7 +19647,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       const memoNumber=quickDay&&direct?'<button type="button" id="memoNumber" data-memo-number aria-live="polite" tabindex="-1" hidden></button>':"";
       html+=quickDay?memo+memoNumber+amounts+total:(referenceLast?amounts+sourceTotal:reference)+memo;
       if(!source&&!shipment){
-        const groups=(db.finance.slipCategories||[]).filter(c=>!c.retired);
+        const groups=(entryFinance.slipCategories||[]).filter(c=>!c.retired);
         html+='<label>거래범주<select name="slipCategory"><option value="">지정 안 함</option>'+
           opts(groups.map(c=>[c.id,categoryLabel(c)]))+'</select></label>';
       }
@@ -19960,7 +19999,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     if(quickDay&&draft)$("moneyFields").append(quickTodayButton(db,api,()=>form.elements.date.value));
     if(regular)form.elements.date.dataset.manualDay="";
     if(fromMoves)$("moneyTitle").textContent="재고 수불부 · 수기 거래 입력";
-    const applyBookCategory=form.elements.slipCategory&&bindVoucherCategories(form.elements.slipCategory,db.finance,()=>showRepeatWarning(),async()=>{
+    const applyBookCategory=form.elements.slipCategory&&bindVoucherCategories(form.elements.slipCategory,entryFinance,()=>showRepeatWarning(),async()=>{
       if(writing)return null;
       const fresh=await api();
       if(writing||priceAccessError(db,fresh))return null;
@@ -21077,7 +21116,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     const updatePayment=form.elements.planBook?bindPaymentFields(true,null,planDb):null;
     const planBalance=form.querySelector("[data-plan-balance]");
     const updateDue=batch&&$("setDuePlan")?bindDueDraft(form,payload,batch,db):null;
-    const updateDescription=$("findDescription")?bindDescription(form,db,api,terms,reviewSide):null;
+    const updateDescription=$("findDescription")?bindDescription(form,historyDb,api,terms,reviewSide):null;
     const proof=form.elements.noProof;
     let proofState=null;
     if(proof)proof.oninput=()=>{proofState.checked=proof.checked;};
@@ -21148,7 +21187,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       if(!panel)return;
       repeatMessage=message;
       const primary=form.elements.slipCategory?.value;
-      const change=message&&repeatedCategoryChange(previousDraft,db.finance.slipCategories||[],
+      const change=message&&repeatedCategoryChange(previousDraft,entryFinance.slipCategories||[],
         primary?[primary,...extraCategoryIds(form)]:[]);
       const text=change?message+" "+change:message;
       panel.hidden=!message;
@@ -21434,8 +21473,8 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         if(purchases)purchases.hidden=missing||charge||f.kind.value!=="purchase";
         if(orders)orders.hidden=missing||charge||f.kind.value!=="sale";
         if(manual){
-          const inactive=db.finance.partyInactiveCategories?.includes(f.party.value);
-          if(applyBookCategory)applyBookCategory(f.party.value,db.finance.partyAutoCategories?.[f.party.value],"거래처",inactive);
+          const inactive=entryFinance.partyInactiveCategories?.includes(f.party.value);
+          if(applyBookCategory)applyBookCategory(f.party.value,entryFinance.partyAutoCategories?.[f.party.value],"거래처",inactive);
           else{
             let warning=form.querySelector("[data-inactive-party-category]");
             if(inactive&&!warning){

@@ -2716,7 +2716,35 @@ import {quickQuantityEdit,canUndoQuickQuantity,quickQuantityAmounts,amountShortc
     assert.equal(entered(patch),null);
   console.log("PASS explicit VAT entered before the trade fields are complete");
 }
-import {calculatorAmount,calculatorKey,categoryPrefix,categoryPickerRevision,categoryRevisionPlan,checkCategories,saveCategory,itemDescription,manualAmounts,slipNumberPaste,manualBatchRoom,matchingDescriptions,linkedDescriptionKind,numberedDescription,paymentBooks,plannedBookChoices,firstPaymentDay,bookCategoryVersion,descriptionSearchTerm} from "../static/erp/ledger.js";
+import {calculatorAmount,calculatorKey,categoryPrefix,categoryPickerRevision,categoryRevisionPlan,entryListError,checkCategories,saveCategory,itemDescription,manualAmounts,slipNumberPaste,manualBatchRoom,matchingDescriptions,linkedDescriptionKind,numberedDescription,paymentBooks,plannedBookChoices,firstPaymentDay,bookCategoryVersion,descriptionSearchTerm} from "../static/erp/ledger.js";
+{
+  const c={category:"M",id:"v1",name:"영업",kind:"memo",revision:1,retired:false};
+  const t={template:"T",revision:1,kind:"sale",name:"배송",body:"문구",retired:false};
+  const before={slipCategories:[c],slipDescriptions:[t],partyAutoCategories:{P:"M"},partyInactiveCategories:[]};
+  const check=patch=>entryListError(before,{...before,...patch},{automatic:true,numbered:true});
+  const updated={...c,id:"v2",revision:2,name:"거래"};
+  const more={...c,category:"N",id:"other"};
+  const retired={...updated,retired:true};
+  assert.equal(check({}),"");
+  assert.equal(check({slipCategories:[updated,more],partyAutoCategories:{P:"N"}}),"");
+  assert.equal(check({slipCategories:[retired],partyAutoCategories:{},partyInactiveCategories:["P"]}),"");
+  assert.equal(check({partyAutoCategories:{}}),"");
+  for(const slipCategories of [null,[],[c,c],[{...c,name:"변경"}],[{...updated,id:c.id}],[c,{...more,id:c.id}]])
+    assert.match(check({slipCategories}),/거래범주/);
+  for(const patch of [{partyAutoCategories:null},{partyAutoCategories:{P:"N"}},{partyInactiveCategories:["P"]},
+    {slipCategories:[retired]},{slipCategories:[c,{...more,kind:"budget"}],partyAutoCategories:{P:"N"}}])
+    assert.match(check(patch),/자동범주/);
+  assert.equal(entryListError(before,{slipCategories:[updated]}),"");
+  console.log("PASS entry preflight keeps category versions, party defaults and retired keys consistent");
+  const next={...t,revision:2,body:"새 문구"};
+  assert.equal(check({slipDescriptions:[next,{...t,template:"new"}]}),"");
+  assert.equal(check({slipDescriptions:[{...next,retired:true}]}),"");
+  for(const slipDescriptions of [null,[],[t,t],[{...next,kind:"purchase"}],[{...next,revision:1}],
+    [{...next,body:" "}],[t,{...t,template:42}],[{...t,keywords:"변경"}],[{...t,revision:0}]])
+    assert.match(check({slipDescriptions}),/적요/);
+  assert.match(entryListError({...before,slipDescriptions:[next]},before,{numbered:true}),/적요/);
+  console.log("PASS numbered descriptions accept new revisions and reject incomplete, stale or ambiguous lists");
+}
 {
   assert.equal(descriptionSearchTerm(" ? ",true,true,false),"?");
   assert.equal(descriptionSearchTerm("? 택배 ",false,false,false),"택배");
