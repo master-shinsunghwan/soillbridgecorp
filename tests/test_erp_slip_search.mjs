@@ -921,8 +921,10 @@ import {audit as auditRoundedSale} from "../static/erp/balju.js";
 }
 {
   const item={id:"i",sku_id:"p",kind:"sale",party_id:"A",freight_key:"K",booking_batch:"B",state:"draft",reviewed_freight:3200,
+    source_shipped:"2026-12-28",combined_approved:true,exclusive_delivery:false,
     original_booking:{fee:3100},balju_order:"O",balju_line:"1"};
-  const fee={...item,id:"f",sku_id:null,gross:3200,cost_type:"shipping",reference:"K",original_booking:null,balju_order:null,balju_line:null};
+  const fee={...item,id:"f",sku_id:null,gross:3200,price:3200,tax:0,quantity:1,cost_type:"shipping",
+    reference:"K",exclusive_delivery:null,original_booking:null,balju_order:null,balju_line:null};
   const other=[{party_id:"P"},{kind:"purchase"},{booking_batch:"C"},{state:"discarded"},
     {freight_key:"Z"}].map(o=>({...fee,...o}));
   assert.equal(dispatchEvidence(item,other).missing,true);
@@ -10441,9 +10443,11 @@ const data=slipIndex(finance);
 import {dispatchFreightIndex,slipOrigin} from "../static/erp/desktop.js";
 {
   const item={...sale,party_id:"A",state:"posted",booking_batch:"B",balju_order:"SO-2",balju_line:"U2",
+    source_shipped:"2026-12-28",combined_approved:true,exclusive_delivery:false,
     freight_key:"F2",original_booking:{fee:3100},reviewed_freight:3900};
   const other={...item,id:"s2",balju_line:"U3",reference:"TEST-03"};
   const fee={id:"f",party_id:"A",kind:"sale",state:"posted",booking_batch:"B",reference:"F2",
+    source_shipped:item.source_shipped,combined_approved:true,
     freight_key:"F2",cost_type:"shipping",reviewed_freight:3900,gross:3900,quantity:1,price:3900,tax:0,memo:"별도 비용"};
   const refund={id:"refund",party_id:"A",kind:"sale_return",state:"posted",reference:"R",target_id:"f",gross:3900};
   const rows=[item,other,fee,refund];
@@ -10506,6 +10510,30 @@ import {dispatchFreightIndex,slipOrigin} from "../static/erp/desktop.js";
   assert.equal(dispatchFreightIndex([item,fee,{...other,balju_order:"SO-3"}]).size,0);
   assert.equal(dispatchFreightIndex([item,fee,{...fee,id:"dup"}]).size,0);
   assert.equal(dispatchFreightIndex([fee]).size,0);
+  const blocked=group=>{
+    assert.equal(dispatchFreightIndex(group).size,0);
+    for(const row of group){
+      const detail=dispatchEvidence(row,group);
+      assert.equal(detail.conflict,true);
+      assert.deepEqual(detail.links,[]);
+    }
+  };
+  for(const patch of [{balju_line:"U2"},{balju_line:"u2"},{balju_line:" "},{id:item.id},
+      {source_shipped:"2026-12-27"},{source_shipped:null},{combined_approved:false},
+      {combined_approved:1},{exclusive_delivery:true},{exclusive_delivery:undefined}])
+    blocked([item,{...other,...patch},fee]);
+  for(const patch of [{source_shipped:null},{combined_approved:undefined},{price:3000},{quantity:2},{tax:1}])
+    blocked([item,other,{...fee,...patch}]);
+  const single=[item,fee].map(r=>({...r,combined_approved:false}));
+  assert.equal(dispatchFreightIndex(single).get("f").freightOrder,"SO-2");
+  blocked([...single,{...other,combined_approved:false}]);
+  blocked(single.map(r=>({...r,source_shipped:"2026-02-30"})));
+  for(const patch of [{state:"draft"},{reversal_id:"rev"},{state:"discarded"}]){
+    const parcel=[fee,item,{...other,...patch}];
+    assert.equal(dispatchFreightIndex(parcel).get("f").freightOrder,"SO-2");
+    assert.equal(dispatchEvidence(fee,parcel).links.length,patch.state==="discarded"?1:2);
+  }
+  console.log("PASS freight links require unique order lines, a common shipment date and matching parcel approval");
   for(const group of [[item,fee,{...other,balju_order:"SO-3"}],[item,fee,{...fee,id:"dup"}],
       [item,{...fee,gross:3200}],[item,{...fee,reference:"X"}],[fee],[item,{...fee,reviewed_freight:3200}]]){
     for(const row of group){
@@ -10521,6 +10549,9 @@ import {dispatchFreightIndex,slipOrigin} from "../static/erp/desktop.js";
   const recheck=next=>voucherCatalogChange(fee,sourceCatalog(rows),sourceCatalog(next));
   assert.equal(recheck([fee,other,{...item,remaining:3},refund]),"");
   assert.match(recheck([fee,item,{...other,id:item.id}]),/택배비 연결/);
+  for(const patch of [{quantity:77},{price:123456},{tax:789},{state:"draft"},{reference:"other-ref"},
+      {movement_id:"changed"},{source_shipped:"2026-12-29"}])
+    assert.match(recheck([fee,item,{...other,...patch}]),/택배비 연결/);
   assert.match(recheck([fee,item,{...other,original_booking:{...other.original_booking,fee:1111}}]),/택배비 연결/);
   assert.match(recheck([fee,item,other,{...fee,booking_batch:"other"}]),/택배비 연결/);
   assert.equal(recheck([item,other,fee,{...other,booking_batch:"new",id:"s3"}]),"");

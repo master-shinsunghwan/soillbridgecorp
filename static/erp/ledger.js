@@ -2616,7 +2616,7 @@ export function voucherCatalogChange(row,before,after){
         lines.size!==current.links.length||
         current.links.some(e=>{
           const old=lines.get(e.id);
-          return !old||!sameBookingBasis(old,e)||old.balju_line!==e.balju_line||old.sku_id!==e.sku_id||
+          return !old||old.state!==e.state||!sameVoucherFields(old,e)||
             old.reversal_id!==e.reversal_id||!matches(e.sku_id,before.finance.products,after.finance.products,["code","unit"]);
         }))return "원전표의 주문 또는 택배비 연결 내역이 변경되었거나 확인되지 않습니다.";
   }
@@ -16204,7 +16204,12 @@ function freightAdjustment({adjustment}){
 
 const dispatchConflict="택배비 연결 확인 필요 · 주문번호와 택배비 전표를 대조하세요.";
 
-function dispatchReturnHTML(original,entries,showOrder=true){
+function dispatchProductLabel(e,products){
+  return "주문행 "+esc(e.balju_line)+" · "+esc(products.get(e.sku_id)||"품목 미확인")+
+    " × "+(Number.isSafeInteger(e.quantity)&&e.quantity>0?money(e.quantity):"수량 미확인");
+}
+
+function dispatchReturnHTML(original,entries,products,showOrder=true){
   const info=dispatchEvidence(original,entries);
   if(!info)return "";
   if(info.conflict)return '<small class="baljuWarning" data-return-dispatch>'+dispatchConflict+'</small>';
@@ -16212,7 +16217,7 @@ function dispatchReturnHTML(original,entries,showOrder=true){
   const parts=showOrder&&original.balju_line?[esc(orderReference(original))]:[];
   if(original.cost_type==="shipping"){
     parts.push(esc(order),"택배비만 감액 · 상품 수량 변경 없음");
-    if(links.length)parts.push("주문행 "+links.map(e=>esc(e.balju_line)).join(", "));
+    for(const e of links)parts.push(dispatchProductLabel(e,products)+(e.reversal_id?" (취소)":e.state==="draft"?" (초안)":""));
   }else if(fee===null)parts.push("단독상품 · 매입 택배비 없음");
   else if(fee===0)parts.push("검토 택배비 "+amountHTML(0,true));
   else{
@@ -16226,19 +16231,26 @@ function dispatchReturnHTML(original,entries,showOrder=true){
     parts.filter(Boolean).join(" · ")+"</small>";
 }
 
-function dispatchHTML(info,navigate=false){
+function dispatchHTML(info,products,navigate=false){
   if(!info)return "";
   if(info.conflict)return '<div class="finlines linkedTrades" data-dispatch-evidence><strong class="baljuWarning">'+dispatchConflict+'</strong></div>';
   const {row,order,own,fee,missing,links}=info;
   const original=row.original_booking;
   const parts=["출고 검토",esc(row.source_shipped),esc(order),esc(row.balju_line)];
   if(original){
-    const reviewed=row.reviewed_amount??row.gross,unit=reviewed/row.quantity,diff=reviewed-original.amount;
+    const before=bookingReviewAmount(row),reviewed=before===undefined?row.gross:before;
     const terms=(qty,price)=>money(qty)+" × "+amountHTML(price,true);
-    if(original.qty!==row.quantity||original.unit!==unit){
-      parts.push("원본(세포함) "+terms(original.qty,original.unit)+" → 검토 "+terms(row.quantity,unit),
-        "상품 차액 "+amountHTML((diff>0?"+":"")+diff,true));
-    }else parts.push("원본 일치(세포함) "+terms(row.quantity,unit));
+    if(![original.qty,original.unit,original.amount,row.quantity,reviewed].every(n=>Number.isSafeInteger(n)&&n>0)||
+        original.qty*original.unit!==original.amount||reviewed%row.quantity){
+      parts.push('<strong class="baljuWarning">원본 수량·단가와 검토액 확인 필요</strong>');
+    }else{
+      const unit=reviewed/row.quantity,diff=reviewed-original.amount;
+      const rounded=reviewed!==row.gross;
+      if(original.qty!==row.quantity||original.unit!==unit){
+        parts.push("원본(세포함) "+terms(original.qty,original.unit)+" → 검토 "+terms(row.quantity,unit),
+          (rounded?"검토 차액(반올림 전) ":"상품 차액 ")+amountHTML((diff>0?"+":"")+diff,true));
+      }else parts.push((rounded?"검토 수량·단가 원본 일치(세포함, 반올림 전) ":"원본 일치(세포함) ")+terms(row.quantity,unit));
+    }
   }
   if(row.combined_approved)parts.push("합포 확인");
   if(fee===null)parts.push("단독상품 · 매출에만 택배비 적용");
@@ -16250,8 +16262,8 @@ function dispatchHTML(info,navigate=false){
     if(missing)parts.push('<strong class="baljuWarning">택배비 전표 없음</strong>');
   }
   const related=links.map((e,i)=>{
-    const label=(e.cost_type?"택배비":"품목 "+esc(e.balju_line))+" "+
-      (e.reversal_id?"취소":e.state==="draft"?"초안":"확정")+" "+amountHTML(e.gross,true);
+    const product=e.cost_type?"택배비":dispatchProductLabel(e,products);
+    const label=product+(e.cost_type?" ":" · ")+(e.reversal_id?"취소":e.state==="draft"?"초안":"확정")+" "+amountHTML(e.gross,true);
     return navigate?'<button type="button" data-dispatch-link="'+i+'">'+label+' 열기</button>':"<span>"+label+"</span>";
   });
   return '<div class="finlines linkedTrades" data-dispatch-evidence><span>'+
@@ -17301,8 +17313,8 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       <div class="finlines">${lines.filter(([,v])=>v).map(([k,v])=>`<span>${k}　<strong>${lineValue(k,v)}</strong></span>`).join("")}</div>
       ${itemNoteSummary(r)}
       ${slipNoteSummary(r)}
-      ${dispatchHTML(dispatch,true)}${bookingAdjustment(r)}
-      ${returnSourceLabel(originalTrade,r)?dispatchReturnHTML(originalTrade,db.finance.entries):""}
+      ${dispatchHTML(dispatch,products,true)}${bookingAdjustment(r)}
+      ${returnSourceLabel(originalTrade,r)?dispatchReturnHTML(originalTrade,db.finance.entries,products):""}
       ${links.length?`<div class="finlines linkedTrades"><strong>연결 내역</strong>
         ${links.map(linkedTradeButton).join("")}</div>`:""}
       <div class="buttons">${actions}</div>`;
@@ -19455,7 +19467,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
           if(pending)html+=`<small class="priceNote" data-pending-allocation>기존 초안 · ${originalMoneyHTML(pending)}</small>`;
         }
         if(lookupOrder(r))html+=`<p data-source-order>${esc(lookupOrder(r))}</p>`;
-        if(op==="credit")html+=dispatchReturnHTML(r,db.finance.entries,false);
+        if(op==="credit")html+=dispatchReturnHTML(r,db.finance.entries,products,false);
         if(op==="settle"){
           html+=`${settlementAccountHint(initial)}${settlementPartyHint(r)}
           <p class="priceNote" data-settlement-available>${originalMoneyHTML(availableSettlement(initial,r.free,r.draft))}</p>`;
@@ -19595,7 +19607,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         <p>${esc(r.party||"")}　${esc(r.book||"")}　${esc(r.memo)}</p>
         ${itemNoteSummary(r)}
         ${slipNoteSummary(r)}
-        ${dispatchHTML(dispatchEvidence(r,db.finance.entries))}${bookingAdjustment(r)}
+        ${dispatchHTML(dispatchEvidence(r,db.finance.entries),products)}${bookingAdjustment(r)}
         ${r.slip_category?`<p>거래범주　${esc(voucherLabels(r))}</p>`:""}
         ${impact?`<div class="totalCheck" data-decision-total><strong>${impact.total}</strong><small>${impact.detail}</small></div>`:
           `<p data-decision-total><strong>${r.receipt_group?"선택한 전표 배정액":"합계"} ${amountHTML(r.gross,true)}</strong>${r.book_id?"":"<small>세액 "+amountHTML(r.tax,true)+" 포함</small>"}</p>`}`;
@@ -19653,7 +19665,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
           html+=creditHistory(source,original);
         }
         if(label)html+='<p data-return-source>'+esc(label)+" "+reviewHistoryLink(original,"원전표 이력")+"</p>";
-        if(label)html+=dispatchReturnHTML(original,db.finance.entries);
+        if(label)html+=dispatchReturnHTML(original,db.finance.entries,products);
         if(label&&!blockers.blocked){
           const preview=returnReleasePreview(original,r,op,db.finance.entries,db.fulfilment);
           if(preview)html+='<p class="priceNote" data-return-release>'+highlightWon(esc(preview))+'</p>';
@@ -20293,7 +20305,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
             showTaxChange();
             showSplit(fresh,allocations);
             refreshSourceNotes(r,notesOpen);
-            originalAmounts.insertAdjacentHTML("afterend",dispatchReturnHTML(r,rows,false));
+            originalAmounts.insertAdjacentHTML("afterend",dispatchReturnHTML(r,rows,products,false));
             originalAmounts.hidden=false;
             if(sourceOrder)sourceOrder.hidden=false;
             showSlipBalance(balanceHint,r.party_id,false,null,"",fresh);

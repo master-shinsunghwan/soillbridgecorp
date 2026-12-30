@@ -1003,18 +1003,36 @@ export function dispatchFreightIndex(rows){
     if(!e.id||!e.booking_batch||!e.freight_key||!e.party_id||!["sale","purchase"].includes(e.kind)||
         !["draft","posted"].includes(e.state))continue;
     const key=JSON.stringify([e.booking_batch,e.party_id,e.kind,e.freight_key]);
-    const group=groups.get(key)||{};
-    groups.set(key,group);
+    let group=groups.get(key);
+    if(!group){
+      const day=e.source_shipped;
+      const date=typeof day==="string"&&/^\d{4}-\d{2}-\d{2}$/.test(day)?Date.parse(day):NaN;
+      group={day,combined:e.combined_approved,lines:new Set(),ids:new Set(),
+        conflict:!Number.isFinite(date)||new Date(date).toISOString().slice(0,10)!==day||
+          typeof e.combined_approved!=="boolean"};
+      groups.set(key,group);
+    }
+    if(group.ids.has(e.id)||group.day!==e.source_shipped||group.combined!==e.combined_approved)
+      group.conflict=true;
+    group.ids.add(e.id);
     if(!Number.isSafeInteger(e.reviewed_freight)||e.reviewed_freight<=0||
         group.amount&&group.amount!==e.reviewed_freight)group.conflict=true;
     group.amount=e.reviewed_freight;
     if(e.cost_type==="shipping"){
       if(group.charge||e.reference!==e.freight_key||e.sku_id||e.balju_order||e.balju_line||
-          e.gross!==e.reviewed_freight)group.conflict=true;
+          e.quantity!==1||e.tax!==0||e.price!==e.reviewed_freight||e.gross!==e.reviewed_freight)group.conflict=true;
       group.charge=e;
     }else if(e.original_booking&&e.balju_line&&e.balju_order&&e.sku_id&&!e.cost_type){
-      if(group.order&&group.order!==e.balju_order||e.kind==="purchase"&&e.exclusive_delivery)group.conflict=true;
+      // Match the importer's case-insensitive line check. One product may
+      // have several order lines, but each line can identify only one voucher.
+      const line=typeof e.balju_line==="string"?e.balju_line.trim().toLowerCase():"";
+      if(!line||group.lines.has(line)||typeof e.balju_order!=="string"||!e.balju_order.trim()||
+          typeof e.exclusive_delivery!=="boolean"||e.kind==="purchase"&&e.exclusive_delivery||
+          group.lines.size&&(!group.combined||group.order!==e.balju_order||group.own!==e.exclusive_delivery))
+        group.conflict=true;
+      group.lines.add(line);
       group.order=e.balju_order;
+      group.own=e.exclusive_delivery;
     }else group.conflict=true;
   }
   for(const {order,charge,conflict} of groups.values()){
