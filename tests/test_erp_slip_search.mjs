@@ -2278,7 +2278,7 @@ import {amountShortcut,changedTaxBasis,manualTaxBasis,enteredTaxBasis,reviewTaxD
     assert.equal(entered(patch),null);
   console.log("PASS explicit VAT entered before the trade fields are complete");
 }
-import {calculatorAmount,calculatorKey,categoryPrefix,categoryPickerRevision,categoryRevisionPlan,checkCategories,saveCategory,itemDescription,manualAmounts,manualBatchRoom,matchingDescriptions,linkedDescriptionKind,numberedDescription,paymentBooks,firstPaymentDay,bookCategoryVersion,descriptionSearchTerm} from "../static/erp/ledger.js";
+import {calculatorAmount,calculatorKey,categoryPrefix,categoryPickerRevision,categoryRevisionPlan,checkCategories,saveCategory,itemDescription,manualAmounts,slipNumberPaste,manualBatchRoom,matchingDescriptions,linkedDescriptionKind,numberedDescription,paymentBooks,firstPaymentDay,bookCategoryVersion,descriptionSearchTerm} from "../static/erp/ledger.js";
 {
   assert.equal(descriptionSearchTerm(" ? ",true,true,false),"?");
   assert.equal(descriptionSearchTerm("? 택배 ",false,false,false),"택배");
@@ -2624,6 +2624,23 @@ assert.equal(itemDescription("   ","",true,"뚜껑"),null);
   for(const text of ["0","-1","3","+2","1e0","1.0","?1","1번","","9".repeat(160)])
     assert.equal(numberedDescription(text,sale),undefined);
   console.log("PASS quick voucher memo numbers use the active, sorted list of one transaction kind");
+}
+{
+  for(const field of ["qty","price","tax"]){
+    for(const text of ["2961","2,961","2,961\n","2961\r","2,961\r\n"])
+      assert.equal(slipNumberPaste(field,text),"2961");
+    for(const text of [null,undefined,"","\n","1,23","1234,567","1,2,3","-4","+4","0.1","1e2","10원","1 000",
+        "12\n34","12\t34","12\r\n34","12\n\n","1234567890123","1,000,000,000,000"])
+      assert.equal(slipNumberPaste(field,text),null);
+  }
+  assert.equal(slipNumberPaste("qty","99,999,999"),"99999999");
+  assert.equal(slipNumberPaste("qty","100,000,000"),null);
+  assert.equal(slipNumberPaste("qty","0"),null);
+  assert.equal(slipNumberPaste("price","999,999,999,999"),"999999999999");
+  assert.equal(slipNumberPaste("price","0"),null);
+  assert.equal(slipNumberPaste("tax","0"),"0");
+  assert.equal(slipNumberPaste("reference","1001"),null);
+  console.log("PASS manual entry accepts one whole grouped number and never joins spreadsheet rows or columns");
 }
 {
   assert.deepEqual(manualAmounts("3","","3300",""),{price:1000,supply:3000,tax:300,gross:3300});

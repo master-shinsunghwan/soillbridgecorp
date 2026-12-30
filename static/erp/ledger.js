@@ -3582,7 +3582,7 @@ export function quickHistoryError(db,fresh){
 
 // Reject malformed groups before removing separators. Never let maxlength
 // turn an oversized paste into a smaller, valid transaction.
-function revisionDigits(value){
+function wholeWonDigits(value){
   const text=String(value??"");
   return wholeWonInput(text)?text.replaceAll(",",""):"";
 }
@@ -3594,11 +3594,11 @@ export function quickRevisionData(row,values,actor,request,exempt=false){
       row.manual_group||row.manual_stock_id||row.movement_id||row.balju_order||row.balju_link||
       row.balju_line||row.booking_batch||row.bank_ref||row.target_id||row.private_basis||row.due_plan)
     return {error:"본인이 입력한 미확정 단일 빠른전표만 수정할 수 있습니다."};
-  const qty=trade?values.qty:"1",price=revisionDigits(values.price),tax=trade?revisionDigits(values.tax):"0";
+  const qty=trade?values.qty:"1",price=wholeWonDigits(values.price),tax=trade?wholeWonDigits(values.tax):"0";
   const issue=entryAmountIssue({qty,price,tax});
   if(issue){
     const {field}=issue;
-    if(field!=="qty"&&values[field]&&!revisionDigits(values[field])){
+    if(field!=="qty"&&values[field]&&!wholeWonDigits(values[field])){
       const label=field==="tax"?"세액은":trade?"단가는":"금액은";
       return {field,error:label+" 12자리 이내 정수로 입력하세요. 쉼표는 천 단위로만 사용하세요."};
     }
@@ -3868,17 +3868,17 @@ function editQuickDraft(db,api,row,done){
   if(trade)f.qty.value=row.quantity;
   const amounts=trade?[f.price,f.tax]:[f.price];
   for(const field of amounts){
-    const initial=revisionDigits(row[field.name]);
+    const initial=wholeWonDigits(row[field.name]);
     field.value=initial?money(initial):"";
     // Keep the caret stable during typing and leave invalid text intact.
     field.onfocus=()=>{
-      const digits=revisionDigits(field.value);
+      const digits=wholeWonDigits(field.value);
       if(!digits||digits===field.value)return;
       field.value=digits;
       field.select();
     };
     field.onblur=()=>{
-      const digits=revisionDigits(field.value);
+      const digits=wholeWonDigits(field.value);
       if(digits)field.value=money(digits);
     };
   }
@@ -3901,7 +3901,7 @@ function editQuickDraft(db,api,row,done){
     details.disabled=checking||!!error;
     payment.innerHTML=checking?"장부 잔액 조회 중…":error?"잔액 미확인":
       [esc(info.label),originalMoneyHTML(info.preview),esc(basis)].filter(Boolean).join(" · ");
-    for(const field of amounts)markAmount(field,revisionDigits(field.value));
+    for(const field of amounts)markAmount(field,wholeWonDigits(field.value));
     for(const field of [f.qty,...amounts]){
       if(field)field.setAttribute("aria-invalid",String(result.field===field.name));
     }
@@ -3937,7 +3937,7 @@ function editQuickDraft(db,api,row,done){
   };
   form.oninput=e=>{
     if(trade&&!exempt&&(e.target===f.qty||e.target===f.price)){
-      const price=Number(revisionDigits(f.price.value));
+      const price=Number(wholeWonDigits(f.price.value));
       if(e.target===f.qty||price!==previousPrice)f.tax.value="";
       previousPrice=price;
     }
@@ -4127,6 +4127,14 @@ function quickHistory(db,day,onSaved,api,report,inputDay){
       };
       links.push(link);
       number.replaceChildren(printed,link);
+      // Keep the account in column four alongside the ERP history shortcut.
+      const account=journalAccount(r.kind);
+      if(account){
+        const note=document.createElement("small");
+        note.dataset.historyAccount="";
+        note.textContent="계정과목 · "+account;
+        number.append(document.createElement("br"),note);
+      }
       if(report.refresh&&r.quick_editable&&db.permissions.includes("erp_finance_write")){
         const edit=document.createElement("button");
         edit.type="button";
@@ -4149,12 +4157,10 @@ function quickHistory(db,day,onSaved,api,report,inputDay){
         cell.parentElement.lastElementChild.append(review);
       }
       const origin=quickHistoryOrigin(r,origins);
-      const account=journalAccount(r.kind);
-      const accountNote=account&&account!==kinds[r.kind]?"계정과목 · "+account:"";
-      if(!item&&!origin&&!accountNote)continue;
+      if(!item&&!origin)continue;
       const detail=document.createElement("small");
       detail.dataset.historyItem="";
-      detail.textContent=[accountNote,item,origin].filter(Boolean).join(" · ");
+      detail.textContent=[item,origin].filter(Boolean).join(" · ");
       cell.append(detail);
       if(item||["receipt","payment"].includes(r.kind)&&origins.get(r.target_id)?.sku_id){
         const button=document.createElement("button"),index=details.length;
@@ -7087,6 +7093,16 @@ export function blankTradeTaxes(lines,exempt,mode,skip=-1){
 
 function wholeWonInput(value){
   return /^(?:\d{1,12}|\d{1,3}(?:,\d{3}){1,3})$/.test(value);
+}
+
+// A spreadsheet cell is one complete value. Inspect the original clipboard
+// text before a number input can drop punctuation or join separate rows.
+export function slipNumberPaste(name,text){
+  if(!["qty","price","tax"].includes(name)||typeof text!=="string")return null;
+  const cell=text.replace(/(?:\r\n?|\n)$/,"");
+  const digits=wholeWonDigits(cell);
+  if(!digits||name==="qty"&&digits.length>8||name!=="tax"&&Number(digits)===0)return null;
+  return String(Number(digits));
 }
 
 // A displayed adjustment belongs to the edited line, even when two lines
@@ -19809,9 +19825,37 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       form.elements.tax.addEventListener("input",()=>{terms.roundingBasis=null;});
       form.elements.tax.dataset.roundTrade="";
     }
+    let pasteWarning;
+    if(manual&&op==="add"&&!copying){
+      const f=form.elements;
+      for(const field of [f.qty,f.price,f.tax]){
+        if(field?.type!=="number")continue;
+        field.addEventListener("paste",event=>{
+          if(event.defaultPrevented)return;
+          event.preventDefault();
+          if(writing||!dialog.open||field.readOnly||field.matches(":disabled")||field.closest("[inert]"))return;
+          const value=slipNumberPaste(field.name,event.clipboardData?.getData("text/plain"));
+          if(value===null){
+            pasteWarning?.remove();
+            pasteWarning=document.createElement("small");
+            pasteWarning.dataset.slipPaste="";
+            pasteWarning.dataset.internalNote="";
+            pasteWarning.className="baljuWarning";
+            pasteWarning.setAttribute("role","alert");
+            const range=field===f.qty?"1~99,999,999":field===f.tax?"0원 이상 12자리 이내":"1원 이상 12자리 이내";
+            pasteWarning.textContent="기존 값을 유지했습니다. "+range+" 정수 한 칸만 붙여넣으세요. 쉼표는 천 단위로만 사용하세요.";
+            (field.closest(".priceEntry")||field.closest("label")).after(pasteWarning);
+            return;
+          }
+          field.value=value;
+          field.dispatchEvent(new Event("input",{bubbles:true}));
+        });
+      }
+    }
     form.oninput=e=>refreshInput(null,!!e&&["qty","price","tax"].includes(e.target?.name));
     function refreshInput(restoredLine,editingAmount=false,keepPriceInfo=false){
       if(!draft)return updatePeriod?.();
+      pasteWarning?.remove();
       draftRevision++;
       // Tax buttons survive line switches. Invalidate pending actions on edits
       // and restores before a late result can write to a different line.
