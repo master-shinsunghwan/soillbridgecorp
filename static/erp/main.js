@@ -1479,6 +1479,7 @@ function orderReport(v,warehouses){
       <button type="button" data-xlsx disabled>엑셀</button><button type="button" data-print disabled>인쇄</button></div>
     </form><section><h2>수주내역 인쇄</h2>
     <p>ERP 예약 기준 · 조회 시점의 잔량 · 세트는 구성품별 표시 · 한국 시간 · 최대 366일, 2,000행</p>
+    <p>최근 출고일은 품목별 마지막 출고 확정일입니다. 잔량을 취소해도 출고 종료로 표시될 수 있으며 매출 기장 여부는 별도로 확인하세요.</p>
     <p role="status"></p><div data-results></div></section>`;
   const fields=modal.querySelector("form").elements;
   fields.from.value=today.slice(0,8)+"01";

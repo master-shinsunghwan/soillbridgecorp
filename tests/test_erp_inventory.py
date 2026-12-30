@@ -474,6 +474,8 @@ class Inventory(unittest.TestCase):
         self.write("reserve", stock=self.stock, party=self.part, line=self.code, qty=2)
         original = report()
         self.assertEqual((original["parties"], original["lines"]), (1, 2))
+        self.assertEqual(original["headers"][11:13], ["처리 상태", "최근 출고일"])
+        self.assertTrue(all(r[11:13] == ["접수", ""] for r in original["rows"]))
         self.assertEqual(report(itemCode=self.code.lower(),orderLine=ref)["lines"],1)
         self.assertEqual(report(orderLine=ref[:-1])["rows"],[])
         self.assertEqual(report(orderNumber="missing")["rows"],[])
@@ -491,6 +493,8 @@ class Inventory(unittest.TestCase):
         due = report(basis="due")
         self.assertEqual(len(due["rows"]),1)
         self.assertEqual(due["rows"][0][-5:],[8,4,1,2,3])
+        self.assertEqual(due["rows"][0][11:13], ["부분 출고 · 취소 포함 · 반품 포함", day])
+        self.assertEqual(report(orderLine=self.code)["rows"][0][11:13], ["접수", ""])
         for mode in ("qty","hidden"):
             view = report(basis="due",display=mode)
             body,name = report(basis="due",display=mode,op="order_xlsx",revision=view["revision"])
@@ -499,12 +503,16 @@ class Inventory(unittest.TestCase):
             self.assertEqual(list(next(sheet.values)),view["headers"])
             self.assertEqual(sheet["F2"].data_type,"s")
             self.assertEqual(sheet["F2"].value,ref)
-            self.assertEqual(sheet.max_column,16 if mode=="qty" else 11)
+            self.assertEqual(sheet.max_column,18 if mode=="qty" else 13)
+            self.assertEqual(sheet["L2"].value, "부분 출고 · 취소 포함 · 반품 포함")
+            self.assertEqual(sheet["M2"].value, day)
             self.assertFalse(any("금액" in h or "단가" in h for h in view["headers"]))
         self.write("cancel", qty=3, **target)
         self.assertFalse(report(basis="due")["rows"])
         for scope in ("party","daily"):
             self.assertEqual(report(basis="due",scope=scope)["rows"][0][-5:],[8,4,4,2,0])
+            self.assertEqual(report(basis="due",scope=scope,display="hidden")["rows"][0][11:],
+                             ["출고 종료 · 취소 포함 · 반품 포함", day])
         self.quantity(98,0,2,94)  # Returned stock stays blocked pending inspection.
 
     def test_order_history(self):
@@ -699,6 +707,10 @@ class Inventory(unittest.TestCase):
         apply(data("cancel"))
         apply(data("return"))
         self.assertEqual({k:r["component_per"] for k,r in rows().items()},{self.stock:2,other:3})
+        with erp.connect() as db:
+            orders = workhub_stock.order_report(db,filters)
+            self.assertEqual(len(orders["rows"]),2)
+            self.assertTrue(all(r[11]=="부분 출고 · 취소 포함 · 반품 포함" and r[12] for r in orders["rows"]))
         self.quantity(98,0,2,94)
         before = data("ship")
         self.write("ship",stock=other,order=str(rows()[other]["id"]),qty=1)

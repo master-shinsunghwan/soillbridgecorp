@@ -622,6 +622,19 @@ ORDER_REPORT_SQL = f"""
     """
 
 
+def order_dispatch_state(group):
+    """Physical movements only. A closed reservation does not establish a sale."""
+    remaining = any(x["remaining"] for x in group)
+    shipped = any(x["shipped"] for x in group)
+    cancelled = any(x["quantity"] > x["remaining"] + x["shipped"] for x in group)
+    state = ("부분 출고" if shipped else "접수") if remaining else ("출고 종료" if shipped else "취소")
+    if cancelled and (remaining or shipped):
+        state += " · 취소 포함"
+    if any(x["returned"] for x in group):
+        state += " · 반품 포함"
+    return state
+
+
 def order_report(db, data):
     start, stop = report_range(data)
     scope = text(data, "scope")
@@ -640,18 +653,26 @@ def order_report(db, data):
     date_filter = ("r.created_at >= %s AND r.created_at < %s" if basis == "created"
                    else "r.ship_by >= %s AND r.ship_by < %s")
     period = (start, stop) if basis == "created" else (start.date().isoformat(), stop.date().isoformat())
-    records = db.execute(ORDER_REPORT_SQL + f"""
+    records = db.execute("WITH selected AS (" + ORDER_REPORT_SQL + f"""
         WHERE {date_filter} AND (%s OR r.remaining>0)
           AND (%s='' OR k.warehouse=%s) AND (%s='' OR p.code=%s)
           AND (%s='' OR s.code=%s) AND (%s='' OR parent.code=%s)
           AND (%s='' OR r.balju_order=%s) AND (%s='' OR COALESCE(NULLIF(r.component_line,''),r.line_ref)=%s)
-        LIMIT 2001""", (*period, scope != "open", warehouse, warehouse, party, party,
+        LIMIT 2001
+        ), shipments AS (
+            SELECT f.reservation_id, max(f.moved_on) AS last_shipped
+            FROM erp.fulfilment f JOIN selected s ON s.id=f.reservation_id
+            WHERE f.operation='ship'
+            GROUP BY f.reservation_id
+        )
+        SELECT s.*, h.last_shipped FROM selected s
+        LEFT JOIN shipments h ON h.reservation_id=s.id""", (*period, scope != "open", warehouse, warehouse, party, party,
                         item, item, parent, parent, order, order, line, line)).fetchall()
     if len(records) > 2000:
         raise Invalid("수주내역이 2,000행을 넘습니다. 기간이나 거래처를 좁혀 주세요.")
     headers = ["예약 등록일", "출고요망일", "거래처코드", "거래처명", "주문번호", "주문행", "창고",
-               "세트코드", "품목코드", "품목명", "단위"]
-    widths = [16, 16, 16, 22, 24, 24, 15, 16, 16, 28, 9]
+               "세트코드", "품목코드", "품목명", "단위", "처리 상태", "최근 출고일"]
+    widths = [16, 16, 16, 22, 24, 24, 15, 16, 16, 28, 9, 36, 16]
     if display == "qty":
         headers += ["예약 원수량", "누적 출고", "취소", "반품", "미출고"]
         widths += [14, 13, 10, 10, 11]
@@ -659,7 +680,8 @@ def order_report(db, data):
     for r in records:
         row = [r["created_at"].astimezone(KST).date().isoformat(), r["ship_by"], r["party_code"], r["party"],
                r["balju_order"] or "", r["component_line"] or r["line_ref"], r["warehouse"], r["parent_code"] or "",
-               r["code"], r["name"], r["unit"]]
+               r["code"], r["name"], r["unit"], order_dispatch_state([r]),
+               r["last_shipped"].isoformat() if r["last_shipped"] else ""]
         if display == "qty":
             row += [r["quantity"], r["shipped"], r["quantity"] - r["shipped"] - r["remaining"],
                     r["returned"], r["remaining"]]
@@ -798,14 +820,7 @@ def order_slip(db, data):
         kit = not parts and r["component_id"] is not None
         if kit and (not r["parent_code"] or not r["component_lots"]):
             raise Invalid("원주문의 세트 정보를 확인하세요.")
-        remaining = any(x["remaining"] for x in group)
-        shipped = any(x["shipped"] for x in group)
-        cancelled = any(x["quantity"] > x["remaining"] + x["shipped"] for x in group)
-        state = ("부분 출고" if shipped else "접수") if remaining else ("출고 종료" if shipped else "취소")
-        if cancelled and (remaining or shipped):
-            state += " · 취소 포함"
-        if any(x["returned"] for x in group):
-            state += " · 반품 포함"
+        state = order_dispatch_state(group)
         row = [r["created_at"].astimezone(KST).date().isoformat(), r["ship_by"] or "미지정", r["party_code"],
                r["party"], r["balju_order"] or "", r["component_line"] or r["line_ref"]]
         if parts:
