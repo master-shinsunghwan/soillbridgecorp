@@ -13923,6 +13923,25 @@ export function reviewDueDecision(select,today){
   return false;
 }
 
+// A stock-ledger trade has one live row. Read it on every change, including
+// warehouse changes, without creating a multi-item editor or a shipment link.
+export function movementDueEditor(f,terms,taxFreeItems,finishAmount){
+  const exempt=()=>f.costType.value?null:taxFreeItems;
+  function dueRows(){
+    const row={sku:f.sku.value,qty:f.qty.value,price:f.price.value,tax:f.tax.value,
+      manualStock:f.manualStock?.value||"",roundingBasis:terms.roundingBasis};
+    return [previewTradeRow(row,exempt())];
+  }
+  function canLeaveManualLine(){
+    const invalid=manualLineBlocker(f);
+    if(invalid)invalid.reportValidity();
+    else finishAmount();
+    return !invalid;
+  }
+  return {dueRows,canLeaveManualLine,
+    dueIssue:(rows=dueRows())=>dueEntryIssue(rows,f.date,f.party,exempt())};
+}
+
 function bindDueDraft(form,payload,batch,db){
   const f=form.elements,button=$("setDuePlan"),summary=$("dueSummary");
   const label=()=>f.kind.value==="sale"?"수금 예정":"지급 예정";
@@ -17106,6 +17125,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
   }
   function bindDraftControls(draft,protect=false,prompt=false,typed=false){
     batch=null;
+    dueEditor=null;
     checkTotal=null;
     for(const button of form.querySelectorAll("[data-review-history]")){
       button.onclick=()=>{
@@ -17162,7 +17182,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       syncRepeatButtons(repeat,save);
     }
   }
-  let db, mode, view, entries, all, rows, selected, writing, books, payload, products, skuCodes, batch;
+  let db, mode, view, entries, all, rows, selected, writing, books, payload, products, skuCodes, batch, dueEditor;
   let currentSpecs,searchSpecs;
   let taxFreeItems;
   let listRows=[];
@@ -20070,7 +20090,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         html+='<section class="paymentPlan">'+methodSelect()+
           select("planBook","결제장부",[],"")+'<small data-payment-hint aria-live="polite"></small>'+
           '<small class="priceNote" data-plan-balance aria-live="polite" hidden></small>'+
-          (manual?'<button type="button" id="setDuePlan" tabindex="-1" aria-haspopup="dialog" aria-keyshortcuts="Control+M"></button>'+
+          (manualAmountsEntry?'<button type="button" id="setDuePlan" tabindex="-1" aria-haspopup="dialog" aria-keyshortcuts="Control+M"></button>'+
             '<small id="dueSummary" aria-live="polite" hidden></small>':"")+'</section>';
       }
       if(referenceLast)html+=reference;
@@ -21525,7 +21545,9 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     const planDb=form.elements.planBook&&entrySnapshot?copyPaymentSnapshot(db,entrySnapshot.finance):db;
     const updatePayment=form.elements.planBook?bindPaymentFields(true,null,planDb):null;
     const planBalance=form.querySelector("[data-plan-balance]");
-    const updateDue=batch&&$("setDuePlan")?bindDueDraft(form,payload,batch,db):null;
+    if($("setDuePlan"))dueEditor=movementEntry?
+      movementDueEditor(form.elements,terms,taxFreeItems,finishAmount):batch;
+    const updateDue=dueEditor?bindDueDraft(form,payload,dueEditor,db):null;
     const movementNote=movementEntry&&!needsBook?bindItemNote(form):null;
     const movementTax=movementNote?bindItemTax(form,movementNote,taxFreeItems,verifyTax):null;
     const movementPhrase=movementEntry?source=>selectMemoSource(form.elements.memo,historyDb,source):null;
@@ -22916,12 +22938,12 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       const due=$("setDuePlan");
       if(!due||due.hidden)return;
       e.preventDefault();
-      if(writing||e.repeat||batch&&!batch.canLeaveManualLine())return;
+      if(writing||e.repeat||!dueEditor||!dueEditor.canLeaveManualLine())return;
       const f=form.elements;
-      const issue=batch?.dueIssue();
+      const issue=dueEditor.dueIssue();
       if(issue){
         if(issue.field==="date")rememberDateField(f.date,e.target);
-        if(issue.field&&issue.index!=null&&batch.currentIndex()!==issue.index)batch.edit(issue.index);
+        if(batch&&issue.field&&issue.index!=null&&batch.currentIndex()!==issue.index)batch.edit(issue.index);
         const field=issue.field&&f[issue.field];
         if(field&&!field.disabled&&!field.readOnly)focusSlipField(field);
         $("moneyError").textContent=issue.message;

@@ -8292,6 +8292,31 @@ import {entryDateWarning,plannedDateIssue,dueEntryIssue} from "../static/erp/led
   assert.equal(dueTotal([{...row,price:"999999999999"}]),999999999999);
   console.log("PASS Ctrl+M targets missing book, item or amount without requiring a single item or memo");
 }
+import {movementDueEditor} from "../static/erp/ledger.js";
+{
+  const field=value=>({value,validity:{}});
+  const f={party:field("S1"),sku:field("A"),qty:field("3"),price:field("2961"),tax:field("893"),
+    costType:field(""),memo:field("품목"),manualStock:field("W1")};
+  let finished=0;
+  const due=movementDueEditor(f,{},new Set(["B"]),()=>finished++);
+  assert.equal(dueTotal(due.dueRows()),9780);
+  assert.equal(f.tax.value,"893");
+  assert.equal(due.dueIssue(),null);
+  assert.equal(due.canLeaveManualLine(),true);
+  assert.equal(finished,1);
+  f.manualStock.value="W2";
+  assert.equal(due.dueRows()[0].manualStock,"W2");
+  f.party.value="";
+  assert.equal(due.dueIssue().field,"party");
+  f.party.value="S1";
+  f.sku.value="B";
+  f.tax.value="0";
+  assert.equal(due.dueIssue().field,"price");
+  f.costType.value="shipping";
+  assert.equal(dueTotal(due.dueRows()),8883);
+  assert.equal(due.dueIssue(),null);
+  console.log("PASS stock-ledger schedules read the current warehouse and rounded item without changing freight");
+}
 {
   const check=(value,validity={})=>plannedDateIssue({value,validity},"2026-12-28");
   assert.match(check(""),/예정일자를 입력/);
