@@ -1598,6 +1598,8 @@ import {returnPostingIssue,quickHistoryItem,quickItemBreakdown,quickHistoryStock
     finance:{entries:[source],books:[book],products:[{id:"pan",code:"P",unit:"개",name:"팬"}]}};
   const check=(entries,books=[book])=>quickRevisionBalanceError(db,{...db,finance:{...db.finance,entries,books}},source);
   assert.equal(check([source],[{...book,balance:"9007199254740993"}]),"");
+  for(const field of ["no_proof","proof_basis","slip_priority","slip_note","item_note"])
+    assert.match(check([{...source,[field]:field.endsWith("note")?"추가 메모":field==="slip_priority"?"important":false}]),/초안이 변경/);
   const primary={category:"A",name:"영업",kind:"memo"},other={category:"B",name:"정기",kind:"budget"};
   const selected={...source,quick_category_version:["A2","B1"],slip_category:primary,slip_categories:[primary,other]};
   const categories=[{...primary,id:"A2",revision:2,retired:false},{...other,id:"B1",revision:1,retired:false}];
@@ -3643,7 +3645,32 @@ import {slipLineTable,slipQuantities,slipColumns,slipPrintTitle,singlePrintItem,
   console.log("PASS voucher details separate units and sum quantity, net and tax only");
 }
 import {internalMarks,proofText} from "../static/erp/desktop.js";
-import {proofSelection,proofListError,rejectedProof} from "../static/erp/ledger.js";
+import {proofSelection,proofListError,rejectedProof,quickRevisionMarks,quickRevisionProofError} from "../static/erp/ledger.js";
+{
+  const party={id:"P1",code:"A",name:"본사"};
+  const row={kind:"purchase",party_id:"P1",party_code:"A",party:"본사",no_proof:false,proof_basis:true,slip_priority:"very_important"};
+  const issue=(r,partyBranches=["P1"],parties=[party])=>quickRevisionProofError({finance:{partyBranches},parties},r);
+  assert.match(quickRevisionMarks(row),/매우중요.*증빙없음 해제.*본지사/);
+  assert.equal(issue(row),"");
+  assert.match(issue(row,[]),/본지사간거래 설정이 변경/);
+  const selected={...row,kind:"sale",proof_basis:false,no_proof:true};
+  assert.match(quickRevisionMarks(selected),/증빙없음 선택/);
+  assert.equal(issue(selected,[]),"");
+  assert.match(issue(selected),/본지사간거래 설정이 변경/);
+  for(const invalid of [null,["P1","P1"],["누락"]])assert.ok(issue(row,invalid));
+  for(const parties of [[],[party,party],[{...party,code:"B"}],[{...party,name:"다른 업체"}]])
+    assert.ok(issue(selected,[],parties));
+  for(const invalid of [{proof_basis:null},{no_proof:null},{proof_basis:"true"},{no_proof:1}])
+    assert.ok(issue({...row,...invalid}));
+  for(const kind of ["income","expense"]){
+    const cash={kind,no_proof:true,slip_priority:"important"};
+    assert.match(quickRevisionMarks(cash),/중요.*증빙없음 선택/);
+    assert.equal(issue(cash,null,[]),"");
+    assert.ok(issue({...cash,proof_basis:false}));
+  }
+  assert.equal(issue({kind:"sale"},null,[]),"");
+  assert.equal(quickRevisionMarks({kind:"sale"}),"");
+}
 {
   const db={parties:[{id:"A"},{id:"B"}],finance:{partyBranches:["B"]}};
   assert.equal(proofListError(db),"");

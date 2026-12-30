@@ -4343,8 +4343,44 @@ function quickDraftError(db,fresh,row,linked=""){
   return "";
 }
 
+export function quickRevisionMarks(row){
+  const marks=[],level=priorityText(row);
+  if(level)marks.push("자료중요도 "+level);
+  if(typeof row.no_proof==="boolean"){
+    const basis=row.proof_basis?" (본지사 기본값"+(row.no_proof?"":"에서 변경")+")":"";
+    marks.push("증빙없음 "+(row.no_proof?"선택":"해제")+basis);
+  }
+  return marks.join(" · ");
+}
+
+const changedQuickProof="본지사간거래 설정이 변경되었습니다. 원래 초안의 증빙 기준을 유지해야 하므로 교체할 수 없습니다. 거래처 설정과 기존 초안을 확인하세요.";
+
+// Replacement drafts keep the original default as well as any manual override.
+// A different current default must not change the original draft or its review.
+export function quickRevisionProofError(snapshot,row){
+  if(row.no_proof==null&&row.proof_basis==null)return "";
+  const invalid="초안의 증빙 정보를 확인하지 못했습니다. 발행내역에서 다시 조회하세요.";
+  if(typeof row.no_proof!=="boolean")return invalid;
+  if(!trades.includes(row.kind))return row.proof_basis==null?"":invalid;
+  if(typeof row.proof_basis!=="boolean")return invalid;
+  const issue=proofListError(snapshot);
+  if(issue)return issue;
+  const party=snapshot.parties.find(p=>p?.id===row.party_id);
+  if(!party||!party.id||party.code!==row.party_code||party.name!==row.party)
+    return "거래처 정보가 변경되었습니다. 발행내역에서 다시 조회하세요.";
+  return snapshot.finance.partyBranches.includes(row.party_id)===row.proof_basis?"":changedQuickProof;
+}
+
+function quickRevisionError(db,fresh,row){
+  const issue=quickDraftError(db,fresh,row);
+  if(issue)return issue;
+  const next=fresh.finance.entries.find(e=>e.id===row.id);
+  return ["no_proof","proof_basis","slip_priority","slip_note","item_note"].some(key=>row[key]!==next[key])?
+    "초안이 변경되었습니다. 발행내역에서 다시 조회하세요.":"";
+}
+
 export function quickRevisionBalanceError(db,fresh,row){
-  return quickDraftError(db,fresh,row)||(!row.payment_plan?.book&&!row.book_id?"결제 장부를 확인하세요.":"");
+  return quickRevisionError(db,fresh,row)||(!row.payment_plan?.book&&!row.book_id?"결제 장부를 확인하세요.":"");
 }
 
 function quickReturnGroups(entries){
@@ -4491,12 +4527,15 @@ function editQuickDraft(db,api,row,done,column){
   const modal=document.createElement("dialog"),trade=trades.includes(row.kind);
   const product=trade&&db.finance.products.find(p=>p.id===row.sku_id);
   const exempt=trade&&taxFreeProductIds(db).has(row.sku_id);
+  const marks=quickRevisionMarks(row);
   modal.id="quickRevision";
   modal.className="ledgerPicker";
   modal.setAttribute("aria-label","빠른전표 초안 수정");
   modal.innerHTML=`<h2>빠른전표 초안 수정 · ${esc(caption(row))}</h2>
     <p>${[row.trade_date,row.reference,row.party_code,row.party||row.book,product?.code,product?.name].filter(Boolean).map(esc).join(" · ")}</p>
     ${row.slip_category?`<p data-revision-categories>거래범주 유지 · ${esc(voucherLabels(row))}</p>`:""}
+    ${marks?`<p data-revision-marks data-internal-note>내부 표시 유지 · ${esc(marks)}</p>`:""}
+    ${originalNotes({slip_note:row.slip_note,item_note:row.item_note})}
     <form autocomplete="off">
       <div class="pickerFields">
         ${trade?'<label>수량<input name="qty" inputmode="numeric" required></label>':""}
@@ -4520,7 +4559,7 @@ function editQuickDraft(db,api,row,done,column){
   const payment=form.querySelector("[data-quick-payment]"),reload=form.querySelector("[data-quick-balance]");
   const request=requestKey();
   let busy=false,checking=false,checkError="",books=db.finance.books,asOf=db.asOf;
-  let selectedMemo=null,uncertain=null;
+  let selectedMemo=null,uncertain=null,proofError=quickRevisionProofError(db,row);
   const find=form.querySelector("[data-revision-description]");
   const preview=form.querySelector("[data-revision-number]");
   const ready=()=>!busy&&!checking&&!pickerBlocked(modal);
@@ -4530,7 +4569,7 @@ function editQuickDraft(db,api,row,done,column){
   });
   const details=form.querySelector("[data-slip-book-info]");
   const bookId=row.payment_plan?.book||row.book_id;
-  details.hidden=reload.hidden=!bookId;
+  details.hidden=!bookId;
   details.onclick=()=>{
     if(!busy&&!details.disabled&&bookId)cashBookInfo({...db,finance:{...db.finance,books}},bookId,null,null,modal);
   };
@@ -4567,17 +4606,20 @@ function editQuickDraft(db,api,row,done,column){
     const info=quickRevisionPayment(row,books,result);
     const error=checkError||info.error;
     const basis=asOf&&info.preview?String(asOf).slice(0,19).replace("T"," ")+" 기준":"";
+    reload.hidden=!bookId&&!proofError;
+    reload.textContent=proofError?(bookId?"증빙 기준·잔액 다시 조회":"증빙 기준 다시 조회"):"잔액 다시 조회";
+    reload.disabled=checking||!!uncertain;
     find.disabled=checking;
     details.disabled=checking||!!error;
-    payment.innerHTML=checking?"장부 잔액 조회 중…":error?"잔액 미확인":
+    payment.innerHTML=checking?"초안 정보 조회 중…":error?(bookId?"잔액 미확인":"초안 미확인"):
       [esc(info.label),originalMoneyHTML(info.preview),esc(basis)].filter(Boolean).join(" · ");
     for(const field of amounts)markAmount(field,wholeWonDigits(field.value));
     for(const field of [f.qty,...amounts]){
       if(field)field.setAttribute("aria-invalid",String(result.field===field.name));
     }
-    alert.textContent=error||(result.unchanged?"":result.error||"");
+    alert.textContent=error||proofError||(result.unchanged?"":result.error||"");
     alert.hidden=!alert.textContent;
-    save.disabled=busy||checking||!!error||!!result.error;
+    save.disabled=busy||checking||!!error||!!proofError||!!result.error;
     diff.innerHTML="기존 합계 "+amountHTML(row.gross,true)+(result.error?"":(trade?
       " → 공급가 "+amountHTML(result.supply,true)+" + 세액 "+amountHTML(result.adjusted,true)+" = ":" → ")+
       "<strong>"+amountHTML(result.gross,true)+"</strong>");
@@ -4586,20 +4628,21 @@ function editQuickDraft(db,api,row,done,column){
     return result;
   }
   reload.onclick=async()=>{
-    if(busy||checking||reload.hidden)return;
+    if(busy||checking||uncertain||reload.hidden)return;
     checking=reload.disabled=true;
     checkError="";
     review();
     try{
       const fresh=await api();
       if(!modal.open)return;
-      checkError=quickRevisionBalanceError(db,fresh,row);
+      checkError=bookId?quickRevisionBalanceError(db,fresh,row):quickRevisionError(db,fresh,row);
       if(!checkError){
+        proofError=quickRevisionProofError(fresh,row);
         books=fresh.finance.books;
         asOf=fresh.asOf;
       }
     }catch{
-      checkError="장부 잔액을 불러오지 못했습니다. 다시 조회하세요.";
+      checkError="초안 정보를 불러오지 못했습니다. 다시 조회하세요.";
     }
     if(!modal.open)return;
     checking=reload.disabled=false;
@@ -4646,9 +4689,18 @@ function editQuickDraft(db,api,row,done,column){
       }
       await submitLedgerAction(api,data);
     }catch(err){
-      if(err.uncertainDraft)uncertain=payload;
+      if(err.uncertainDraft){
+        uncertain=payload;
+        reload.disabled=true;
+      }
       busy=false;
       form.inert=false;
+      if(rejectedProof(err,data)){
+        uncertain=null;
+        proofError=changedQuickProof;
+        review();
+        return;
+      }
       alert.hidden=false;
       alert.textContent=err.message;
       return;
@@ -4826,7 +4878,7 @@ function quickHistory(db,day,onSaved,api,report,inputDay,drafts){
         if(!editable())return;
         selected={id:r.id};
         edit.focus({preventScroll:true});
-        editQuickDraft({...db,finance:report.finance,itemProfiles:report.itemProfiles,asOf:report.asOf},api,r,id=>{
+        editQuickDraft({...db,finance:report.finance,parties:report.parties,itemProfiles:report.itemProfiles,asOf:report.asOf},api,r,id=>{
           selected={id};
           loadReport(true);
         },column);
