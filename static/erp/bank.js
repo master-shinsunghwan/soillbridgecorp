@@ -1,4 +1,4 @@
-import {markAmount} from "./amounts.js";
+import {markAmount,bookingReviewAmount} from "./amounts.js";
 import {splitReceipt} from "./collections.js";
 
 const label = value=>value.trim().toUpperCase();
@@ -51,6 +51,8 @@ export function matchBank(rows,db,book){
     if(group)totals.set(group,(totals.get(group)||0)+e.gross);
   }
   const trades=openTrades(entries,db.asOf.slice(0,10));
+  // Retain posted balances in openTrades, but never allocate to a disputed line.
+  const unverified=new Set(trades.filter(e=>bookingReviewAmount(e)===null));
   const counts=new Map();
   for(const row of rows)counts.set(row.ref,(counts.get(row.ref)||0)+1);
   const matches=rows.map(row=>{
@@ -73,15 +75,25 @@ export function matchBank(rows,db,book){
       e.trade_date===date&&(totals.get(e.receipt_group||e.settlement_group)??e.gross)===amount&&(!e.party_id||e.party_id===party.id)&&
       [kind,incoming?"income":"expense"].includes(e.kind));
     if(previous)return {status:(previous.bank_ref?"다른 경로 중복 확인 · ":"수기 중복 확인 · ")+previous.reference};
-    const eligible=trades.filter(e=>e.party_id===party.id&&e.kind===(incoming?"sale":"purchase")&&
-      e.trade_date<=date&&e.free>0n);
-    const candidates=eligible.filter(e=>e.free>=BigInt(amount));
+    const due=trades.filter(e=>e.party_id===party.id&&e.kind===side&&e.trade_date<=date&&e.free>0n);
+    const eligible=due.filter(e=>!unverified.has(e));
+    const blocked=due.filter(e=>unverified.has(e));
+    const value=BigInt(amount);
+    const candidates=eligible.filter(e=>e.free>=value);
     const split=incoming&&amount>=2&&eligible.length>=2&&
-      eligible.reduce((s,e)=>s+e.free,0n)>=BigInt(amount)?eligible:null;
-    if(!candidates.length)return split?{status:"여러 전표에 배정 가능",split,candidates}:{status:"배정 가능한 전표 없음"};
-    const exact=candidates.filter(e=>e.free===BigInt(amount));
-    const recommended=exact.length===1?exact[0]:null;
-    return {candidates,recommended,split,status:recommended?"잔액 일치":exact.length?"같은 금액 여러 건":"일부 배정"};
+      eligible.reduce((s,e)=>s+e.free,0n)>=value?eligible:null;
+    // Removing one of two exact matches must not auto-select the other.
+    const exact=candidates.filter(e=>e.free===value);
+    const ambiguous=blocked.some(e=>e.free===value);
+    const recommended=exact.length===1&&!ambiguous?exact[0]:null;
+    const status=recommended?"잔액 일치":exact.length>1?"같은 금액 여러 건":
+      exact.length?"원전표 직접 확인":candidates.length?"일부 배정":split?"여러 전표에 배정 가능":"배정 가능한 전표 없음";
+    const result=candidates.length||split?{candidates,recommended,split,status}:{status};
+    if(blocked.length&&!recommended){
+      result.status+=" · 발주모아 기장 전 검토액 확인 필요 "+blocked.length+"건 제외";
+      result.excluded=blocked;
+    }
+    return result;
   });
   // Do not preselect the same outstanding amount for two different transfers.
   const seen=new Set(),conflicts=new Set();
@@ -95,6 +107,41 @@ export function matchBank(rows,db,book){
     m.status="같은 전표에 거래 여러 건";
   }
   return matches;
+}
+
+// Recheck the actual choice, never silently substitute another invoice.
+export function bankReviewCurrent(rows,checks,before,after,book){
+  const books=after.finance?.books?.filter(b=>b.id===book.id);
+  if(after.actor!==before.actor||!after.permissions?.includes("erp_finance_write")||
+      !after.permissions.includes("erp_finance_view")||books?.length!==1||
+      books[0].name!==book.name||books[0].opening_date!==book.opening_date||
+      books[0].balance!==book.balance||!checks.length)return false;
+  // An ineligible duplicate must not disappear from the identity check.
+  const targets=new Set(checks.flatMap(c=>c.parts?c.parts.map(p=>p.target):[c.target]));
+  if(!targets.size||targets.has(undefined)||targets.has(null))return false;
+  for(const snapshot of [before,after]){
+    const seen=new Set();
+    for(const {id} of snapshot.finance.entries)if(targets.has(id)){
+      if(seen.has(id))return false;
+      seen.add(id);
+    }
+    if(seen.size!==targets.size)return false;
+  }
+  const prior=matchBank(rows,before,book),latest=matchBank(rows,after,books[0]);
+  const keys=["party_id","party_code","sku_id","trade_date","reference","kind","remaining","free",
+    "quantity","price","gross","tax","balju_order","balju_line","reviewed_amount","cost_type","movement_id"];
+  return checks.every(({index,target,parts,automatic})=>{
+    const old=prior[index],now=latest[index];
+    if(!old||!now||automatic&&(old.recommended?.id!==target||now.recommended?.id!==target))return false;
+    const field=parts?"split":"candidates";
+    const allocations=parts||[{target,amount:rows[index].amount}];
+    return allocations.length>0&&allocations.every(part=>{
+      const a=old[field]?.filter(e=>e.id===part.target);
+      const b=now[field]?.filter(e=>e.id===part.target);
+      return a?.length===1&&b?.length===1&&b[0].free>=BigInt(part.amount)&&
+        keys.every(key=>a[0][key]===b[0][key]);
+    });
+  });
 }
 
 const el=id=>document.getElementById(id);
@@ -126,7 +173,12 @@ export function bankUI(getDb,api,refresh,showDrafts){
   let rows=[],busy=false;
   const filter=el("bankFilter"),query=el("bankQuery"),batch=el("bankBatch"),selected=new Map();
   const start=el("feedStart"),end=el("feedEnd");
-  let imported=false;
+  let imported=false,reviewed;
+  async function recheck(checks){
+    const fresh=await api();
+    if(!bankReviewCurrent(rows,checks,reviewed.db,fresh,reviewed.book))
+      throw Error("장부 또는 원전표 배정 정보가 변경되었습니다.");
+  }
   const book=()=>getDb().finance.books.find(b=>b.id===selector.value);
   function balances(reset=false){
     const b=book(),feed=b?.feed;
@@ -150,6 +202,7 @@ export function bankUI(getDb,api,refresh,showDrafts){
   }
   function clear(){
     el("bankInput").open=true;
+    reviewed=null;
     rows=[];out.replaceChildren();status.textContent="";
     imported=false;
     selected.clear();totals();
@@ -165,6 +218,7 @@ export function bankUI(getDb,api,refresh,showDrafts){
   function render(message=""){
     const db=getDb(),b=book(),results=matchBank(rows,db,b);
     selected.clear();totals();
+    reviewed={db,book:b};
     const write=db.permissions.includes("erp_finance_write");
     el("bankFilters").hidden=!rows.length;
     el("bankSelect").hidden=el("bankClear").hidden=!write;
@@ -181,11 +235,12 @@ export function bankUI(getDb,api,refresh,showDrafts){
     const top=out.firstChild?.scrollTop||0;
     const append=table(out,["거래일","거래번호","거래처","입출금","대조 결과 · 원전표","처리"]);
     rows.forEach((row,i)=>{
-      const {status:result,candidates,recommended,saved,split,assign}=results[i];
+      const {status:result,candidates,recommended,saved,split,assign,excluded}=results[i];
       const state=saved?"saved":recommended?"ready":"check";
       if(filter.value&&filter.value!==state)return;
       if(search&&![row.ref,row.name,row.manualCode,result,...(candidates||[]).map(e=>e.reference)]
-        .some(v=>v&&label(v).includes(search)))return;
+        .some(v=>v&&label(v).includes(search))&&!excluded?.some(e=>
+          [e.reference,e.balju_order,e.balju_line].some(v=>v&&label(String(v)).includes(search))))return;
       const incoming=row.kind==="receipt";
       const shortRef=imported?row.ref.slice(0,9)+"…"+row.ref.slice(-5):row.ref;
       const cells=append([row.date,shortRef,row.name||"표시명 없음",(incoming?"입금 ":"출금 ")+fmt(row.amount)+"원"]);
@@ -193,6 +248,14 @@ export function bankUI(getDb,api,refresh,showDrafts){
       if(imported)cells[1].title=row.ref;
       if(row.time)add(cells[0],"small",row.time);
       add(cells[4],"strong",result).className=saved||recommended?"saved":"check";
+      if(excluded){
+        const detail=add(cells[4],"details");
+        add(detail,"summary","제외된 원전표 보기");
+        detail.ontoggle=()=>{
+          if(!detail.open||detail.childElementCount>1)return;
+          for(const e of excluded)add(detail,"div",[e.reference,e.balju_order,e.balju_line].filter(Boolean).join(" · "));
+        };
+      }
       if(write&&!saved&&(assign||row.manualCode)){
         const bar=add(cells[4],"div");
         bar.className="bankAssign";
@@ -254,6 +317,7 @@ export function bankUI(getDb,api,refresh,showDrafts){
         lock(true);
         let saved=false;
         try{
+          await recheck([{index:i,target:e?.id,parts,automatic:!parts&&e===recommended}]);
           const common={actor:db.actor,request:id,book:b.id,date:row.date,bankRef:row.ref};
           await api(parts?{...common,op:"receipt_group",party:split[0].party_id,amount:row.amount,parts}:
             {...common,op:"draft",kind:row.kind,party:e.party_id,target:e.id,price:row.amount,
@@ -285,10 +349,11 @@ export function bankUI(getDb,api,refresh,showDrafts){
   };
   batch.onclick=async()=>{
     if(busy||!selected.size)return;
-    const data={op:"bank_batch",actor:getDb().actor,book:selector.value,items:[...selected.values()]};
+    const data={op:"bank_batch",actor:reviewed.db.actor,book:reviewed.book.id,items:[...selected.values()]};
     lock(true);
     let saved=false;
     try{
+      await recheck([...selected].map(([index,item])=>({index,target:item.target,automatic:true})));
       const result=await api(data);
       saved=true;
       if(!await refresh())throw Error("장부 갱신 실패");

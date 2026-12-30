@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import {parseBank,matchBank,openTrades} from "../static/erp/bank.js";
+import {parseBank,matchBank,openTrades,bankReviewCurrent} from "../static/erp/bank.js";
 import {dueDate,reminders,distribute} from "../static/erp/collections.js";
 
 const head="거래일\t거래번호\t거래처\t입금\t출금\r\n";
@@ -88,5 +88,73 @@ assert.equal(check([{...transfer,manualCode:"C01"}])[0].recommended.id,"s");
 assert.equal(check([{...transfer,name:"다온"}])[0].assign,true);
 assert.equal(check([{...transfer,name:""}])[0].assign,true);
 console.log("PASS company normalization, collisions and explicit partner code");
+{
+  for(const [trade,transfer] of [[sale,rows[0]],[purchase,rows[1]]]){
+    const original={...trade,balju_order:"S-101",balju_line:"A-1",quantity:1,price:2961,
+      tax:299,gross:3260,remaining:3260,reviewed_amount:3257};
+    const other={...original,id:"other",reference:"OTHER",balju_line:"A-2"};
+    const invalid={...original,reviewed_amount:3254};
+    const match=(entries,amount=3260,changes={})=>matchBank([{...transfer,amount,...changes}],
+      {...db,parties:[party],finance:{entries}},book)[0];
+    assert.equal(openTrades([invalid],db.asOf)[0].free,3260n);
+    for(const reviewed_amount of [3254,2950,"3257",0,NaN]){
+      const bad={...original,reviewed_amount};
+      const result=match([bad]);
+      assert.match(result.status,/검토액/);
+      assert.equal(result.candidates,undefined);
+      assert.equal(result.recommended,undefined);
+      assert.equal(match([bad],1000,{manualCode:"C01"}).candidates,undefined);
+      const mixed=match([bad,other]);
+      assert.ok(!mixed.recommended);
+      assert.match(mixed.status,/검토액/);
+      assert.deepEqual(mixed.candidates.map(e=>e.id),["other"]);
+      assert.ok(!match([bad,other],6520).split);
+    }
+    for(const fields of [{},{reviewed_amount:null},{reviewed_amount:undefined},{reviewed_amount:3260},
+        {cost_type:"shipping",reviewed_amount:3254},{balju_line:null,reviewed_amount:3254}])
+      assert.equal(match([{...original,...fields}]).recommended.id,trade.id);
+    for(const fields of [{trade_date:"2026-02-20"},{party_id:"else"},{reversal_id:"cancel"},{remaining:0},
+        {kind:trade.kind==="sale"?"purchase":"sale"}])
+      assert.equal(match([{...invalid,...fields},other]).recommended.id,"other");
+    const third={...other,id:"third",reference:"THIRD",balju_line:"A-3"};
+    const group=match([invalid,other,third],6520);
+    if(trade.kind==="sale")assert.deepEqual(group.split.map(e=>e.id),["other","third"]);
+    else assert.ok(!group.split);
+    const pending={state:"draft",target_id:other.id,gross:10};
+    assert.ok(!match([invalid,other,third,pending],6520).split);
+    const existing={kind:transfer.kind,book_id:book.id,trade_date:transfer.date,party_id:party.id,
+      id:"settled",state:"draft",gross:3260,reference:"PAID"};
+    assert.match(match([invalid,existing]).status,/수기 중복/);
+    assert.equal(match([invalid,{...existing,bank_ref:transfer.ref}]).saved,true);
+  }
+  console.log("PASS bank excludes inconsistent review amounts without hiding posted balances or inferring a unique match");
+}
+{
+  const invoice={...sale,gross:3260,price:2961,tax:299,quantity:1,remaining:3260,balju_order:"S-101",balju_line:"A-1",reviewed_amount:3257};
+  const second={...invoice,id:"other",reference:"OTHER",balju_line:"A-2"};
+  const snapshot=(...entries)=>({asOf:db.asOf,actor:5,parties:[party],permissions:["erp_finance_write","erp_finance_view"],
+    finance:{entries,books:[book]}});
+  const before=snapshot(invoice);
+  const verify=(after,automatic=true)=>bankReviewCurrent([{...rows[0],amount:3260}],
+    [{index:0,target:invoice.id,automatic}],before,after,book);
+  assert.ok(verify(snapshot({...invoice})));
+  assert.ok(!verify({...before,actor:9}));
+  assert.ok(!verify({...before,permissions:["erp_finance_view"]}));
+  assert.ok(!verify(snapshot(invoice,second)));
+  assert.ok(!verify(snapshot(invoice,{...invoice,reviewed_amount:3254}),false));
+  assert.ok(!verify(snapshot(invoice,{...invoice,state:"discarded"}),false));
+  assert.ok(verify(snapshot(invoice,second),false));
+  for(const change of [{reviewed_amount:3254},{reviewed_amount:3258},{sku_id:"new"},{balju_line:"A-2"},
+      {balju_order:"S-102"},{state:"draft"},{remaining:3250},{reversal_id:"void"}]){
+    const now={...invoice,...change};
+    assert.ok(!verify(snapshot(now),false));
+    const checkSplit=after=>bankReviewCurrent([{...rows[0],amount:5000}],
+      [{index:0,parts:[{target:invoice.id,amount:3260},{target:second.id,amount:1740}]}],
+      snapshot(invoice,second),after,book);
+    assert.ok(checkSplit(snapshot(second,invoice)));
+    assert.ok(!checkSplit(snapshot(second,now)));
+  }
+  console.log("PASS bank preflight checks the selected invoice and split before single or batch draft requests");
+}
 db.parties.pop();
 assert.match(check([{...combined,ref:"PB18-123"}])[0].status,/다른 경로/);

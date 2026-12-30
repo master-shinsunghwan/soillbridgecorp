@@ -1,5 +1,6 @@
 // Desktop navigation and read-only journal over the existing ERP snapshot.
-import {amountHTML,amountTone,highlightWon} from "./amounts.js";
+import {amountHTML,amountTone,highlightWon,bookingReviewAmount} from "./amounts.js";
+export {bookingReviewAmount};
 import {openTrades} from "./bank.js";
 import {downloadStockSheet as downloadSheet} from "./stock.js";
 import {analyze,margins,rate} from "./profit.js";
@@ -1057,21 +1058,6 @@ export function slipOrigin(row,entries,freight){
 }
 
 // A reversal negates the original line. A return has its own amount and never inherits this comparison.
-export function bookingReviewAmount(row){
-  // Undefined means no reviewed amount. Null means the recorded comparison is inconsistent.
-  if(!row?.balju_line||row.cost_type||row.kind&&!["sale","purchase"].includes(row.kind))return;
-  const {reviewed_amount:before,gross,tax,quantity,price}=row;
-  if(before==null)return;
-  if(!Number.isSafeInteger(before)||before<=0||!Number.isSafeInteger(gross)||gross<=0||
-      (before!==gross&&Math.round(before/10)*10!==gross))return null;
-  if(tax!=null){
-    if(!Number.isSafeInteger(tax)||tax<0||tax>=gross||before<gross-tax)return null;
-    if(quantity!=null&&price!=null&&(!Number.isSafeInteger(quantity)||quantity<=0||
-        !Number.isSafeInteger(price)||price<=0||quantity*price!==gross-tax))return null;
-  }
-  return before;
-}
-
 export function bookingAdjustment(row,compact=false){
   const before=bookingReviewAmount(row);
   if(before===undefined||before!==null&&before===row.gross)return "";

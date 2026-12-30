@@ -1,3 +1,18 @@
+export function bookingReviewAmount(row){
+  // Undefined means no reviewed amount. Null means the recorded comparison is inconsistent.
+  if(!row?.balju_line||row.cost_type||row.kind&&!["sale","purchase"].includes(row.kind))return;
+  const {reviewed_amount:before,gross,tax,quantity,price}=row;
+  if(before==null)return;
+  if(!Number.isSafeInteger(before)||before<=0||!Number.isSafeInteger(gross)||gross<=0||
+      (before!==gross&&Math.round(before/10)*10!==gross))return null;
+  if(tax!=null){
+    if(!Number.isSafeInteger(tax)||tax<0||tax>=gross||before<gross-tax)return null;
+    if(quantity!=null&&price!=null&&(!Number.isSafeInteger(quantity)||quantity<=0||
+        !Number.isSafeInteger(price)||price<=0||quantity*price!==gross-tax))return null;
+  }
+  return before;
+}
+
 export function entryAmountIssue(row){
   if(!/^\d{1,8}$/.test(row.qty)||Number(row.qty)<=0)return {field:"qty",message:"수량을 1~99,999,999 사이의 정수로 입력하세요."};
   if(!/^\d{1,12}$/.test(row.price)||Number(row.price)<=0)return {field:"price",message:"단가를 1원 이상의 12자리 이내 정수로 입력하세요."};
