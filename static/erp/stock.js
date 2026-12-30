@@ -619,6 +619,17 @@ export function orderStatus(row){
   return state+(cancelled?" · 취소 포함":"")+(row.returned?" · 반품 포함":"");
 }
 
+const orderTones=new Map([
+  ["접수","received"],["부분 출고","partial"],["출고 종료","closed"],
+  ["취소","cancelled"],["취소 포함","cancelled"],["반품 포함","returned"]
+]);
+export function orderStateMarkup(status,escapeHTML){
+  return status.split(" · ").map(label=>{
+    const tone=orderTones.get(label);
+    return tone?`<span data-order-tone="${tone}">${escapeHTML(label)}</span>`:escapeHTML(label);
+  }).join(" · ");
+}
+
 export function sortOrderRows(rows,order,filter){
   const compare=(a,b)=>a.localeCompare(b,"ko",{numeric:true});
   const byLine=(a,b)=>compare(a.line_ref,b.line_ref);

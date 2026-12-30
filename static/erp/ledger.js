@@ -5,7 +5,7 @@ export {bookingAdjustment,ledgerVoucherCount,ledgerSearchStep,ledgerReferenceInd
 import {normalizePriceRate,returnAllocations,returnProgress,slipSearch,currentProductSpecs,journalAccount,baljuIdentityMatcher,bookSlotOptions,slipStockDetail} from "./desktop.js";
 import {columns,compare,renderComparison} from "./reconcile.js";
 import {batchLimitAlert,bindSearchInput,bindLookupSteps,journalRowStep,journalMenuKey,lookupOrder,bindLineVisibility,mirrorSlipDisplay,tradeTarget,returnSource,returnReferenceLookup,allocationLabel} from "./desktop.js";
-import {downloadStockSheet as downloadSheet,orderMatches,orderStatus,orderReturnLimit,saleOrderRows} from "./stock.js";
+import {downloadStockSheet as downloadSheet,orderMatches,orderStatus,orderStateMarkup,orderReturnLimit,saleOrderRows} from "./stock.js";
 import {journalEntryIndex,showJournalRetry,tradeDirection,bindTradeNumbers,tradeNumber,tradeNumberKey,bindColumns,columnRow,matchesColumns,itemReport,journalPrint,manualPrintRows,statementVoucherRows,periodCashReport,findJournalDate,findLedgerRow,ledgerMatcher,searchMode,inOutStatus,bookLabel,categoryKind,categoryLabel,voucherCategories,voucherLabels,chooseCategories,reportCategoryFilter,slipLineTable,slipQuantities,bindSlipDisplay,appliedPrivateName,priorityText,proofText,internalMarks,slipMemoCell,showSlipMemo,voucherDetails,selectedReturn,voucherNumber,printedVoucherNumber,plannedTrade,voucherListRows,rowLines,matchingSlipLine,rowContains,listMemo} from "./desktop.js";
 import {activeClosingPeriods,validClosingPeriods,openClosing} from "./closing.js";
 import {statement,statementRegister,journalStatementRows,journalStatements,journalArchive,showTradePeriod} from "./reports.js";
@@ -12487,7 +12487,7 @@ function saleOrderLookup(db,api,context,snapshot,onRefresh,openShipment){
         ${compareDay?'<option value="orderDayDiff">수주일 다름</option><option value="shipDayDiff">출고일 다름</option><option value="returnDayDiff">회수일 다름</option><option value="dateDiff">전표일 다름</option>':""}
       </select></label>
       <label>정렬<select name="order"><option value="">기본 정렬</option></select></label>
-      <label class="lookupQuery">주문번호 · 주문행 · 품목 · 단위 · 창고 · 전표번호 · 전표일 · 적요<input type="search" maxlength="100" placeholder="수주일·요망일·출고일·회수일 예) 요망일20261226" autofocus></label>
+      <label class="lookupQuery">주문번호 · 주문행 · 처리 상태 · 품목 · 단위 · 창고 · 전표번호 · 전표일 · 적요<input type="search" maxlength="100" placeholder="수주일·요망일·출고일·회수일 예) 요망일20261226" autofocus></label>
       <button type="button" data-refresh>다시 조회</button>
       <label>발주모아 주문번호<input name="baljuOrder" type="search" placeholder="전체 번호 일치" autocomplete="off"></label>
       <label>원주문행<input name="baljuLine" type="search" placeholder="세트는 본품 번호" autocomplete="off"></label>
@@ -12715,7 +12715,7 @@ function saleOrderLookup(db,api,context,snapshot,onRefresh,openShipment){
     const today=historyTime(data.asOf).slice(0,10);
     const shown=rows.filter(row=>{
       const {search,order,events,imported,setSale}=row;
-      if(!identity(order)||!match(search))return false;
+      if(!identity(order)||!match([...search,orderStatus(order)]))return false;
       switch(scope.value){
         case "ready":return events.some(e=>e.loadable);
         case "returnable":return saleReturnableUnits(row)>0;
@@ -12767,7 +12767,7 @@ function saleOrderLookup(db,api,context,snapshot,onRefresh,openShipment){
       const top=add(article,"div","");
       top.className="orderTitle";
       add(top,"strong",order.line_ref+" · "+sku.code+" · "+sku.name);
-      add(top,"b",orderStatus(order));
+      add(top,"b","").innerHTML=orderStateMarkup(orderStatus(order),esc);
       const canceled=order.quantity-order.shipped-order.remaining;
       const ordered=saleOrderDay(order);
       add(article,"small",[stock.warehouse,"수주일 "+(ordered||"미확인")+(differs(ordered)?" (거래일과 다름)":""),
