@@ -458,6 +458,26 @@ import {slipMemoCell} from "../static/erp/desktop.js";
   console.log("PASS show full memo from 18 characters without rendering markup");
 }
 import {journalRow, journalOrderRow, journalSides, journalLinks, slipAccountIndex, orderDayRows, matchesColumns, columnRow, setPeriod, tradePeriods, chartValue, tradeChartYears, inOutRows, inOutDetail, dayPrintScope} from "../static/erp/desktop.js";
+import {journalCheckSnapshot,restoreJournalChecks} from "../static/erp/desktop.js";
+{
+  const first={id:"A",factor:1,reference:"S1",manual_group:"A",voucher_line:1,gross:3260};
+  const second={...first,id:"B",reference:"S1-02",voucher_line:2,gross:1100,balju_order:"ORD",balju_line:"2"};
+  const original={id:"C",factor:1,reference:"C",reversal_id:"R",gross:3257};
+  const reversal={...original,factor:-1};
+  const checked=new Set(["B:1","C:-1"]);
+  const saved=journalCheckSnapshot([first,second,original,reversal],checked);
+  checked.clear();
+  const rows=[reversal,original,{...first,id:"D"},first,{...second,remaining:550}];
+  assert.deepEqual(restoreJournalChecks(rows,saved),new Set(["C:-1","B:1"]));
+  assert.deepEqual(restoreJournalChecks(rows,new Map()),new Set());
+  assert.equal(restoreJournalChecks(rows.slice(1),saved),null);
+  assert.equal(restoreJournalChecks([first,reversal],saved),null);
+  for(const change of [{factor:-1},{party_id:"other"},{sku_id:"new"},{quantity:3},{price:505},{tax:90},
+    {gross:1110},{reversal_id:"void"},{manual_group:"D"},{balju_line:"1"},{balju_order:"OTHER"},{memo:"수정"}]){
+    assert.equal(restoreJournalChecks([first,{...second,...change},reversal],saved),null);
+  }
+  console.log("PASS journal reload retains only the same checked detail lines and original or reversal direction");
+}
 {
   const entry={id:1,kind:"sale_return",party:"고객",memo:"<img>",reference:"R&1",gross:6514,tax:592,factor:1};
   const html=()=>journalOrderRow({entry,label:"<고객>",line:journalRow(entry)});

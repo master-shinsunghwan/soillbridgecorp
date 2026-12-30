@@ -3330,6 +3330,29 @@ export function productPrint(db,records,view={},source=null,capacities=new Map()
 }
 
 const slipKey=r=>r.id+":"+r.factor;
+// Checks belong to this open list only. A new snapshot may reorder its rows,
+// add transactions or cancel an original without removing its posted row.
+const journalChecks=new WeakMap();
+function journalCheckScope(v){
+  return JSON.stringify([v.period,v.from,v.to,v.query,v.filters,v.itemView,v.split]);
+}
+function journalCheckValue(r){
+  return JSON.stringify([r.effective_on,r.kind,r.reference,r.party_id,r.book_id,r.sku_id,r.quantity,
+    r.price,r.tax,r.gross,r.reversal_id,r.manual_group,r.voucher_line,r.settlement_group,r.target_id,
+    r.balju_order,r.balju_line,r.memo]);
+}
+export function journalCheckSnapshot(rows,checked){
+  return new Map(rows.filter(r=>checked.has(slipKey(r))).map(r=>[slipKey(r),journalCheckValue(r)]));
+}
+export function restoreJournalChecks(rows,saved){
+  const checked=new Set();
+  if(!saved?.size)return checked;
+  for(const r of rows){
+    const key=slipKey(r);
+    if(saved.has(key)&&saved.get(key)===journalCheckValue(r))checked.add(key);
+  }
+  return checked.size===saved.size?checked:null;
+}
 
 export const priorityText=r=>r.slip_priority==="very_important"?"매우중요":r.slip_priority==="important"?"중요":"";
 export function priorityMark(r){
@@ -5863,7 +5886,7 @@ export function bindSlipDisplay(root,actor,r,product,voucher=null,onSelect=null,
       }
       row.onclick=()=>onSelect(row.dataset.lineId);
       row.onkeydown=e=>{
-        if(e.isComposing||e.keyCode===229||e.altKey||e.ctrlKey||e.shiftKey||e.metaKey)return;
+        if(e.target!==row||e.isComposing||e.keyCode===229||e.altKey||e.ctrlKey||e.shiftKey||e.metaKey)return;
         if(e.key==="ArrowUp"||e.key==="ArrowDown"){
           e.preventDefault();
           const next=e.key==="ArrowUp"?row.previousElementSibling:row.nextElementSibling;
@@ -6153,6 +6176,7 @@ export function journalEntryIndex({entries,activity}){
 export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,readParty,history,openPlan,enterTrade,openMemos,reviewMoves,privateItem,journalCopyBook,compareStatements,sourceStock}={}){
   const area=$("daybook");
   const previousTop=ledgerSelectionTop($("dayList"));
+  let previousChecks=journalChecks.get($("dayList"));
   const entries=journalEntryIndex(db.finance);
   if(!entries){
     area.onkeydown=null;
@@ -6312,17 +6336,24 @@ export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,
   $("tree").querySelector("button.active")?.setAttribute("title","목록에서 F5 후 Tab으로 장부 검색 · F2 또는 Insert 선택 행으로 이동");
   $("dayOrder").value=v.order||"";
   $("dayOrder").onchange=e=>{v.order=e.target.value;redisplaySelection();};
-  const checked=new Set();
+  let checked=new Set(),reviewChecks=false;
   function syncArrange(){
     const current=rows.find(r=>r.id===v.id&&r.factor===v.factor);
     const count=dayPrintScope(rows,current,checked).length;
     const button=$("dayArrange");
-    button.disabled=count<2;
+    button.disabled=reviewChecks||count<2;
     button.title=(current?current.effective_on+" · ":"")+(checked.size?"체크한 전표 ":"조회 전표 ")+count+"건 · 같은 날 2건 이상 (Ctrl+Backspace)";
     button.textContent="일자별 출력순서 ("+count+")";
     if(rows.length!==listRows.length)button.title+=" · 출력은 품목별 상세 기준";
   }
+  function syncItemChecks(){
+    for(const input of $("dayItems").querySelectorAll("[data-check-item]")){
+      input.checked=checked.has(input.dataset.checkItem);
+    }
+  }
   const syncChecks=()=>{
+    journalChecks.set(list,{scope:journalCheckScope(v),saved:journalCheckSnapshot(rows,checked),reviewChecks});
+    syncItemChecks();
     const boxes=list.querySelectorAll("[data-print-day]");
     const master=list.querySelector("[data-check-page]");
     let count=0;
@@ -6335,23 +6366,42 @@ export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,
     }
     master.checked=!!count&&count===rows.length;
     master.indeterminate=count>0&&count<rows.length;
-    master.disabled=$("dayPrint").disabled=!rows.length;
+    master.disabled=!rows.length;
+    $("dayPrint").disabled=reviewChecks||!rows.length;
     const label=(rows.length!==listRows.length?"상세 ":"")+count;
     $("dayPrint").textContent=(v.split?"거래 ":"")+(count?"선택 인쇄 ("+label+")":"인쇄");
     const summary=$("daySum");
     summary.querySelector("[data-selected-totals]")?.remove();
-    if(count&&!v.split){
-      const line=document.createElement("div");
-      line.dataset.selectedTotals="";
-      line.setAttribute("role","status");
-      line.innerHTML="선택 "+fmt(count)+"행 합계 · "+journalTotals(rows.filter(r=>checked.has(slipKey(r))),false,true);
-      summary.append(line);
+    summary.querySelector("[data-check-review]")?.remove();
+    if(reviewChecks||count){
+      const line=document.createElement("div"),reset=document.createElement("button");
+      reset.type="button";
+      reset.dataset.clearChecks="";
+      reset.textContent=reviewChecks?"선택 초기화":"전체 체크 해제";
+      reset.onclick=()=>{
+        reviewChecks=false;
+        checked.clear();
+        syncChecks();
+        (list.querySelector("tr.selected")||$("daySearch")).focus({preventScroll:true});
+      };
+      if(reviewChecks){
+        line.dataset.checkReview="";
+        line.setAttribute("role","alert");
+        line.textContent="체크한 전표가 변경되거나 조회에서 빠졌습니다. 다시 체크하거나 선택을 초기화하세요.";
+        summary.prepend(line);
+      }else{
+        line.dataset.selectedTotals="";
+        line.setAttribute("role","status");
+        line.innerHTML="선택 "+fmt(count)+"행"+(v.split?"":" 합계 · "+journalTotals(rows.filter(r=>checked.has(slipKey(r))),false,true));
+        summary.append(line);
+      }
+      line.append(" ",reset);
     }
     syncArrange();
     if($("dayCopy")){
-      $("dayStatement").disabled=!rows.length;
+      $("dayStatement").disabled=reviewChecks||!rows.length;
       $("dayStatement").textContent=count?"선택 명세서 ("+label+")":"거래명세서";
-      $("dayCopy").disabled=!count;
+      $("dayCopy").disabled=reviewChecks||!count;
       $("dayCopy").textContent=count?"선택 복사 ("+label+")":"선택 복사";
     }
   };
@@ -6566,6 +6616,24 @@ export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,
       const id=detail.dataset.lineId||r.id;
       const at=id===r.id?i:listRows.findIndex(entry=>rowContains(entry,id,r.factor));
       // A filtered-out sibling cannot borrow the selected voucher's actions.
+      if(voucher&&detail.dataset.lineId){
+        const line=voucher.lines.find(e=>e.id===id);
+        const input=document.createElement("input");
+        input.type="checkbox";
+        input.dataset.checkItem=slipKey({id,factor:r.factor});
+        input.disabled=at<0;
+        input.checked=checked.has(input.dataset.checkItem);
+        input.title=at<0?"현재 조회에서 제외된 품목":line.reference+" · "+line.voucher_line+"번 품목 체크";
+        input.setAttribute("aria-label",input.title);
+        input.onclick=e=>e.stopPropagation();
+        input.onchange=()=>{
+          reviewChecks=false;
+          if(input.checked)checked.add(input.dataset.checkItem);
+          else checked.delete(input.dataset.checkItem);
+          syncChecks();
+        };
+        detail.cells[0].prepend(input);
+      }
       if(at<0)continue;
       detail.tabIndex=0;
       detail.setAttribute("aria-keyshortcuts","Shift+F10");
@@ -6677,6 +6745,7 @@ export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,
         select.textContent="검색 일치 "+matched.length+"행만 선택";
         select.title="기존 체크를 바꾸고 일치한 상세행만 선택합니다. 합계는 전표 전체 기준입니다.";
         select.onclick=()=>{
+          reviewChecks=false;
           checked.clear();
           for(const r of matched)checked.add(slipKey(r));
           syncChecks();
@@ -6684,6 +6753,12 @@ export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,
         $("daySum").prepend(select,"　전표 전체 ");
       }
     }
+    if(previousChecks?.scope===journalCheckScope(v)){
+      const restored=restoreJournalChecks(rows,previousChecks.saved);
+      reviewChecks=previousChecks.reviewChecks||!restored;
+      checked=restored??new Set();
+    }
+    previousChecks=null;
     const visible=new Set(rows.map(slipKey));
     for(const key of checked)if(!visible.has(key))checked.delete(key);
     syncChecks();
@@ -6791,6 +6866,7 @@ export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,
         if(e.target.checked)checked.add(slipKey(r));else checked.delete(slipKey(r));
       }
     }else return;
+    reviewChecks=false;
     syncChecks();
   };
   list.ondblclick=e=>{if(!e.target.closest("input,button")&&e.target.closest("[data-day]"))$("sourceEntry")?.click();};

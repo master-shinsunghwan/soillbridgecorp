@@ -1847,6 +1847,11 @@ body:has(#daybook:not([hidden])) #moneyTitle{position:sticky;top:0;z-index:1}
 #moneyFields .priceCheck[hidden]{display:none}
 #moneyFields .priceCheck:not([hidden]):has(#manualVoucher){display:flex;align-items:center;line-height:1.45;color:var(--green)}
 #moneyFields #manualVoucher{flex:0 0 20px}
+#dayItems input[data-check-item]{width:16px;height:16px;min-height:0;min-width:16px;vertical-align:middle;margin:0 5px 0 0;accent-color:var(--green)}
+#daySum [data-check-review]{white-space:normal;color:var(--ink);background:var(--soft);padding:4px 8px}
+@media screen and (max-width:760px){
+ #dayItems input[data-check-item]{display:block;width:22px;height:22px;margin:0 0 3px}
+}
 #dayItems tr.voucherCurrent td,#finDetail tr.voucherCurrent td{background:var(--selected);color:var(--ink)}
 :is(#dayItems,#finDetail) tr[data-line-id]{cursor:pointer}
 :is(#dayItems,#finDetail) tr[data-line-id]:focus-visible{outline:2px solid var(--green);outline-offset:-2px}
