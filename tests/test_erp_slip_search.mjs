@@ -7585,6 +7585,15 @@ import {statementPrintOptions,journalArchive,journalBalances} from "../static/er
     const expected=["codeName","dateName"].includes(billItems)?{...prefs,billItems}:prefs;
     assert.deepEqual(statementPrintOptions({...prefs,billItems,billDate:"2026-01-01",party:"P",items:["PAN"]}),expected);
   }
+  for(const hideQuantity of [true,false,"true",1,null,{},[true]]){
+    const prefs={copies:"both",amounts:true,total:false,billItems:"codeName"};
+    const expected=hideQuantity===true?{...prefs,hideQuantity:true}:prefs;
+    assert.deepEqual(statementPrintOptions({...prefs,hideQuantity,quantity:4,order:"ORD"}),expected);
+    assert.deepEqual(statementPrintOptions({...expected,hideQuantity:false}),prefs);
+    assert.deepEqual(statementPrintOptions({...prefs,itemLines:hideQuantity,hideQuantity:true}),
+      hideQuantity===true?{...prefs,itemLines:true,hideQuantity:true}:{...prefs,hideQuantity:true});
+  }
+  console.log("PASS statement quantity omission requires explicit true and can be reset independently");
   console.log("PASS bill preferences retain only known item modes without dates or transaction data");
   console.log("PASS statement print preferences validate copy type and independent amount flags without document data");
 }

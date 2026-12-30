@@ -124,6 +124,8 @@ export function statementPrintOptions(value){
     copies:["buyer","seller","both"].includes(value?.copies)?value.copies:"buyer",
     amounts:typeof value?.amounts==="boolean"?value.amounts:true,
     total:typeof value?.total==="boolean"?value.total:true,
+    ...(value?.itemLines===true?{itemLines:true}:{}),
+    ...(value?.hideQuantity===true?{hideQuantity:true}:{}),
     ...(["codeName","dateName"].includes(value?.billItems)?{billItems:value.billItems}:{})
   };
 }
@@ -768,6 +770,10 @@ function printStatement(documents,options={},actor,asOf){
   };
   reset.onclick=()=>{ordered.delete(sortable[target.selectedIndex]?.rows);draw();};
   const prefs=loadStatementOptions(actor);
+  itemLines.checked=prefs.itemLines===true;
+  itemLines.title="이 브라우저에서 로그인 계정별로 거래명세서 품목명의 줄바꿈을 기억합니다.";
+  hideQuantity.checked=prefs.hideQuantity===true;
+  hideQuantity.title="이 브라우저에서 로그인 계정별로 거래명세서의 수량 표시를 기억합니다.";
   if(!printItemCode.disabled){
     printItemCode.value=prefs.billItems==="codeName"?"code":"date";
     printItemCode.title="이 브라우저에서 로그인 계정별로 청구서와 품목 표시를 공유합니다.";
@@ -937,6 +943,9 @@ function printStatement(documents,options={},actor,asOf){
     pages.querySelectorAll("h3").forEach(colorTotals);
   }
   modal.onchange=e=>{
+    if(e.target===hideQuantity||e.target===itemLines){
+      saveStatementOptions(actor,{[e.target.name]:e.target.checked});
+    }
     if(e.target===printItemCode&&!printItemCode.disabled){
       saveStatementOptions(actor,{billItems:printItemCode.value==="code"?"codeName":"dateName"});
     }
