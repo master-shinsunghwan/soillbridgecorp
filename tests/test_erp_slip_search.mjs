@@ -5590,7 +5590,7 @@ import {statementEmailCheck,revisionSummary,revisionBlock} from "../static/erp/d
   console.log("PASS statement email preflight separates initial recipient alternatives from primary-only resend");
 }
 import {slipIndex,findSlips,itemSlipTotals,renderItemSlipTotals,itemReportGroups,averageUnitPrice,journalReportRows,partyBalances,productAliases,productAliasIndex,productPrintMatch} from "../static/erp/desktop.js";
-import {copyableSlip,bookReportRows,labelPages,labelLayout,partyLedgerGroups,ledgerPrintPhones,ledgerPrintAddresses,ledgerDescription,ledgerRollup,ledgerSubtotals,ledgerVoucherCount,recentPrices,priceSourceError,privateQuote,renewalCandidates,favoriteKey,activePrivateParties,quickTradeDate,quickFavoriteSlot,quickFavoritePaste,quickFavoriteIssue,releaseQuickFavorite,quickFavoriteChanged,quickDescriptionChanged,descriptionChanged,checkDescriptions,quickCashAmount,quickFavoriteRows,moveFavoriteSlot} from "../static/erp/ledger.js";
+import {historyFavoriteIssue,copyableSlip,bookReportRows,labelPages,labelLayout,partyLedgerGroups,ledgerPrintPhones,ledgerPrintAddresses,ledgerDescription,ledgerRollup,ledgerSubtotals,ledgerVoucherCount,recentPrices,priceSourceError,privateQuote,renewalCandidates,favoriteKey,activePrivateParties,quickTradeDate,quickFavoriteSlot,quickFavoritePaste,quickFavoriteIssue,releaseQuickFavorite,quickFavoriteChanged,quickDescriptionChanged,descriptionChanged,checkDescriptions,quickCashAmount,quickFavoriteRows,moveFavoriteSlot} from "../static/erp/ledger.js";
 {
   const key=n=>favoriteKey(3,true,n);
   const data=new Map([[key("7"),"original"],[key("1"),"occupied"],[favoriteKey(3,false,"2"),"trade"],[favoriteKey(4,true,"2"),"other"]]);
@@ -6117,6 +6117,18 @@ import {slipButtonStep} from "../static/erp/ledger.js";
   assert.deepEqual(add("02"),{slot:"2"});
   assert.ok(registerQuickFavorite(storage,null,true,row,"3").error);
   console.log("PASS quick favorite suggestions use max plus one per actor and book, canonicalize and reject ineligible or occupied slots");
+  const check=value=>historyFavoriteIssue(storage,3,true,"second",value);
+  assert.equal(check("08"),null);
+  assert.match(check("01").error,/이미 등록/);
+  storage[favoriteKey(4,true,"6")]="second";
+  storage[favoriteKey(3,false,"7")]="second";
+  assert.equal(check("08"),null);
+  storage[favoriteKey(3,true,"4")]="second";
+  assert.match(check("08").error,/04번으로 등록/);
+  assert.match(check("04").error,/04번으로 등록/);
+  delete storage[favoriteKey(3,true,"4")];
+  assert.equal(check("08"),null);
+  console.log("PASS history rechecks the source and destination independently within one actor and book");
 }
 {
   const base="2024-11-30";

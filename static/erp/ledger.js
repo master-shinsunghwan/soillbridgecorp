@@ -4,7 +4,7 @@ import {bookingAdjustment,bookingReviewAmount,dispatchFreightIndex,slipOrigin,le
 export {bookingAdjustment,ledgerVoucherCount,ledgerSearchStep,ledgerReferenceIndex,ledgerLineLookup};
 import {normalizePriceRate,returnAllocations,returnProgress,slipSearch,currentProductSpecs,journalAccount,baljuIdentityMatcher,bookSlotOptions,slipStockDetail} from "./desktop.js";
 import {columns,compare,renderComparison} from "./reconcile.js";
-import {batchLimitAlert,bindSearchInput,bindLookupSteps,journalRowStep,lookupOrder,bindLineVisibility,mirrorSlipDisplay,tradeTarget,returnSource,returnReferenceLookup,allocationLabel} from "./desktop.js";
+import {batchLimitAlert,bindSearchInput,bindLookupSteps,journalRowStep,journalMenuKey,lookupOrder,bindLineVisibility,mirrorSlipDisplay,tradeTarget,returnSource,returnReferenceLookup,allocationLabel} from "./desktop.js";
 import {downloadStockSheet as downloadSheet,orderMatches,orderStatus,orderReturnLimit,saleOrderRows} from "./stock.js";
 import {journalEntryIndex,showJournalRetry,tradeDirection,bindTradeNumbers,tradeNumber,tradeNumberKey,bindColumns,columnRow,matchesColumns,itemReport,journalPrint,manualPrintRows,statementVoucherRows,periodCashReport,findJournalDate,findLedgerRow,ledgerMatcher,searchMode,inOutStatus,bookLabel,categoryKind,categoryLabel,voucherCategories,voucherLabels,chooseCategories,reportCategoryFilter,slipLineTable,slipQuantities,bindSlipDisplay,appliedPrivateName,priorityText,proofText,internalMarks,slipMemoCell,showSlipMemo,voucherDetails,selectedReturn,voucherNumber,printedVoucherNumber,plannedTrade,voucherListRows,rowLines,matchingSlipLine,rowContains,listMemo} from "./desktop.js";
 import {activeClosingPeriods,validClosingPeriods,openClosing} from "./closing.js";
@@ -3062,6 +3062,15 @@ export function moveFavoriteSlot(storage,actor,cash,{slot,id},value){
   return {next};
 }
 
+// History offers one shortcut per source. Recheck the source as well as the
+// typed slot while another window may be registering the same slip.
+export function historyFavoriteIssue(storage,actor,cash,id,value){
+  const existing=quickFavoriteNumbers(storage,actor,cash).slots.find(slot=>
+    storage.getItem(favoriteKey(actor,cash,slot))===id);
+  return existing?{error:"이 전표는 이미 "+existing.padStart(2,"0")+"번으로 등록되었습니다."}:
+    quickFavoriteIssue(storage,actor,cash,value);
+}
+
 function changeFavoriteNumber(row,change,actor,cash,registration){
   const modal=document.createElement("dialog");
   modal.id="quickFavoriteChange";
@@ -3097,7 +3106,8 @@ function changeFavoriteNumber(row,change,actor,cash,registration){
   const hint=status.textContent;
   const review=()=>{
     try{
-      const issue=quickFavoriteIssue(localStorage,actor,cash,input.value,registration?null:row);
+      const issue=registration?historyFavoriteIssue(localStorage,actor,cash,registration.id,input.value):
+        quickFavoriteIssue(localStorage,actor,cash,input.value,row);
       status.textContent=issue?.error||hint;
     }catch{status.textContent="즐겨찾기 목록을 다시 열어 번호를 확인하세요.";}
   };
@@ -3328,38 +3338,63 @@ function historyFavorites(section,rows,actor,onSaved,originals){
     button.type="button";
     button.dataset.historyFavorite="";
     cell.append(button);
+    const tr=cell.closest("tr"),link=tr.querySelector("[data-history-entry]");
+    const targets=tr.querySelectorAll("[data-history-entry],[data-history-detail],[data-history-favorite]");
+    const shortcut=enabled=>{
+      for(const target of targets){
+        if(enabled)target.setAttribute("aria-keyshortcuts","Shift+F10 ContextMenu");
+        else target.removeAttribute("aria-keyshortcuts");
+      }
+      button.title=enabled?"즐겨찾기 등록 · 오른쪽 클릭 또는 Shift+F10":"";
+      if(!enabled&&document.activeElement===button)link.focus();
+    };
     const mark=slot=>{
+      shortcut(false);
       button.textContent=slot.padStart(2,"0")+"번 등록됨";
       button.disabled=true;
       button.removeAttribute("aria-label");
       button.removeAttribute("aria-haspopup");
     };
-    const fail=()=>{button.textContent="저장소 확인 필요";button.disabled=true;};
+    const fail=()=>{shortcut(false);button.textContent="저장소 확인 필요";button.disabled=true;};
     buttons.push({cash,id:r.id,mark,fail,reset:()=>{
+      shortcut(true);
       button.disabled=false;
       button.textContent="즐겨찾기";
       button.setAttribute("aria-haspopup","dialog");
       button.setAttribute("aria-label",r.reference+" 즐겨찾기 등록");
     }});
-    cell.closest("tr").oncontextmenu=e=>{
-      if(button.disabled||e.defaultPrevented||e.shiftKey||!window.getSelection()?.isCollapsed)return;
+    const ready=()=>button.isConnected&&!button.disabled&&!section.inert&&
+      !section.hasAttribute("data-history-unverified")&&!document.querySelector("#quickFavoriteChange[open]");
+    tr.onkeydown=tr.oncontextmenu=e=>{
+      if(!ready()||e.defaultPrevented||!window.getSelection()?.isCollapsed)return;
+      if(e.type==="keydown"?!journalMenuKey(e):e.shiftKey)return;
       e.preventDefault();
+      // A right click on plain text may leave focus on an unrelated voucher.
+      const opener=e.target.closest("[data-history-detail],[data-history-favorite]")||link;
+      opener.focus({preventScroll:true});
       button.click();
     };
     button.onclick=()=>{
+      if(!ready())return;
       try{
         const {slots,next}=numbers(cash);
         const present=assigned(cash,slots).get(r.id);
         if(present)return mark(present);
         const info={kind:caption(r),book:r.party||r.book,ref:r.reference,total:money(r.gross)};
-        changeFavoriteNumber(info,value=>{
-          const existing=assigned(cash,numbers(cash).slots).get(r.id);
-          if(existing){mark(existing);return;}
+        const editor=changeFavoriteNumber(info,value=>{
+          if(!button.isConnected||section.inert||section.hasAttribute("data-history-unverified"))
+            return {error:"발행내역을 다시 조회하세요."};
+          const issue=historyFavoriteIssue(localStorage,actor,cash,r.id,value);
+          if(issue)return issue;
           const result=registerQuickFavorite(localStorage,actor,cash,r,value);
           if(result.error)return result;
           mark(result.slot);
           onSaved(cash);
-        },actor,cash,{scope:cash?"입출금":"거래처원장",next});
+        },actor,cash,{scope:cash?"입출금":"거래처원장",next,id:r.id});
+        editor.addEventListener("close",()=>{
+          // Registration disables its own button. Only restore lost focus.
+          if(link.closest("dialog[open]")&&document.activeElement===document.body)link.focus();
+        },{once:true});
       }catch{fail();}
     };
   }
@@ -4561,7 +4596,7 @@ function quickHistory(db,day,onSaved,api,report,inputDay){
       }
       section.querySelector("p").after(summary);
     }
-    if(onSaved&&rows.length&&db.permissions.includes("erp_finance_write")){
+    if(onSaved&&rows.length&&!report.printIssue&&db.permissions.includes("erp_finance_write")){
       const originals=entries===db.finance.entries?null:new Map(db.finance.entries.map(entry=>[entry.id,entry]));
       refreshFavorites=historyFavorites(section,rows,db.actor,onSaved,originals);
     }
@@ -4605,7 +4640,9 @@ function quickHistory(db,day,onSaved,api,report,inputDay){
       status.textContent=report.printIssue;
       section.setAttribute("data-history-unverified","");
       section.querySelector("[data-review-summary]")?.remove();
-      for(const button of section.querySelectorAll("[data-edit-quick]"))button.remove();
+      refreshFavorites=null;
+      for(const button of section.querySelectorAll("[data-edit-quick],[data-history-favorite]"))button.remove();
+      for(const link of section.querySelectorAll("[data-history-entry],[data-history-detail]"))link.removeAttribute("aria-keyshortcuts");
       print.disabled=true;
       reload.focus();
       return;
