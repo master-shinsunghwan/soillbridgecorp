@@ -1478,7 +1478,7 @@ import {manualOrderRows,sortManualOrder,manualQuantityReview,manualQuantityParts
   console.log("PASS manual item order keeps original rows, units, stock, quotes, stable ties and missing tax apart from zero");
 }
 
-import {quickHistoryItem,quickItemBreakdown,quickHistoryStock,quickPrivateReview,quickHistoryOrigin,quickHistoryPayment,quickHistoryError,quickHistoryMonth,quickHistoryPeriods,quickHistoryShifts,quickRevisionData,quickRevisionPayment,quickRevisionBalanceError,quickDraftReviewError,revisionDescriptionError,reportRow} from "../static/erp/ledger.js";
+import {quickHistoryItem,quickItemBreakdown,quickHistoryStock,quickPrivateReview,quickHistoryOrigin,quickHistoryPayment,quickHistoryError,quickHistoryMonth,quickHistoryPeriods,quickHistoryShifts,quickRevisionData,quickRevisionPayment,quickRevisionBalanceError,quickDraftReviewError,quickReviewHolds,revisionDescriptionError,reportRow} from "../static/erp/ledger.js";
 {
   const book={id:"b",name:"본사 금고",balance:"10000",opening_date:"2026-01-01"};
   const source={id:"s",quick_entry:true,quick_editable:true,state:"draft",author:5,kind:"sale",trade_date:"2026-12-30",
@@ -1512,6 +1512,20 @@ import {quickHistoryItem,quickItemBreakdown,quickHistoryStock,quickPrivateReview
   const party={id:"p",code:"C",trade_side:"sale"};
   const inspect=(current=credit,closedPeriods=[],parties=[party])=>quickDraftReviewError(db,
     {...db,parties,finance:{...db.finance,entries:[current],activity:[],closedPeriods}},credit);
+  const hold=(row,extra={})=>quickReviewHolds([{entry:row,status:"draft"}],
+    {...db,parties:[party],finance:{...db.finance,entries:[row],closedPeriods:[],...extra}}).get(row.id);
+  assert.equal(hold(credit),undefined);
+  assert.equal(hold({...source,party_id:"p",party_code:"C"}),undefined);
+  assert.match(hold(credit,{closedPeriods:null}),/마감/);
+  assert.match(hold(credit,{closedPeriods:[{party:"p",side:"sale",start:credit.trade_date,end:credit.trade_date}]}),/매출 정산 마감/);
+  assert.equal(hold(credit,{closedPeriods:[{party:"p",side:"purchase",start:credit.trade_date,end:credit.trade_date}]}),undefined);
+  for(const [change,match] of [[{author:7},/작성자/],[{state:"posted"},/초안/],[{state:"discarded"},/초안/],
+      [{balju_line:"A-1"},/발주모아/],[{manual_stock_id:"s"},/재고/],[{bank_ref:"b"},/통장/],[{receipt_group:"r"},/연결/],
+      [{party_code:"other"},/거래처/],[{sku_id:"bad"},/품목/],[{payment_plan:{book:"missing",method:"cash"}},/장부/]]){
+    assert.match(hold({...credit,...change}),match);
+    assert.ok(inspect({...credit,...change}));
+  }
+  console.log("PASS quick review holds separate closed, linked and unverifiable drafts before fresh individual review");
   assert.equal(inspect(),"");
   for(const gross of [3257,0,null]){
     const entry={...credit,gross};
@@ -1553,6 +1567,15 @@ import {quickHistoryItem,quickItemBreakdown,quickHistoryStock,quickPrivateReview
   for(const change of [{plans:[{entry_id:"s",amount:10,planned_on:"2026-12-20",revision:1}]},
       {closedPeriods:[{party:"p",side:"sale",start:"2026-12-19",end:"2026-12-19"}]}])
     assert.ok(quickDraftReviewError(snapshot(rows),snapshot(rows,change),ret));
+  const preflight=(draft,source=sale,extra={})=>quickReviewHolds([{entry:draft,status:"draft"}],
+    snapshot([source,prior,draft],extra)).get(draft.id);
+  const closed={closedPeriods:[{party:"p",side:"sale",start:ret.trade_date,end:ret.trade_date}]};
+  assert.equal(preflight(ret),undefined);
+  assert.equal(preflight(receipt,sale,closed),undefined);
+  assert.match(preflight(ret,sale,closed),/매출 정산 마감/);
+  for(const change of [{reversal_id:"v"},{party_id:"another"},{sku_id:"other"},{state:"draft"},{price:1}])
+    assert.match(preflight(ret,{...sale,...change}),/원전표/);
+  console.log("PASS quick review keeps posted order sources eligible for linked returns and separately checks settlement books");
   const waiting={...receipt,id:"w",price:1000,gross:1000};
   const partial={...receipt,price:25056,gross:25056};
   assert.equal(check(partial,[sale,prior,waiting,partial]),"");

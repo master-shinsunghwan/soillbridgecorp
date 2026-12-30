@@ -3775,6 +3775,57 @@ function quickLinkedSide(row){
   return "";
 }
 
+// A local shortlist is only for moving through the visible report. The actual
+// review still fetches a fresh snapshot, including every linked allocation.
+export function quickReviewHolds(rows,report){
+  const holds=new Map();
+  const drafts=rows.filter(r=>r.status==="draft");
+  if(!drafts.length)return holds;
+  const {books,products,entries,closedPeriods}=report.finance;
+  const sources=uniqueRowsById(entries),catalog=uniqueRowsById(products);
+  const parties=uniqueRowsById(report.parties),accounts=uniqueRowsById(books);
+  const knownPeriods=validClosingPeriods(closedPeriods);
+  function reason(r){
+    const linked=quickLinkedSide(r);
+    if(r.author!==report.actor||r.quick_entry!==true||r.state!=="draft"||r.reversal_id||sources.get(r.id)!==r)
+      return "작성자와 초안 상태 확인 필요";
+    if(r.balju_order||r.balju_line||r.balju_link||r.booking_batch)return "발주모아 연동 내역 확인 필요";
+    if(r.manual_stock_id||r.movement_id)return "재고 이동 내역 확인 필요";
+    if(r.bank_ref)return "통장 연결 내역 확인 필요";
+    if(r.manual_group||r.receipt_group||r.settlement_group||r.credit_source_id||
+       (r.target_id?!linked:r.quick_editable!==true))return "장부에서 연결 내역 확인 필요";
+    if(linked){
+      const source=sources.get(r.target_id);
+      if(!source||source.state!=="posted"||source.reversal_id||source.kind!==linked||
+         source.party_id!==r.party_id||source.party_code!==r.party_code||
+         !tradeWeekday(source.trade_date)||source.trade_date>r.trade_date||
+         !r.book_id&&(source.sku_id!==r.sku_id||source.price!==r.price))return "원전표 확인 필요";
+    }
+    if(linked||trades.includes(r.kind)){
+      const party=parties.get(r.party_id);
+      if(!party||party.code!==r.party_code||!acceptsTradeParty(party,linked||r.kind))return "거래처 코드 확인 필요";
+      if(!linked||!r.book_id){
+        if(!catalog.get(r.sku_id))return "품목 확인 필요";
+        if(!knownPeriods)return "정산 마감 기간 확인 필요";
+        const period=closedTradePeriod(closedPeriods,r.party_id,r.kind,r.trade_date);
+        if(period)return (period.side==="sale"?"매출":"매입")+" 정산 마감";
+      }
+    }else if(!["income","expense"].includes(r.kind)||r.party_id)return "거래 구분 확인 필요";
+    if(linked){
+      if(!r.book_id)return "";
+      const book=accounts.get(r.book_id);
+      return tradeWeekday(book?.opening_date)&&book.opening_date<=r.trade_date?"":"결제 장부 확인 필요";
+    }
+    const book=accounts.get(r.payment_plan?.book||r.book_id);
+    return quickRevisionPayment(r,book?[book]:[],{}).error?"결제 장부 확인 필요":"";
+  }
+  for(const {entry} of drafts){
+    const issue=reason(entry);
+    if(issue)holds.set(entry.id,issue);
+  }
+  return holds;
+}
+
 function quickDraftError(db,fresh,row,linked=""){
   const issue=quickSnapshotError(db,fresh);
   if(issue||!fresh.permissions.includes("erp_finance_write"))return issue||"수정 권한을 확인하세요.";
@@ -3906,6 +3957,7 @@ export function quickDraftReviewError(db,fresh,row){
   const current=journalEntryIndex(fresh.finance)?.get(row.id);
   if(!current||!tradeWeekday(current.trade_date)||current.reversal_id||
      current.manual_group||current.manual_stock_id||current.movement_id||current.target_id&&!linked||
+     current.receipt_group||current.settlement_group||current.credit_source_id||
      current.balju_order||current.balju_line||current.balju_link||current.booking_batch||current.bank_ref)
     return "단일 수기 초안을 확인할 수 없습니다. 장부에서 다시 조회하세요.";
   const {quantity:qty,price,tax,gross}=current;
@@ -4232,7 +4284,9 @@ function quickHistory(db,day,onSaved,api,report,inputDay){
       <small>빠른전표로 저장한 거래만 원래 거래일과 현재 상태로 표시합니다. 경로 기록 전 자료와 폐기 건은 제외합니다.<br>
       반입·반출은 감액으로 표시합니다. 취소 건은 원래 금액으로 따로 합산합니다.<br>
       ‘입력 시 예정’은 매입·매출 입력 당시 지정한 결제방법과 장부입니다. 실제 수금·지급은 별도 행이며 잔액은 원장에서 확인하세요.</small>`;
-    const links=[],details=[];
+    const links=[],details=[],candidates=[];
+    const canReview=report.refresh&&report.navigate&&db.permissions.includes("erp_finance_write");
+    const holds=canReview?quickReviewHolds(rows,report):new Map();
     for(const [i,cell] of section.querySelectorAll("tbody tr td:nth-child(5)").entries()){
       const r=rows[i].entry,item=quickHistoryItem(r,products.get(r.sku_id));
       const number=cell.previousElementSibling,link=document.createElement("button");
@@ -4277,7 +4331,15 @@ function quickHistory(db,day,onSaved,api,report,inputDay){
         note.textContent="계정과목 · "+account;
         number.append(document.createElement("br"),note);
       }
-      if(report.refresh&&r.quick_editable&&db.permissions.includes("erp_finance_write")){
+      const held=holds.get(r.id);
+      if(held){
+        const note=document.createElement("small");
+        note.dataset.historyHint="";
+        note.dataset.reviewHold="";
+        note.textContent="검토 보류 · "+held;
+        cell.append(note);
+      }
+      if(report.refresh&&r.state==="draft"&&r.quick_editable&&db.permissions.includes("erp_finance_write")){
         const edit=document.createElement("button");
         edit.type="button";
         edit.dataset.editQuick="";
@@ -4289,7 +4351,8 @@ function quickHistory(db,day,onSaved,api,report,inputDay){
         });
         cell.parentElement.lastElementChild.append(edit);
       }
-      if(report.refresh&&report.navigate&&(r.quick_editable||quickLinkedSide(r))&&db.permissions.includes("erp_finance_write")){
+      if(canReview&&rows[i].status==="draft"&&!held){
+        candidates.push(link);
         const review=document.createElement("button");
         review.type="button";
         review.dataset.quickReview=r.id;
@@ -4319,6 +4382,24 @@ function quickHistory(db,day,onSaved,api,report,inputDay){
         button.onclick=()=>showQuickItemDetail(details,index,report);
         cell.append(button);
       }
+    }
+    if(canReview&&!report.printIssue&&(candidates.length||holds.size)){
+      const summary=document.createElement("small");
+      summary.dataset.historyHint="";
+      summary.dataset.reviewSummary="";
+      summary.textContent=`조회 기준 검토 후보 ${candidates.length}건 · 보류 ${holds.size}건 · 확정 검토 시 최신 내역을 다시 확인합니다. `;
+      if(candidates.length){
+        const next=document.createElement("button");
+        next.type="button";
+        next.textContent="다음 검토 후보";
+        next.title="전표번호로 이동 · 마지막 후보 다음은 첫 후보";
+        next.onclick=()=>{
+          const index=candidates.findIndex(link=>link.dataset.historyEntry===selected?.id);
+          candidates[(index+1)%candidates.length].focus();
+        };
+        summary.append(next);
+      }
+      section.querySelector("p").after(summary);
     }
     if(onSaved&&rows.length&&db.permissions.includes("erp_finance_write")){
       const originals=entries===db.finance.entries?null:new Map(db.finance.entries.map(entry=>[entry.id,entry]));
@@ -4363,6 +4444,7 @@ function quickHistory(db,day,onSaved,api,report,inputDay){
       report.printIssue="인쇄 보류 · "+issue;
       status.textContent=report.printIssue;
       section.setAttribute("data-history-unverified","");
+      section.querySelector("[data-review-summary]")?.remove();
       print.disabled=true;
       reload.focus();
       return;
