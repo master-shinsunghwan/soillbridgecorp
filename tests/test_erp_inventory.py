@@ -4943,6 +4943,39 @@ class Inventory(unittest.TestCase):
             self.assertEqual(review["issues"],[])
         self.quantity(100,0,0,100)
 
+    def test_dispatch_cancelled_freight_with_active_goods(self):
+        import workhub_booking as book
+        files = self.booking_files(shipment=False)
+        order = files["orders"][0]
+        day = order["shipped"]
+        headers = {"X-Workhub-Source":"direct","X-Workhub-Dispatch":"[]","X-Workhub-Rows":"[0,1]"}
+        with patch.object(book, "product_freight", return_value={order["sku"]:(False,3257,False)}):
+            with erp.connect() as db:
+                preview = book.process(db,1,files,"preview",headers)
+            headers["X-Workhub-Review"] = preview["version"]
+            headers["X-Workhub-Dispatch"] = "[[0,3257,false,[[2,7700,11000]],false]]"
+            with erp.connect() as db:
+                batch = book.process(db,1,files,"apply",headers)["batch"]
+        rows = [e for e in self.ledger_state()["entries"] if e["booking_batch"]==batch]
+        basis = {r["kind"]:r["basis"] for r in preview["rows"]}
+        for e in rows:
+            options = {} if e["cost_type"] else {"basis":basis[e["kind"]]}
+            self.write("post",entry=str(e["id"]),**options)
+        for side,name,label,gross in (("purchase",order["purchaseName"],"매입",15400),
+                                      ("sale",order["saleName"],"매출",22000)):
+            fee = next(e for e in rows if e["kind"]==side and e["cost_type"]=="shipping")
+            self.write("reverse",entry=str(fee["id"]),date=day,reason="가상 배송비 취소")
+            line = dict(order=order["order"],uid=order["uid"],qty=2,goods=gross,shipping=0,
+                        event=label,issues=[])
+            report = dict(party=name,side=side,items=[line],start=day,end=day,goods=gross,
+                          shipping=0,total=gross,issues=[],type="settlement")
+            review = self.closing_review(report)[0]
+            self.assertEqual(review["diff"],0)
+            self.assertIn("검토 배송비 3,257원 · 확정 전표 없음",str(review["rows"]))
+            with self.assertRaises(erp.Invalid):
+                self.closing_review(report,review["version"])
+        self.quantity(100,0,0,100)
+
     def test_dispatch_missing_fee_with_zero_statement(self):
         import workhub_booking as book
         files = self.booking_files(shipment=False)

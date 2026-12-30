@@ -480,6 +480,28 @@ const report={side:"sale",start:"2026-02-01",end:"2026-02-28",items:[item,refund
   assert.deepEqual(check().missingFreight,[]);
   console.log("PASS a prior-period item return reversal cannot generate a new freight obligation");
 }
+{
+  // A reversed shipping voucher is not proof of billing. A valid freight
+  // credit, including a full refund, must not demand a second charge.
+  const product={...entry,booking_batch:"batch",freight_key:"K",original_booking:{fee:3100},reviewed_freight:3100};
+  const shipping={...product,id:"ship",cost_type:"shipping",balju_order:null,balju_line:null,
+    original_booking:null,reference:"K",quantity:1,gross:3100};
+  const adjustment={...credit,id:"discount",target_id:"ship",gross:3100};
+  const current={...report,goods:20000,shipping:0,items:[{...item,shipping:0,total:20000}]};
+  const event=(id,factor=1,effective_on="2026-02-02")=>({id,factor,effective_on});
+  const check=(extra,fee=shipping,goods=product)=>audit(current,{finance:{
+    entries:[goods,fee,adjustment],activity:[event("e"),event("ship"),...extra]}},"p");
+  const missing=[{order:"o",reviewed:3100}];
+  const cancelled=check([event("ship",-1)]);
+  assert.equal(cancelled.shippingDiff,0n);
+  assert.deepEqual(cancelled.missingFreight,missing);
+  assert.deepEqual(check([event("discount")]).missingFreight,[]);
+  assert.deepEqual(check([event("ship",-1,"2026-03-01")]).missingFreight,[]);
+  assert.deepEqual(check([event("ship",-1),event("e",-1)]).missingFreight,[]);
+  assert.deepEqual(check([],{...shipping,booking_batch:"earlier"}).missingFreight,missing);
+  assert.deepEqual(check([event("ship",-1)],shipping,{...product,reviewed_freight:0}).missingFreight,[]);
+  console.log("PASS settlement distinguishes cancelled charges, earlier batches, returns and free shipping");
+}
 const result=audit(report,db,"p");
 if(result.diff!==0n||result.review||result.rows.length!==2)throw Error("sale + return");
 if(!audit(report,db,"other").review)throw Error("wrong partner");

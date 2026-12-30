@@ -28,7 +28,7 @@ export function audit(report,db,partyId){
   const entries=new Map(db.finance.entries.map(e=>[e.id,e]));
   const costs={shipping:0n,fee:0n};
   const parcels=new Map(),sourceFreight=new Map(),ledgerFreight=new Map();
-  const reviewed=new Map(),quantities=new Map(),charged=new Set();
+  const reviewed=new Map(),quantities=new Map(),charges=new Map();
   for(const r of report.items){
     if(r.order)sourceFreight.set(r.order,(sourceFreight.get(r.order)||0n)+BigInt(r.shipping||0));
   }
@@ -43,16 +43,21 @@ export function audit(report,db,partyId){
     if(e.party_id!==partyId||![side,side+"_return"].includes(e.kind))continue;
     const parent=e.target_id?entries.get(e.target_id):e;
     const sign=(e.kind===side?1:-1)*a.factor;
-    const order=parent?.booking_batch&&parcels.get(parent.freight_key);
+    const order=parent?.booking_batch&&parent.party_id===partyId&&parent.kind===side&&parcels.get(parent.freight_key);
     if(order&&(parent.cost_type==="shipping"||parent.balju_order===order)){
       const amount=parent.cost_type==="shipping"?BigInt(sign)*BigInt(e.gross):0n;
       ledgerFreight.set(order,(ledgerFreight.get(order)||0n)+amount);
-      if(parent.cost_type==="shipping")charged.add(order);
+      // Match proof to the same dispatch. A credit changes the amount,
+      // whereas cancelling the original fee removes the charge itself.
+      const parcel=JSON.stringify([order,parent.booking_batch]);
+      if(parent.cost_type==="shipping"){
+        if(e.kind===side)charges.set(parcel,(charges.get(parcel)||0)+sign);
+      }
       else if(parent.original_booking&&Number.isSafeInteger(parent.reviewed_freight)&&
               !(side==="purchase"&&parent.exclusive_delivery)){
         // A reversal of an earlier return restores goods without new shipping.
-        if(e.kind===side&&a.factor===1)reviewed.set(order,parent.reviewed_freight);
-        quantities.set(order,(quantities.get(order)||0n)+BigInt(sign)*BigInt(e.quantity));
+        if(e.kind===side&&a.factor===1)reviewed.set(parcel,{order,reviewed:parent.reviewed_freight});
+        quantities.set(parcel,(quantities.get(parcel)||0n)+BigInt(sign)*BigInt(e.quantity));
       }
     }
     if(parent?.cost_type){
@@ -115,8 +120,9 @@ export function audit(report,db,partyId){
   for(const [order,amount] of ledgerFreight){
     const expected=sourceFreight.get(order)||0n;
     if(expected!==amount)freightDifferences.push({order,expected,amount,diff:expected-amount});
-    if(!charged.has(order)&&quantities.get(order)>0n&&reviewed.get(order)>0)
-      missingFreight.push({order,reviewed:reviewed.get(order)});
+  }
+  for(const [parcel,info] of reviewed){
+    if((charges.get(parcel)||0)<=0&&quantities.get(parcel)>0n&&info.reviewed>0)missingFreight.push(info);
   }
   return {rows,evidence,issues,ledger,costs,freightDifferences,missingFreight,shippingDiff:BigInt(report.shipping||0)-costs.shipping,
     diff:BigInt(report.goods)-ledger,review:rows.filter(r=>r.at(-1)!=="상품 일치").length};
