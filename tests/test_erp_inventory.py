@@ -2218,6 +2218,22 @@ class Inventory(unittest.TestCase):
             self.write("voucher_settlement", **dict(params,request=str(uuid4()),parts=parts[1:],amount=550))
             self.quantity(88 if sign==1 else 100,0,0,88 if sign==1 else 100)
 
+    def test_internal_item_memo_slots(self):
+        sku = str(next(p["id"] for p in self.ledger_state()["products"] if p["code"] == self.code.upper()))
+        slots = ["가"*20, "", "<내부>", "메모"*80, "다섯째"]
+        for bad in [None, "메모", {}, [], slots[:4], slots+[""], [""]*5,
+                    *[[wrong, "", "", "", ""] for wrong in [True, 0, {}, None, "가"*21, "금지\n문자", " ", "x\u2028y"]],
+                    ["", "", "가"*161, "", ""], ["", "", "", "", "x"*21]]:
+            with self.assertRaisesRegex(erp.Invalid, "품목 메모"):
+                self.entry("sale", False, sku=sku, itemMemos=bad)
+        for extra in [{"baljuLine":"L"}, {"movement":"m"}, {"quickEntry":True},
+                      {"costType":"shipping"}, {"extraItems":[]}, {"bankRef":"test"}]:
+            with self.assertRaisesRegex(erp.Invalid, "품목 메모"):
+                self.entry("sale", False, sku=sku, itemMemos=slots, **extra)
+        sale = self.entry("sale", False, sku=sku, manualStock=self.stock, itemMemos=slots)
+        self.quantity(100, 0, 0, 100)
+        self.assertEqual(next(e for e in self.ledger_state()["entries"] if str(e["id"]) == sale)["item_memos"], slots)
+
     def test_internal_slip_and_item_notes_on_trade(self):
         from io import BytesIO
         from openpyxl import load_workbook
@@ -2225,9 +2241,11 @@ class Inventory(unittest.TestCase):
 
         sku = str(next(p["id"] for p in self.ledger_state()["products"] if p["code"] == self.code.upper()))
         common, item = "공통내부검토\n둘째 줄", "품목내부검토 <첫째>"
-        sale = self.entry("sale", sku=sku, slipNote=common, itemNote=item)
+        slots = ["내부메모1", "", "", "내부메모4", ""]
+        sale = self.entry("sale", sku=sku, slipNote=common, itemNote=item, itemMemos=slots)
         row = next(e for e in self.ledger_state()["entries"] if str(e["id"]) == sale)
         self.assertEqual((row["slip_note"], row["item_note"]), (common, item))
+        self.assertEqual(row["item_memos"], slots)
         self.write("archive_statement", entry=sale, lines=[sale], version=0)
         archived = next(r for r in self.ledger_state()["revisions"] if str(r["sale_id"]) == sale)
         with erp.connect() as db:
@@ -2235,10 +2253,12 @@ class Inventory(unittest.TestCase):
         for exported in [archived["document"], *(list(sheet.values) for sheet in load_workbook(BytesIO(raw)))]:
             self.assertNotIn("공통내부검토", str(exported))
             self.assertNotIn("품목내부검토", str(exported))
+            self.assertNotIn("내부메모", str(exported))
         copy = self.write("copy_slips", sources=[sale], date="2026-02-02")
         duplicate = next(e for e in self.ledger_state()["entries"] if e["reference"].startswith(copy["prefix"]))
         self.assertIsNone(duplicate["slip_note"])
         self.assertIsNone(duplicate["item_note"])
+        self.assertIsNone(duplicate["item_memos"])
         self.quantity(100, 0, 0, 100)
 
     def test_internal_slip_note(self):

@@ -2386,6 +2386,7 @@ def read(db):
                     THEN a.payload END AS edit_source,
                a.payload->>'separateReason' AS separate_reason,
                CASE WHEN a.operation='draft' THEN a.payload->>'itemNote' END AS item_note,
+               CASE WHEN a.operation='draft' THEN a.payload->'itemMemos' END AS item_memos,
                CASE WHEN a.operation IN ('draft','voucher_settlement') THEN a.payload->>'slipNote' END AS slip_note,
                CASE WHEN a.operation='draft' THEN a.payload->>'slipPriority' END AS slip_priority,
                CASE WHEN a.operation='draft' THEN (a.payload->>'noProof')::boolean END AS no_proof,

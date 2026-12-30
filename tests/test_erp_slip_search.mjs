@@ -4773,6 +4773,17 @@ import {closedDateChoice,copiedTradeDateChoice,rejectedTradeDay,tradeDateReview,
   assert.equal(prior.split("&lt;창고 검수&gt;").length,2);
   assert.ok(!prior.includes("<창고 검수>"));
   console.log("PASS stock slip review keeps item notes separate from voucher notes and planned payment");
+  const withMemos={...stockSlip,item_memos:["<포장 확인>","","청구 보류","","끝"]};
+  const memoReview=previousDraftReview([withMemos],withMemos);
+  assert.match(memoReview,/data-internal-note[^>]*>.*품목 메모 1.*&lt;포장 확인&gt;/);
+  assert.match(memoReview,/품목 메모 3.*청구 보류/);
+  assert.match(memoReview,/품목 메모 5.*끝/);
+  assert.doesNotMatch(memoReview,/품목 메모 [24]|<포장 확인>/);
+  for(const bad of [["x"],["a",4,"c","d","e"],"hello",null]){
+    const malformed={...stockSlip,item_memos:bad};
+    assert.doesNotMatch(previousDraftReview([malformed],malformed),/품목 메모 1/);
+  }
+  console.log("PASS previous movement reviews retain five indexed internal memo positions without raw markup");
   assert.equal(previousDraftReview([a],{...a,state:"posted"}),"");
   const cash={...a,kind:"income",book_id:"B",book:"<장부>",memo:"<배송비>"};
   const fields={book:{value:"B"},kind:{value:"income"},date:{value:a.trade_date},price:{value:"1100"},memo:{value:" <배송비> "}};

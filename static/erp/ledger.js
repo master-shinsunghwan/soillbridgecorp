@@ -881,7 +881,13 @@ export function movementTradeDefaults(db,view){
 }
 const slipNoteInput = '<label class="slipNote"><span>참고사항<br><small>내부용</small></span>'+
   '<textarea name="slipNote" rows="2" maxlength="1000" placeholder="거래명세서에 표시되지 않습니다"></textarea></label>';
-const itemNoteSummary=r=>r.item_note?`<div class="priceNote slipNote">품목 비고 · 내부용　${esc(r.item_note)}</div>`:"";
+function stockMemoSummary(row){
+  const slots=row.item_memos;
+  if(!Array.isArray(slots)||slots.length!==5||!slots.every(value=>typeof value==="string"))return "";
+  return slots.map((value,i)=>value?
+    `<div class="priceNote slipNote" data-internal-note>품목 메모 ${i+1} · 내부용　${esc(value)}</div>`:"").join("");
+}
+const itemNoteSummary=r=>(r.item_note?`<div class="priceNote slipNote" data-internal-note>품목 비고 · 내부용　${esc(r.item_note)}</div>`:"")+stockMemoSummary(r);
 const slipNoteSummary = r => internalMarks(r)+(r.slip_note?
   `<div class="slipNote finlines"><span>전표 참고사항 · 내부용</span><strong>${esc(r.slip_note)}</strong></div>`:"");
 export function proofSelection(previous,kind,account,branches){
@@ -15714,6 +15720,53 @@ export function copiedStatementItem(row,product,scope){
 
 const itemNoteField='<label hidden data-internal-note>품목 비고 · 내부용<input type="text" data-item-note maxlength="160" placeholder="이 품목에만 저장 · 명세서 제외"></label>';
 
+// The five detail memo positions are independent of the single item note.
+// Keep blank positions intact and omit the entire array for ordinary drafts.
+const memoLimits=[20,20,160,160,20];
+const stockMemoFields=`<details class="priceNote" data-item-memos data-internal-note hidden>
+  <summary>품목 메모 · 내부용</summary>
+  <small>현재 거래처와 품목에만 저장합니다. 거래 구분·거래처·품목을 바꾸면 초기화됩니다.</small>
+  ${memoLimits.map((limit,i)=>`<label>품목 메모 ${i+1}
+    <input type="text" data-item-memo maxlength="${limit}" placeholder="${limit}자 이내" autocomplete="off" enterkeyhint="next"></label>`).join("")}
+</details>`;
+
+function bindStockMemos(form){
+  const panel=form.querySelector("[data-item-memos]");
+  if(!panel)return;
+  const fields=[...panel.querySelectorAll("[data-item-memo]")];
+  const summary=panel.querySelector("summary");
+  function showCount(){
+    const count=fields.filter(field=>field.value.trim()).length;
+    summary.textContent="품목 메모 · 내부용"+(count?" ("+count+"/5)":"");
+  }
+  panel.oninput=showCount;
+  fields.forEach((field,i)=>{
+    field.onkeydown=e=>{
+      if(e.key!=="Enter"||!plainEntryKey(e,true))return;
+      e.preventDefault();
+      if(!e.repeat)(fields[i+1]||form.elements.reference).focus();
+    };
+  });
+  return scope=>{
+    if(panel.dataset.scope===scope)return;
+    panel.dataset.scope=scope;
+    panel.open=false;
+    panel.hidden=!scope;
+    for(const field of fields){
+      field.value="";
+      field.disabled=!scope;
+    }
+    showCount();
+  };
+}
+
+function collectStockMemos(form,data){
+  const panel=form.querySelector("[data-item-memos]");
+  if(!panel||panel.hidden||panel.dataset.scope!==taxScope(form.elements))return;
+  const slots=[...panel.querySelectorAll("[data-item-memo]")].map(field=>field.value.trim());
+  if(slots.some(Boolean))data.itemMemos=slots;
+}
+
 function bindItemNote(form){
   const note=form.querySelector("[data-item-note]");
   note.onkeydown=e=>{
@@ -16825,7 +16878,7 @@ export function previousDraftReview(entries,entry,products=new Map(),stockLabel,
       money(line.quantity)+" × "+amountHTML(line.price,true)+" · 세액 "+amountHTML(line.tax,true)+
       " · 합계 <strong>"+amountHTML(line.gross,true)+"</strong>":"";
     const notes=(common?"":previousDraftNote("직전 "+(i+1)+"행 참고사항",line.slip_note))+
-      previousDraftNote(voucher?"직전 "+(i+1)+"행 품목 비고":"직전 품목 비고",line.item_note);
+      previousDraftNote(voucher?"직전 "+(i+1)+"행 품목 비고":"직전 품목 비고",line.item_note)+stockMemoSummary(line);
     return `<div data-previous-line>${sharedMarks?"":marks[i]}${esc([item,line.memo,origin].filter(Boolean).join(" · "))}<br>${amounts} ${categories}${notes}${link}</div>`;
   }).join("");
   return `<details class="priceNote" data-previous-draft style="overflow-wrap:anywhere">
@@ -20456,7 +20509,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
           '<button type="button" data-blank-taxes="truncate" hidden title="품목별 계산 · 면세 표시와 입력된 세액은 유지합니다."></button>'+
           '<button type="button" data-blank-taxes="zero" hidden title="품목대장 면세 표시 중 빈 세액만 0원으로 채웁니다. 기존 세액과 비고는 유지합니다."></button>'+
           '<section id="manualItemList" hidden aria-label="품목별 초안" aria-keyshortcuts="F2 F5"></section>';
-        if(movementEntry&&!needsBook)html+=itemNoteControls;
+        if(movementEntry&&!needsBook)html+=itemNoteControls+stockMemoFields;
         html+='<div data-repeat-options><label class="priceCheck"><input type="checkbox" data-continue-entry'+(quickDay?' data-quick-repeat':'')+'>초안 저장 후 연속 입력</label>'+
           '<small>거래일·구분·'+(isCash()?"장부":"거래처")+'를 이어 받습니다. 전표번호는 매번 새로 지정합니다. 적요와 고정 상태는 다음 전표로 이어지지 않습니다.'+
           (allowStock?' 다음 전표의 품목과 재고 반영 창고는 다시 선택하세요.':'')+'</small>'+
@@ -21892,6 +21945,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     // Resolve the same verified warehouse list as the picker when Ctrl+M opens.
     const updateDue=dueEditor?bindDueDraft(form,payload,dueEditor,db,()=>stockData):null;
     const movementNote=movementEntry&&!needsBook?bindItemNote(form):null;
+    const setMemoScope=movementNote&&bindStockMemos(form);
     const movementTax=movementNote?bindItemTax(form,movementNote,taxFreeItems,verifyTax):null;
     const movementPhrase=movementEntry?source=>selectMemoSource(form.elements.memo,historyDb,source):null;
     const updateDescription=$("findDescription")?
@@ -22338,6 +22392,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
           // A stock-ledger note belongs only to the current party, direction and product.
           const scope=!missing&&!charge&&f.sku.value?scopeKey:"";
           if(!scope||movementNote.dataset.scope!==scope)movementNote.value="";
+          setMemoScope(scope);
           movementNote.dataset.scope=scope;
           movementNote.parentElement.hidden=movementNote.disabled=!scope;
           movementTax.updateItemTax();
@@ -23463,6 +23518,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       const note=form.querySelector("[data-item-note]");
       if(note&&!note.disabled&&note.dataset.scope===taxScope(form.elements)&&note.value.trim())
         data.itemNote=note.value.trim();
+      collectStockMemos(form,data);
     }
     if(form.elements.tax?.hasAttribute("data-round-trade")&&!data.costType){
       for(const [index,row] of [data,...(data.extraItems||[])].entries()){
