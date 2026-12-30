@@ -38,7 +38,7 @@ import {historyStockDetails,journalEntryIndex,checkedPartyBalances,ledgerSelecti
   console.log("PASS journal and ledger keep visible selection offsets across sticky headers and mobile cards");
 }
 import {dueDraftKey,dueLineDetails,voucherStockLabels} from "../static/erp/ledger.js";
-import {matchesPartyProfile,partyProfileBalance,partyPrivateSummary,statementCopySource,statementCopyError,manualLinkSummary,usedReferences,referenceConflict,referenceDirection,voucherBookPreview,voucherDecisionPreview} from "../static/erp/ledger.js";
+import {matchesPartyProfile,partyProfileBalance,partyPrivateSummary,statementCopySource,statementCopyError,copyTradeParties,manualLinkSummary,usedReferences,referenceConflict,referenceDirection,voucherBookPreview,voucherDecisionPreview} from "../static/erp/ledger.js";
 {
   const row={party_id:"A",side:"sale",active:true};
   const finance={privateBooks:[{party_id:"A",side:"purchase",enabled:false}],
@@ -2373,7 +2373,7 @@ import {voucherSettlementDate} from "../static/erp/ledger.js";
   assert.equal(voucherSettlementDate(lines,[{...row,state:"discarded"},{...row,target_id:"z"}]).min,"2026-12-01");
   console.log("PASS full settlement date includes latest linked reversal on fully paid lines");
 }
-import {voucherScheduleText,voucherSchedules,voucherAppliedDetails,voucherDraftSummary,voucherSettlementBlock,settlementSourceBlock,settlementBooksMatch,cashBalanceSnapshot,reviewedCashRows} from "../static/erp/ledger.js";
+import {voucherScheduleText,voucherSchedules,voucherAppliedDetails,voucherDraftSummary,voucherSettlementBlock,settlementSourceBlock,settlementBooksMatch,cashBalanceSnapshot,copyPaymentSnapshot,reviewedCashRows} from "../static/erp/ledger.js";
 {
   const b={id:"b",name:"현금",balance:"0",opening_date:"2026-01-01"};
   const plan={...b,id:"p",name:"예금"};
@@ -2403,6 +2403,20 @@ import {voucherScheduleText,voucherSchedules,voucherAppliedDetails,voucherDraftS
   for(const current of [null,[],[bank,bank],[{...bank,id:"other"}]]){
     assert.deepEqual(cashBalanceSnapshot(original,current).finance.books.map(b=>b.balance),[null,null]);
   }
+  const initial={finance:{books:[bank,plan],partyPrimaryBooks:{S:"b",P:plan.id}}};
+  const checked={books:[{...bank,balance:"-1"},{...plan,balance:800},{...plan,id:"new"}],
+    partyPrimaryBooks:{S:"b",P:"b",X:"new"}};
+  const next=copyPaymentSnapshot(initial,checked).finance;
+  assert.deepEqual(next.books,[{...bank,balance:"-1"},{...plan,balance:800}]);
+  assert.deepEqual(next.partyPrimaryBooks,{S:"b"});
+  assert.equal(initial.finance.books[0].balance,"0");
+  for(const rows of [[bank,bank],[{...bank,feed:null}],[{...bank,name:"changed"}],[{...bank,balance:null}],[],null]){
+    const invalid=copyPaymentSnapshot(initial,{...checked,books:rows}).finance;
+    assert.deepEqual(invalid.books,[]);
+    assert.deepEqual(invalid.partyPrimaryBooks,{});
+  }
+  assert.deepEqual(copyPaymentSnapshot({finance:{books:[bank,bank]}},checked).finance.books,[]);
+  console.log("PASS copied trade plans use matching fresh balances and suppress ambiguous books or changed primary suggestions");
   console.log("PASS cash picker and preview use matching book balances only, without overwriting the source or bank feed");
   console.log("PASS selected and planned book identity on voucher balance refresh");
 }
@@ -3306,6 +3320,14 @@ import {slipLineTable,slipQuantities,slipColumns,slipPrintTitle,singlePrintItem,
     finance:{entries:[first,last],products:[{id:"pan"},{id:"lid",code:"L",unit:"개"}]}};
   const verify=(entries,fields={})=>statementCopyError(snapshot,{...snapshot,finance:{...snapshot.finance,entries},...fields},[first,last]);
   assert.equal(verify([last,first]),"");
+  const s={id:"S",trade_side:"sale",name:"예시",code:"S1"},p={id:"P",trade_side:"purchase",name:"예시",code:"P1"};
+  const copyParties=(fresh,side="sale")=>copyTradeParties([s,p],fresh,side);
+  assert.deepEqual(copyParties([p,{...s}]),[s]);
+  assert.deepEqual(copyParties([s,p],"purchase"),[p]);
+  for(const list of [[{...s,code:"S2"}],[{...s,name:"변경"}],[{...s,trade_side:"purchase"}],[s,s],
+      [s,{...s,id:"X"}],[],[p]])assert.deepEqual(copyParties(list),[]);
+  assert.match(verify([last,first],{parties:[{...snapshot.parties[0],code:"changed"}]}),/매출처/);
+  console.log("PASS statement copy and party lookup reject changed or duplicate party identities");
   const returned={kind:"sale_return",target_id:last.id,state:"posted"};
   for(const state of ["draft","posted"])assert.match(verify([first,last,{...returned,state}]),/반입/);
   assert.equal(verify([first,last,{...returned,reversal_id:"void"}]),"");

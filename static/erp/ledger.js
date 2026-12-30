@@ -1563,6 +1563,8 @@ export function statementCopyError(db,fresh,lines){
   }
   if(!statementCopySource(fresh,lines))
     return "반입 내역이나 원전표 구성을 확인하세요. 장부를 다시 조회하세요.";
+  if(!tradePartyMatches(db,fresh,lines[0].party_id,"sale",true))
+    return "원전표 매출처 정보가 변경되었습니다. 장부를 다시 조회하세요.";
   return "";
 }
 
@@ -2004,6 +2006,17 @@ export function cashBalanceSnapshot(db,rows){
     return {...old,balance:sameCashBook(old,book)?book.balance:null};
   });
   return {...db,finance:{...db.finance,books}};
+}
+
+// A copied sale or purchase starts unpaid. Offer only the books that
+// still match at the time the source is verified, without changing the ledger.
+export function copyPaymentSnapshot(db,fresh){
+  const snapshot=cashBalanceSnapshot(db,Array.isArray(fresh.books)?fresh.books:[]);
+  const books=verifiedPaymentBooks(snapshot.finance.books).filter(knownCashBalance);
+  const ids=new Set(books.map(b=>b.id));
+  const primary=Object.entries(db.finance.partyPrimaryBooks||{}).filter(([party,id])=>
+    ids.has(id)&&fresh.partyPrimaryBooks?.[party]===id);
+  return {...db,finance:{...db.finance,books,partyPrimaryBooks:Object.fromEntries(primary)}};
 }
 
 function sameCashFields(row,entry){
@@ -2457,6 +2470,18 @@ export function ledgerRecordStep(e,index,count,pageSize=1){
 function acceptsTradeParty(party,side){
   return !party.trade_side||party.trade_side===side;
 }
+// Do not attach a fresh balance to an outdated party label in a copy picker.
+export function copyTradeParties(original,latest,side){
+  const previous=uniqueRowsById(original),current=uniqueRowsById(latest);
+  const byCode=rows=>uniqueRowsByKey(rows.filter(p=>acceptsTradeParty(p,side)),"code");
+  const before=byCode(original),after=byCode(latest);
+  return original.filter(p=>{
+    const next=current.get(p.id);
+    return previous.get(p.id)===p&&next&&next.trade_side===p.trade_side&&next.name===p.name&&
+      before.get(p.code)===p&&after.get(p.code)===next;
+  });
+}
+
 export function missingTradeParty(side,scope,available=true){
   const role=side==="sale"?"매출처":"매입처";
   if(!available)return `선택할 ${role} 코드가 없습니다. 기초관리 → 거래처에서 ${role} 코드를 따로 등록하세요.`;
@@ -16323,7 +16348,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       field.dispatchEvent(new Event("bookmarkschange"));
   });
   // F12, typed searches and favorites share the balance snapshot of this field.
-  const cashPickerSources=new WeakMap();
+  const bookPickerSources=new WeakMap();
   function bindLinkedDescription(kind,saved){
     const source=linkedDescriptionKind(kind),memo=form.elements.memo;
     if(!source||!memo)return;
@@ -16485,7 +16510,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       const options=availableBooks();
       if(cash&&!options.length&&form.elements.paymentMethod){
         const f=form.elements;
-        const issue=paymentBookIssue(books,f.paymentMethod.value,f.date.value);
+        const issue=paymentBookIssue((bookPickerSources.get(field)||db).finance.books,f.paymentMethod.value,f.date.value);
         f[issue?.target||"paymentMethod"].focus();
         return;
       }
@@ -16509,7 +16534,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         if((favorite||payload?.quickEntry)&&typed&&id&&field.isConnected&&field.value===id&&dialog.open&&
             kind?.options.length>1&&!kind.disabled&&!document.querySelector("dialog[open]:not(#moneyDialog)"))
           kind.focus();
-      },cashPickerSources.get(field)||db,field,null,{favoritesOnly,initialQuery,reviewCurrent:cash||(typed&&protectEntry)});
+      },bookPickerSources.get(field)||db,field,null,{favoritesOnly,initialQuery,reviewCurrent:cash||(typed&&protectEntry)});
     };
     button.onclick=()=>lookup();
     if(field.name==="planBook"){
@@ -16661,7 +16686,8 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
   const isCash = () => mode==="cash";
   const canWrite = () => db.permissions.includes("erp_finance_write");
   const canMove = () => ["erp_view","erp_manage"].every(key=>db.permissions.includes(key));
-  const partners = side => db.parties.filter(p=>acceptsTradeParty(p,side)).map(p=>[p.id,partyLabel(p)]);
+  const partners = (side,copy=null) => (copy?copyTradeParties(db.parties,copy.parties,side):
+    db.parties.filter(p=>acceptsTradeParty(p,side))).map(p=>[p.id,partyLabel(p)]);
   function movement(r,undo=false,unit="",stocks=db.stock){
     if(!r.manual_stock_id)return r.movement_id||r.balju_line?"물류 연동 · 추가 반영 없음":"장부만";
     const warehouse=stocks.find(s=>s.id===r.manual_stock_id)?.warehouse||"지정 창고";
@@ -17742,8 +17768,9 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     const method=form.elements.paymentMethod;
     // Standalone settlements have no planned method. Income and expense
     // already display the report class beside the automatic account.
+    const catalog=balanceDb.finance.books;
     const report=cash&&balance&&bookField&&!bookField.disabled&&!form.querySelector("[data-cash-account]")?
-      cashReportHint(method?paymentBooks(books,method.value,form.elements.date.value):books,id):"";
+      cashReportHint(method?paymentBooks(catalog,method.value,form.elements.date.value):catalog,id):"";
     const text=report?summary+" · "+report:summary;
     if(hint.textContent!==text)hint.innerHTML=originalMoneyHTML(text);
     if(!cash)return;
@@ -17763,7 +17790,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
   }
   function previewCashEntry(hint,kind,balanceDb=db){
     const {book,price,date}=form.elements;
-    cashPickerSources.set(book,balanceDb);
+    bookPickerSources.set(book,balanceDb);
     const text=date.validity.valid&&price.validity.valid?
       cashBookPreview(balanceDb.finance.books.find(b=>b.id===book.value),kind,price.value):"";
     showSlipBalance(hint,book.value,true,book,text,balanceDb);
@@ -18145,7 +18172,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     form.querySelector("[data-date-digits]").disabled=true;
     const {price,book}=form.elements;
     // F12 and bookmarked books must not reintroduce the pre-conflict balance.
-    if(book)cashPickerSources.set(book,cashBalanceSnapshot(cashPickerSources.get(book)||db,null));
+    if(book)bookPickerSources.set(book,cashBalanceSnapshot(bookPickerSources.get(book)||db,null));
     price.removeAttribute("max");
     price.setCustomValidity("");
     for(const hint of form.querySelectorAll("[data-refund-preview],[data-carry-preview],[data-slip-balance],[data-credit-status],[data-settlement-party],[data-carry-target],[data-cash-date]")){
@@ -18437,9 +18464,13 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     if(!value)choices.unshift(["credit","외상"]);
     return `<label>결제방법<select name="paymentMethod"${value?"":' title="↑ ↓로 결제방법 선택 · Enter로 다음 칸 이동"'}>${opts(choices,value||"credit")}</select></label>`;
   }
-  function bindPaymentFields(planning,settlementParty=null){
+  function bindPaymentFields(planning,settlementParty=null,catalog=db){
+    const {books,partyPrimaryBooks}=catalog.finance;
     const f=form.elements,method=f.paymentMethod,book=planning?f.planBook:f.book;
-    if(planning)bindBookLookup(book);
+    if(planning){
+      bookPickerSources.set(book,catalog);
+      bindBookLookup(book);
+    }
     const row=book.closest(".entryBook"),hint=form.querySelector("[data-payment-hint]");
     hint.setAttribute("role","status");
     hint.id="paymentBookHint";
@@ -18457,7 +18488,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       primary.hidden=true;
       hint.before(primary);
       primary.onclick=()=>{
-        const id=db.finance.partyPrimaryBooks?.[f.party.value];
+        const id=partyPrimaryBooks?.[f.party.value];
         if(writing||!dialog.open||primary.hidden||book.disabled||book.value||!id||
            !f.date.value||!f.date.validity.valid||id!==primary.value||!paymentBooks(books,method.value,f.date.value).some(b=>b.id===id)||
            !Array.from(book.options).some(o=>o.value===id&&!o.disabled))return;
@@ -18469,7 +18500,8 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     }
     const single=planning&&$("manualVoucher");
     const shortcuts=single?[single,method,book].map(field=>[field,optionalShortcut(field,"F11","결제 설정으로 이동")]):[];
-    const warning=verifiedPaymentBooks(books).length===books.length?"":"중복되거나 정보가 불완전한 장부는 제외했습니다. ";
+    const warning=catalog!==db&&books.length!==db.finance.books.length?"재조회에서 확인되지 않은 결제장부는 제외했습니다. ":
+      verifiedPaymentBooks(books).length===books.length?"":"중복되거나 정보가 불완전한 장부는 제외했습니다. ";
     const readyHint=warning+(planning?"결제방법·결제장부에서 F12로 찾기 · 결제장부에서 번호·영문 입력 · "+
       (payload.quickEntry?"Enter로 수량·단가·세액 확인 후 빈칸이면 찾기, 선택했으면 다음 칸 이동.":
         "빈칸에서 Enter로 찾기 · 선택 후 Enter로 다음 칸 이동.")+" 거래 확정 후 결제 내역을 검토합니다. 실제 이체는 없습니다.":
@@ -18524,10 +18556,10 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       const available=planning?plannedBookChoices(books,method.value,pendingDate?"":f.date.value,keep):
         paymentBooks(books,method.value,f.date.value);
       const party=pendingDate?null:planning?f.party.value:settlementParty;
-      book.innerHTML='<option value="">선택</option>'+opts(paymentBookOptions(available,db.finance.partyPrimaryBooks,party),keep);
+      book.innerHTML='<option value="">선택</option>'+opts(paymentBookOptions(available,partyPrimaryBooks,party),keep);
       const reset=keep&&!book.value?paymentBookReset(books.find(b=>b.id===keep),f.date.value):"";
       if(primary){
-        const preferred=party&&available.find(b=>b.id===db.finance.partyPrimaryBooks?.[party]);
+        const preferred=party&&available.find(b=>b.id===partyPrimaryBooks?.[party]);
         primary.value=preferred?.id||"";
         primary.textContent=preferred?"주결제 장부 선택 · "+bookLabel(preferred):"";
         primary.hidden=!preferred||!!book.value;
@@ -18542,7 +18574,9 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       retry.hidden=available.length>0;
       if(!available.length){
         const issue=paymentBookIssue(books,method.value,f.date.value);
-        hint.textContent=cleared+(reset?reset+" ":"")+issue.message;
+        hint.textContent=cleared+(reset?reset+" ":"")+
+          (catalog!==db&&books.length!==db.finance.books.length&&issue.target==="paymentMethod"?
+            warning+"장부를 다시 조회하거나 다른 결제방법을 선택하세요.":warning+issue.message);
         retry.textContent=issue.target==="date"?"거래일 확인":"결제방법 다시 선택";
         retry.onclick=()=>f[issue.target].focus();
         return;
@@ -18749,7 +18783,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         balanceDb=null;
         refreshSettlementParty(r.party_id,null);
         clearLineDetails();
-        cashPickerSources.set(book,cashBalanceSnapshot(db,null));
+        bookPickerSources.set(book,cashBalanceSnapshot(db,null));
         result.textContent="결제 장부가 변경되었습니다. 장부를 다시 조회하세요.";
         result.className="baljuWarning";
         $("moneySubmit").disabled=true;
@@ -18794,7 +18828,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       let changes="";
       balanceDb=null;
       refreshSettlementParty(r.party_id,null);
-      cashPickerSources.set(form.elements.book,cashBalanceSnapshot(db,null));
+      bookPickerSources.set(form.elements.book,cashBalanceSnapshot(db,null));
       showBalance();
       let warning="미결 잔액을 확인할 수 없습니다. 다시 조회하세요.";
       try{
@@ -18813,7 +18847,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
             refreshSettlementParty(r.party_id,fresh.finance);
             reviewReference(payload.parts.length,fresh.finance.entries);
             balanceDb=cashBalanceSnapshot(db,fresh.finance.books);
-            cashPickerSources.set(form.elements.book,balanceDb);
+            bookPickerSources.set(form.elements.book,balanceDb);
             schedules=updated.texts;
             appliedDetails=applied;
             renderLineDetails();
@@ -19479,7 +19513,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
           html+=`${settlementAccountHint(initial)}${settlementPartyHint(r)}
           <p class="priceNote" data-settlement-available>${originalMoneyHTML(availableSettlement(initial,r.free,r.draft))}</p>`;
         }
-      }else if(!needsBook) html+=select("party","거래처",partners(initial),scope)+
+      }else if(!needsBook) html+=select("party","거래처",partners(initial,copySnapshot),scope)+
         '<small data-entry-party aria-live="polite"></small>';
       if(connected||!needsBook)html+='<button type="button" data-slip-party-info aria-haspopup="dialog" hidden>거래처 정보</button>';
       if(needsBook)html+=select("book","입출금 장부",
@@ -19879,15 +19913,17 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       if(writing||priceAccessError(db,fresh))return null;
       return fresh.finance?.slipCategories;
     });
+    let copyHeading;
     if(copying){
       const f=form.elements;
       const sourceLine=copyReview&&!copyCharge?r:null;
       const product=sourceLine&&db.finance.products.find(p=>p.id===sourceLine.sku_id);
       const progress=sourceLine&&copySnapshot&&!statementCopy&&returnProgress(sourceLine,
         returnAllocations(copySnapshot.finance.entries).get(sourceLine.id),product?.unit);
-      $("moneyTitle").textContent=multiCopy?"전표 복사 · "+r.voucher_ref+" · "+statementCopy.length+"개 품목":
+      copyHeading=multiCopy?"전표 복사 · "+r.voucher_ref+" · "+statementCopy.length+"개 품목":
         !favorite&&sourceLine?.voucher_ref?"선택 품목 복사 · "+recentVoucherLabel(sourceLine):
         (favorite?"빠른전표입력 · ":"전표 복사 · ")+r.reference;
+      $("moneyTitle").textContent=copyHeading;
       f.reference.value="CP-"+kstDate().replaceAll("-","")+"-"+code.slice(0,8);
       const cashCopy=needsBook&&favorite?fastEntry:null;
       f.memo.value=statementCopy?db.finance.products.find(p=>p.id===r.sku_id).name.slice(0,160):cashCopy?.memo??r.memo??"";
@@ -19964,7 +20000,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         if(manual||copyReview)partyByKind.set(previousKind,f.party.value);
         previousKind=f.kind.value;
         const preferred=partyByKind.get(previousKind)??scope;
-        f.party.innerHTML='<option value="">선택</option>'+opts(partners(previousKind),preferred);
+        f.party.innerHTML='<option value="">선택</option>'+opts(partners(previousKind,copySnapshot),preferred);
         if(f.manualStock)f.manualStock.value="";
         if(f.paymentMethod)f.paymentMethod.value="credit";
         form.oninput();
@@ -20923,7 +20959,8 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     const scopedParty=partyHint&&regular?db.parties.find(p=>p.id===scope):null;
     const partyDetails=form.querySelector("[data-slip-party-info]");
     const slipParty=()=>form.elements.party?.value??payload.party;
-    if(partyDetails)partyDetails.onclick=()=>partyInfo(db,api,slipParty(),null,true);
+    if(copySnapshot&&form.elements.party)bookPickerSources.set(form.elements.party,copySnapshot);
+    if(partyDetails)partyDetails.onclick=()=>partyInfo(copySnapshot||db,api,slipParty(),null,true);
     const balanceHint=form.querySelector("[data-slip-balance]");
     // Copy and F9 already checked the source against a newer snapshot.
     // Keep the ledger choices stable, but never reuse the pre-check balances.
@@ -20973,7 +21010,8 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     if(productPanel)productPanel.ontoggle=renderProductInfo;
     let displayedSku;
     let balanceId;
-    const updatePayment=form.elements.planBook?bindPaymentFields(true):null;
+    const planDb=form.elements.planBook&&copySnapshot?copyPaymentSnapshot(db,copySnapshot.finance):db;
+    const updatePayment=form.elements.planBook?bindPaymentFields(true,null,planDb):null;
     const planBalance=form.querySelector("[data-plan-balance]");
     const updateDue=batch&&$("setDuePlan")?bindDueDraft(form,payload,batch,db):null;
     const updateDescription=$("findDescription")?bindDescription(form,db,api,terms,reviewSide):null;
@@ -21260,15 +21298,15 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
           f.date.value=kstDate();
         }
       }
-      if(direct&&op==="add"&&!copying){
+      if((direct||copying)&&op==="add"){
         const f=form.elements,id=(needsBook?f.book:f.party).value;
-        if(savedMemo&&(savedMemo.id!==id||savedMemo.date!==f.date.value)){
+        if(!copying&&savedMemo&&(savedMemo.id!==id||savedMemo.date!==f.date.value)){
           savedMemo=null;
           memoStatus.hidden=true;
           memoStatus.textContent="";
         }
         const caption=quickDay?"빠른전표입력":view.journalEntry?"거래 입력":"수기 거래 입력";
-        const title=$("moneyTitle"),heading=caption+" · "+kinds[f.kind.value];
+        const title=$("moneyTitle"),heading=copyHeading||caption+" · "+kinds[f.kind.value];
         const selectedBook=needsBook?books.find(b=>b.id===id):db.parties.find(p=>p.id===id);
         const label=selectedBook?manualBookCaption(selectedBook,needsBook):"";
         if(title.firstChild?.textContent!==heading){
@@ -22011,8 +22049,8 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         const f=form.elements,book=f.planBook,id=book.disabled?"":book.value;
         const rows=batch?.dueRows()??[{qty:f.qty.value,price:f.price.value,tax:values.get("tax")}];
         const preview=id&&!warning&&!rounding?.error&&f.party.value&&f.date.validity.valid&&!batch?.dueIssue(rows)?
-          plannedBookPreview(db.finance.books.find(b=>b.id===id),f.kind.value,rows,totalsReady):"";
-        showSlipBalance(planBalance,id,true,book,preview);
+          plannedBookPreview(planDb.finance.books.find(b=>b.id===id),f.kind.value,rows,totalsReady):"";
+        showSlipBalance(planBalance,id,true,book,preview,planDb);
       }
       updateDue?.();
       if(pad)pad.disabled=form.elements.price.disabled||form.elements.price.readOnly;
