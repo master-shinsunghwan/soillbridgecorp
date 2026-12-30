@@ -1534,7 +1534,7 @@ import {manualOrderRows,sortManualOrder,manualQuantityReview,manualQuantityParts
   console.log("PASS manual item order keeps original rows, units, stock, quotes, stable ties and missing tax apart from zero");
 }
 
-import {quickHistoryItem,quickItemBreakdown,quickHistoryStock,quickPrivateReview,quickHistoryOrigin,quickHistoryPayment,quickHistoryError,quickHistoryMonth,quickHistoryPeriods,quickHistoryShifts,quickRevisionField,quickRevisionData,quickRevisionPayment,quickRevisionBalanceError,quickDraftReviewError,quickReviewHolds,quickReviewStops,revisionDescriptionError,reportRow} from "../static/erp/ledger.js";
+import {returnPostingIssue,quickHistoryItem,quickItemBreakdown,quickHistoryStock,quickPrivateReview,quickHistoryOrigin,quickHistoryPayment,quickHistoryError,quickHistoryMonth,quickHistoryPeriods,quickHistoryShifts,quickRevisionField,quickRevisionData,quickRevisionPayment,quickRevisionBalanceError,quickDraftReviewError,quickReviewHolds,quickReviewStops,revisionDescriptionError,reportRow} from "../static/erp/ledger.js";
 {
   const book={id:"b",name:"본사 금고",balance:"10000",opening_date:"2026-01-01"};
   const source={id:"s",quick_entry:true,quick_editable:true,state:"draft",author:5,kind:"sale",trade_date:"2026-12-30",
@@ -1668,6 +1668,37 @@ import {quickHistoryItem,quickItemBreakdown,quickHistoryStock,quickPrivateReview
   const linked=inspect(ret);
   for(const text of ["S-101","A-1","-26,056원","32,571원","품목별 10원 반올림","-1원","가능 0개","초안 배정"])
     assert.ok(linked.includes(text),text);
+  assert.match(linked,/잔여 수량 8개 → 0개 · 잔여 세액 2,368원 → 0원/);
+  const part={...ret,quantity:3,tax:888,gross:9771};
+  const other={...ret,id:"o",author:7,quantity:2,tax:592,gross:6514,quick_entry:false};
+  const excluded={...other,id:"x",state:"discarded"};
+  const sameDay={...voided,reversed_on:voided.trade_date};
+  const combined=[sale,prior,part,other,sameDay,excluded,waiting];
+  const split=inspect(part,combined);
+  assert.match(split,/다른 초안 2개 · 선택 초안 3개/);
+  assert.match(split,/잔여 수량 6개 → 3개 · 잔여 세액 1,776원 → 888원/);
+  const held=(draft,all)=>quickReviewHolds([{entry:draft,status:"draft"}],snapshot(all)).get(draft.id);
+  assert.equal(held(part,combined),undefined);
+  assert.match(held(part,[sale,prior,part,{...other,quantity:"2"}]),/수량/);
+  assert.match(held(part,[sale,prior,part,{...sameDay,reversed_on:"2026-12-18"}]),/취소일/);
+  assert.equal(check(part,combined),"");
+  assert.match(held(ret,[sale,prior,ret,other]),/수량/);
+  assert.match(held(ret,[sale,prior,ret,voided]),/수량/);
+  assert.equal(held(later,[sale,prior,later,voided]),undefined);
+  const timeline=[prior,voided,other,{...prior,target_id:"another"},sameDay];
+  assert.match(returnPostingIssue(sale,timeline,ret),/한도 6/);
+  assert.equal(returnPostingIssue(sale,timeline,later),"");
+  assert.equal(returnPostingIssue(sale,timeline,{...ret,quantity:6,tax:1776}),"");
+  for(const tax of [1775,1777])
+    assert.match(returnPostingIssue(sale,timeline,{...ret,quantity:6,tax}),/세액/);
+  assert.match(preflight({...ret,tax:2367,gross:26055}),/세액/);
+  for(const bad of [other,{...other,party_id:"wrong"},{...other,id:prior.id},{...other,reversed_on:ret.trade_date}]){
+    const entries=[sale,prior,ret,bad];
+    assert.ok(held(ret,entries));
+    assert.doesNotMatch(inspect(ret,entries),/잔여 수량|가능 0개/);
+  }
+  assert.doesNotMatch(inspect(receipt),/선택 초안 반영 전후/);
+  console.log("PASS quick return review separates the selected draft from other reservations and checks historical limits");
   assert.match(inspect(receipt),/수금액.*26,056원/s);
   assert.match(inspect(refund,[{...sale,remaining:0},prior,paid,refund]),/환불 대상.*26,056원/s);
   const invalid=[{...sale,reviewed_amount:1234},prior,ret];
