@@ -866,8 +866,20 @@ import {tradeBasisNotice} from "../static/erp/ledger.js";
   assert.doesNotMatch(tradeBasisNotice(entries,[{...old,balance:0}],scope),/바뀌었습니다/);
 }
 import {linkedTradeButton,linkedTradeRows,dispatchEvidence,bookingAdjustment,tradeRoundingDifference} from "../static/erp/ledger.js";
-import {dispatchProduct} from "../static/erp/booking.js";
+import {dispatchDates,dispatchProduct} from "../static/erp/booking.js";
 import {audit as auditRoundedSale} from "../static/erp/balju.js";
+
+{
+  const midnight=Date.parse("2026-12-29T15:00:00Z");
+  const rows=[{shipped:"2026-12-28"},{shipped:"2026-12-29"},{shipped:"2026-12-28"},{}];
+  assert.equal(dispatchDates(rows,undefined,midnight-1).value,"2026-12-29");
+  assert.deepEqual(dispatchDates(rows,undefined,midnight),{
+    value:"2026-12-30",dates:["2026-12-30","2026-12-29","2026-12-28"]});
+  assert.equal(dispatchDates(rows,"",midnight).value,"");
+  assert.deepEqual(dispatchDates([],"2026-12-28",midnight),{
+    value:"2026-12-28",dates:["2026-12-30","2026-12-28"]});
+  console.log("PASS shipment review defaults to today in Korea and retains explicit filters across previews");
+}
 
 // Round dispatch gross after quantity, keeping the reviewed price separate.
 {

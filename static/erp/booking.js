@@ -25,22 +25,34 @@ const cell=(parent,tag,value)=>{
 
 const draftCount=(chosen,edits)=>chosen.size+edits.reduce((n,[,fee,,,own])=>n+(fee?(own?1:2):0),0);
 
-// Keep all edits local to this reviewed file pair. A fresh preview invalidates
-// both the selected lines and prior confirmations of combined parcels.
-function dailyReview(db,rows,groups,host,chosen,canWrite,update){
-  const today=new Date(Date.now()+9*3600000).toISOString().slice(0,10);
+// An empty filter means all dates only after an explicit choice. A file
+// without today's shipments must never preselect every historical order.
+export function dispatchDates(rows,selected,now=Date.now()){
+  const today=new Date(now+9*3600000).toISOString().slice(0,10);
+  const value=selected??today;
+  const dates=new Set(rows.map(r=>r.shipped).filter(Boolean));
+  dates.add(today);
+  if(value)dates.add(value);
+  return {value,dates:[...dates].sort().reverse()};
+}
+
+// Rechecking the same files retains the filters but discards edits and
+// confirmations of combined parcels. A new dialog gets a new scope.
+function dailyReview(db,rows,groups,host,chosen,canWrite,update,scope){
   const filters=cell(host,"div","");
   filters.className="period";
   const date=cell(cell(filters,"label","출고일"),"select","");
   const party=cell(cell(filters,"label","업체"),"select","");
   date.add(new Option("전체 출고일",""));
-  const dates=[...new Set(rows.map(r=>r.shipped).filter(Boolean))].sort().reverse();
+  const {dates,value}=dispatchDates(rows,scope.date);
   for(const d of dates)date.add(new Option(d,d));
-  date.value=dates.includes(today)?today:"";
+  date.value=value;
   party.add(new Option("전체 업체",""));
   const parties=new Map();
   for(const r of rows)if(r.party)parties.set(r.kind+":"+r.party,sides[r.kind]+" · "+r.name);
   for(const [id,name] of [...parties].sort((a,b)=>a[1].localeCompare(b[1],"ko")))party.add(new Option(name,id));
+  if(scope.party&&!parties.has(scope.party))party.add(new Option("기존 업체 미확인 · 다시 선택",scope.party));
+  party.value=scope.party||"";
   cell(filters,"strong","담당자 "+(db.name||"#"+db.actor));
   const list=cell(host,"div","");
   if(canWrite){
@@ -113,6 +125,7 @@ function dailyReview(db,rows,groups,host,chosen,canWrite,update){
     }
     const total=draftCount(chosen,edits);
     $("batchSummary").textContent="주문 "+count+"건 · 확인 필요 "+waiting+"건 · 선택 "+edits.length+"건"+
+      (!count&&cards.length?" · 해당 조건에 주문이 없습니다. 출고일과 업체를 선택하세요.":"")+
       (total>100?" · 배송비 포함 100건 이내로 줄이세요.":"");
     update();
     $("batchAmounts").textContent="초안 "+total+"건 · 매입 "+won(purchase)+" · 매출 "+won(sale);
@@ -177,6 +190,8 @@ function dailyReview(db,rows,groups,host,chosen,canWrite,update){
     };
   }
   function filter(){
+    scope.date=date.value;
+    scope.party=party.value;
     for(const {box,g} of cards){
       const matches=g.lines.some(i=>[rows[i],rows[i+1]].some(r=>
         (!date.value||date.value===r.shipped)&&(!party.value||party.value===r.kind+":"+r.party)));
@@ -202,6 +217,7 @@ export function bookingReview(db,files,refresh,showDrafts,daily=false){
   dispatch.id="dispatchReview";
   out.before(dispatch);
   toolbar.hidden=out.hidden=daily;
+  const scope={};
   let edits=[];
   if(daily)intro.textContent="로그인한 담당자 기준 · 원본 출고일로 조회합니다. 단가는 세액 포함, 상품 공급단가는 직전 거래 비율로 계산합니다. 택배비는 주문별 한 번, 세액 0원으로 별도 초안을 만듭니다. 단독상품의 택배비는 매출에만 반영합니다. 확인 필요 건은 저장에서 제외합니다.";
   intro.textContent+=" 상품은 품목별 세금 포함 합계를 10원 단위로 반올림해 세액만 조정합니다.";
@@ -296,7 +312,7 @@ export function bookingReview(db,files,refresh,showDrafts,daily=false){
         version=result.version;
         rows=result.rows;
         if(daily){
-          edits=dailyReview(db,rows,result.dispatch,dispatch,chosen,canWrite,totals);
+          edits=dailyReview(db,rows,result.dispatch,dispatch,chosen,canWrite,totals,scope);
           message(canWrite?"저장 전 수정할 수 있습니다. 다시 대조하거나 출고 기준을 변경하면 수정값이 초기화됩니다.":"조회 전용입니다.");
         }else{
           paint();
