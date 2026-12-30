@@ -1864,9 +1864,9 @@ export function statementRegister(db,view,api,refresh,ledgerRows=null,originHist
         const request=pendingCopy=Symbol();
         copy.disabled=excel.disabled=true;
         summary.textContent="원전표와 반입 내역을 확인하고 있습니다.";
-        let error;
+        let error,fresh;
         try{
-          const fresh=await api();
+          fresh=await api();
           if(!modal.open||pendingCopy!==request)return;
           error=copySale.verify(db,fresh,lines);
         }catch{
@@ -1882,7 +1882,7 @@ export function statementRegister(db,view,api,refresh,ledgerRows=null,originHist
           return;
         }
         modal.close();
-        copySale.open(lines);
+        copySale.open(lines,fresh);
       };
     }
     const reviewFor=rows=>printReview(db,api,rows.map(r=>r.sale.id));
