@@ -10524,6 +10524,27 @@ import {dispatchFreightIndex,slipOrigin} from "../static/erp/desktop.js";
     blocked([item,{...other,...patch},fee]);
   for(const patch of [{source_shipped:null},{combined_approved:undefined},{price:3000},{quantity:2},{tax:1}])
     blocked([item,other,{...fee,...patch}]);
+  const free=[item,other].map(e=>({...e,reviewed_freight:0}));
+  for(const row of free){
+    const detail=dispatchEvidence(row,free);
+    assert.equal(detail.fee,0);
+    assert.equal(detail.missing,false);
+    assert.deepEqual(detail.links,[]);
+    assert.equal(dispatchEvidence(row,[...free,{...fee,state:"discarded"}]).fee,0);
+  }
+  for(const patch of [{reviewed_freight:3900},{reviewed_freight:null},{reviewed_freight:-1},
+      {combined_approved:false},{source_shipped:"2026-12-27"},{balju_line:"u2"},{exclusive_delivery:true}]){
+    const parcel=[free[0],{...free[1],...patch}];
+    blocked(parcel);
+    blocked(parcel.reverse());
+  }
+  blocked([...free,{...fee,price:0,gross:0,reviewed_freight:0}]);
+  const ownBuy=[item,other].map(e=>({...e,exclusive_delivery:true,kind:"purchase"}));
+  assert.equal(dispatchEvidence(ownBuy[0],ownBuy).fee,null);
+  assert.equal(dispatchEvidence(ownBuy[1],ownBuy).missing,false);
+  blocked([...ownBuy,{...fee,kind:"purchase"}]);
+  assert.equal(dispatchEvidence(item,[item,other]).missing,true);
+  console.log("PASS free parcels validate every line and distinguish missing fees from own purchase freight");
   const single=[item,fee].map(r=>({...r,combined_approved:false}));
   assert.equal(dispatchFreightIndex(single).get("f").freightOrder,"SO-2");
   blocked([...single,{...other,combined_approved:false}]);

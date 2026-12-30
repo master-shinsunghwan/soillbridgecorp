@@ -1,6 +1,6 @@
 import {amountHTML,amountTone,highlightWon,markAmount,entryAmountIssue,roundItemGross} from "./amounts.js";
 export {roundItemGross};
-import {bookingAdjustment,bookingReviewAmount,dispatchFreightIndex,slipOrigin,ledgerVoucherCount,tradeTone,tradeAttribute,tradeLabel,slipPeriodError,cashOpeningHint,reportBookClass,alignLedgerSelection,ledgerSelectionTop,ledgerSearchStep,ledgerReferenceIndex,ledgerLineLookup,originalLookup,journalMovementLine,movementLineLookup} from "./desktop.js";
+import {bookingAdjustment,bookingReviewAmount,dispatchFreightIndex,dispatchParcels,slipOrigin,ledgerVoucherCount,tradeTone,tradeAttribute,tradeLabel,slipPeriodError,cashOpeningHint,reportBookClass,alignLedgerSelection,ledgerSelectionTop,ledgerSearchStep,ledgerReferenceIndex,ledgerLineLookup,originalLookup,journalMovementLine,movementLineLookup} from "./desktop.js";
 export {bookingAdjustment,ledgerVoucherCount,ledgerSearchStep,ledgerReferenceIndex,ledgerLineLookup};
 import {normalizePriceRate,returnAllocations,returnProgress,slipSearch,currentProductSpecs,journalAccount,baljuIdentityMatcher,bookSlotOptions,slipStockDetail} from "./desktop.js";
 import {columns,compare,renderComparison} from "./reconcile.js";
@@ -16162,8 +16162,7 @@ function syncRepeatButtons(repeat,save){
 
 // Freight is another voucher in this dispatch, never a payment allocation.
 export function dispatchEvidence(row,entries){
-  if(!row?.booking_batch||!row.freight_key||!row.party_id||!["sale","purchase"].includes(row.kind)||
-      !Number.isSafeInteger(row.reviewed_freight))return null;
+  if(!row?.booking_batch||!row.freight_key||!row.party_id||!["sale","purchase"].includes(row.kind))return null;
   const product=e=>!e.cost_type&&e.original_booking&&e.balju_line&&e.balju_order;
   const charge=e=>e.cost_type==="shipping"&&e.reference===row.freight_key;
   if(!product(row)&&row.cost_type!=="shipping")return null;
@@ -16171,16 +16170,16 @@ export function dispatchEvidence(row,entries){
     e.kind===row.kind&&e.party_id===row.party_id&&["draft","posted"].includes(e.state));
   // A detail view can supply its current voucher separately from the other rows.
   if(["draft","posted"].includes(row.state)&&!related.some(e=>e.id===row.id))related.push(row);
-  const goods=related.filter(product),fees=related.filter(charge);
-  if(related.some(e=>e.cost_type==="shipping")&&
-      (fees.length!==1||!dispatchFreightIndex(related).has(fees[0].id))){
+  const [parcel]=dispatchParcels(related);
+  if(!parcel||parcel.conflict||parcel.ids.size!==related.length||!parcel.ids.has(row.id)||
+      parcel.amount!==row.reviewed_freight){
     return {row,order:row.balju_order,conflict:true,links:[],adjustment:null};
   }
-  const own=product(row)?row.exclusive_delivery:goods.some(e=>e.exclusive_delivery);
-  const fee=own&&row.kind==="purchase"?null:row.reviewed_freight;
+  const {own,order,charge:freight}=parcel;
+  const fee=parcel.noCharge?null:parcel.amount;
   // Only a return against the fee voucher changes invoiced freight. Payments,
   // item returns, and refunds of money stay out of the calculation.
-  const billed=fees.length===1&&fees[0].state==="posted"&&!fees[0].reversal_id?fees[0]:null;
+  const billed=freight?.state==="posted"&&!freight.reversal_id?freight:null;
   let posted=0,draft=0;
   if(billed){
     for(const e of linkedTradeRows(billed,entries)){
@@ -16190,8 +16189,8 @@ export function dispatchEvidence(row,entries){
     }
   }
   const adjustment=posted||draft?{posted,draft,net:billed.gross-posted}:null;
-  return {row,own,fee,adjustment,order:row.balju_order||goods[0]?.balju_order,
-    missing:fee>0&&!fees.length,links:charge(row)?goods:fees};
+  return {row,own,fee,adjustment,order,missing:fee>0&&!freight,
+    links:charge(row)?related.filter(product):freight?[freight]:[]};
 }
 
 function freightAdjustment({adjustment}){
@@ -17730,6 +17729,16 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
   function showSlipBalance(hint,id,cash,bookField=form.elements.book,preview="",balanceDb=db){
     const balance=slipBookBalance(balanceDb.finance,balanceDb===db?entries:null,id,cash);
     hint.hidden=!balance;
+    // Only mirror the confirmed balance from this lookup. The payment plan
+    // can show a second book, and its forecast never belongs in the title.
+    if(hint.hasAttribute("data-slip-balance")){
+      const summary=$("moneyTitle").querySelector("[data-title-balance]");
+      if(summary){
+        const label=balance?"확정 "+balance:"";
+        if(summary.textContent!==label)summary.innerHTML=originalMoneyHTML(label);
+        summary.hidden=!label;
+      }
+    }
     const summary=preview||(balance?balance+" · 전체 기간 확정 기준":"");
     const method=form.elements.paymentMethod;
     // Standalone settlements have no planned method. Income and expense
@@ -21263,12 +21272,22 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         const title=$("moneyTitle"),heading=caption+" · "+kinds[f.kind.value];
         const selectedBook=needsBook?books.find(b=>b.id===id):db.parties.find(p=>p.id===id);
         const label=selectedBook?manualBookCaption(selectedBook,needsBook):"";
-        if(title.firstChild?.textContent!==heading||title.lastElementChild?.textContent!==(label||undefined)){
+        if(title.firstChild?.textContent!==heading){
+          if(title.firstChild?.nodeType===Node.TEXT_NODE)title.firstChild.nodeValue=heading;
+          else title.textContent=heading;
+        }
+        if(title.querySelector("[data-title-book]")?.title!==(label||undefined)){
           title.textContent=heading;
           if(label){
-            const account=document.createElement("small");
-            account.style.cssText="display:block;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;font-weight:normal";
-            account.title=account.textContent=label;
+            const account=document.createElement("small"),name=document.createElement("span"),balance=document.createElement("span");
+            account.style.cssText="display:flex;flex-wrap:wrap;column-gap:1em;font-size:12px;font-weight:normal";
+            name.dataset.titleBook="";
+            name.style.cssText="overflow:hidden;white-space:nowrap;text-overflow:ellipsis";
+            name.title=name.textContent=label;
+            balance.dataset.titleBalance="";
+            balance.style.cssText="margin-left:auto;text-align:right;overflow-wrap:anywhere";
+            balance.hidden=true;
+            account.append(name,balance);
             title.append(account);
           }
         }
@@ -22611,7 +22630,8 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
           form.elements.date.value=data.date;
           form.oninput();
           syncRepeatButtons(again,$("moneySubmit"));
-          $("moneyTitle").textContent="연속 입력 · 직전 초안 저장 완료"+
+          // Retain the book and its confirmed balance when continuing.
+          $("moneyTitle").firstChild.textContent="연속 입력 · 직전 초안 저장 완료"+
             (data.autoReference?" · "+entries.get(data.request).reference:"");
           form.elements[nextFocus].focus();
         }

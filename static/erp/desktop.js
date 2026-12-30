@@ -995,10 +995,10 @@ export function journalRow(r){
     r.party&&r.book?r.book:r.reason||r.balju_order||"",incoming?fmt(amount):"",incoming?"":fmt(amount),voucherNumber(r)];
 }
 
-// Match only within one reviewed dispatch. Keep the order on a search copy:
-// a freight voucher is never a product line, even for a single-item parcel.
-export function dispatchFreightIndex(rows){
-  const groups=new Map(),index=new Map();
+// Free shipments and exclusive purchases still have a reviewed parcel,
+// even though there is no separate freight voucher.
+export function dispatchParcels(rows){
+  const groups=new Map();
   for(const e of rows){
     if(!e.id||!e.booking_batch||!e.freight_key||!e.party_id||!["sale","purchase"].includes(e.kind)||
         !["draft","posted"].includes(e.state))continue;
@@ -1015,11 +1015,11 @@ export function dispatchFreightIndex(rows){
     if(group.ids.has(e.id)||group.day!==e.source_shipped||group.combined!==e.combined_approved)
       group.conflict=true;
     group.ids.add(e.id);
-    if(!Number.isSafeInteger(e.reviewed_freight)||e.reviewed_freight<=0||
-        group.amount&&group.amount!==e.reviewed_freight)group.conflict=true;
+    if(!Number.isSafeInteger(e.reviewed_freight)||e.reviewed_freight<0||
+        group.amount!==undefined&&group.amount!==e.reviewed_freight)group.conflict=true;
     group.amount=e.reviewed_freight;
     if(e.cost_type==="shipping"){
-      if(group.charge||e.reference!==e.freight_key||e.sku_id||e.balju_order||e.balju_line||
+      if(group.charge||!group.amount||e.reference!==e.freight_key||e.sku_id||e.balju_order||e.balju_line||
           e.quantity!==1||e.tax!==0||e.price!==e.reviewed_freight||e.gross!==e.reviewed_freight)group.conflict=true;
       group.charge=e;
     }else if(e.original_booking&&e.balju_line&&e.balju_order&&e.sku_id&&!e.cost_type){
@@ -1027,15 +1027,25 @@ export function dispatchFreightIndex(rows){
       // have several order lines, but each line can identify only one voucher.
       const line=typeof e.balju_line==="string"?e.balju_line.trim().toLowerCase():"";
       if(!line||group.lines.has(line)||typeof e.balju_order!=="string"||!e.balju_order.trim()||
-          typeof e.exclusive_delivery!=="boolean"||e.kind==="purchase"&&e.exclusive_delivery||
+          typeof e.exclusive_delivery!=="boolean"||
           group.lines.size&&(!group.combined||group.order!==e.balju_order||group.own!==e.exclusive_delivery))
         group.conflict=true;
       group.lines.add(line);
       group.order=e.balju_order;
       group.own=e.exclusive_delivery;
+      group.noCharge=e.kind==="purchase"&&group.own;
     }else group.conflict=true;
   }
-  for(const {order,charge,conflict} of groups.values()){
+  for(const group of groups.values()){
+    if(!group.order||group.noCharge&&group.charge)group.conflict=true;
+  }
+  return groups.values();
+}
+
+// Keep the order on a search copy. Freight is never a product line.
+export function dispatchFreightIndex(rows){
+  const index=new Map();
+  for(const {order,charge,conflict} of dispatchParcels(rows)){
     if(order&&charge&&!conflict)index.set(charge.id,{...charge,freightOrder:order});
   }
   return index;
