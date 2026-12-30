@@ -2184,6 +2184,13 @@ import {returnDecisionChanged,returnBalanceChange,sameVoucherSource} from "../st
   for(const key of [...Object.keys(line).filter(k=>k!=="remaining"),"reversal_id","manual_stock_id","movement_id","sku_id","party_id"])
     assert.equal(sameVoucherSource(line,{...line,[key]:"changed"}),false,key);
   assert.equal(sameVoucherSource(line,null),false);
+  const basis={qty:1,unit:3257,amount:3257,fee:3001};
+  const booked={...line,quantity:1,price:2961,tax:299,gross:3260,reviewed_amount:3257,original_booking:basis};
+  assert.ok(sameVoucherSource(booked,{...booked,remaining:0,original_booking:{...basis}}));
+  for(const patch of [{reviewed_amount:3258},{reviewed_amount:null},{original_booking:null},
+                     ...Object.keys(basis).map(k=>({original_booking:{...basis,[k]:basis[k]+1}}))])
+    assert.equal(sameVoucherSource(booked,{...booked,...patch}),false);
+  console.log("PASS voucher identity distinguishes raw booking and reviewed amounts despite identical rounded totals");
   for(const key of ["booking_batch","freight_key","reviewed_freight","combined_approved","exclusive_delivery","source_shipped","cost_type"])
     assert.equal(sameVoucherSource(line,{...line,[key]:"changed"}),false,key);
 }
@@ -2266,6 +2273,7 @@ import {voucherScheduleText,voucherSchedules,voucherAppliedDetails,voucherDraftS
   const plan={...b,id:"p",name:"예금"};
   const check=books=>settlementBooksMatch({books:[b,plan]},{books},"S",["b","p"]);
   assert.ok(check([plan,{...b,balance:"-500"}]));
+  assert.ok(!settlementBooksMatch({books:[b,{...b,name:"다른 장부"}]},{books:[b]},"S",["b"]));
   const finance={books:[b,plan],partyPrimaryBooks:{S:"b"}};
   assert.ok(!settlementBooksMatch(finance,{...finance,partyPrimaryBooks:{S:"p"}},"S",[]));
   assert.ok(settlementBooksMatch(finance,{...finance,partyPrimaryBooks:{S:"b",P:"p"}},"S",["b"]));
@@ -3988,8 +3996,8 @@ import {returnExclusions} from "../static/erp/ledger.js";
 import {settlementPlanChange} from "../static/erp/ledger.js";
 {
   const plan={method:"bank",book:"a"};
-  const row={id:"source",state:"posted",kind:"purchase",payment_plan:plan,balju_line:"line1"};
-  const book={id:"a",name:"사업",profile:{book_no:21},balance:500};
+  const row={id:"source",state:"posted",kind:"purchase",payment_plan:plan,trade_date:"2026-12-23",balju_line:"line1"};
+  const book={id:"a",name:"사업",profile:{book_no:21},balance:500,opening_date:"2026-12-01"};
   const check=(patch={},books=[book])=>settlementPlanChange(row,{...row,...patch},[book],books);
   assert.equal(check({remaining:40},[{...book,balance:600}]),"");
   assert.equal(check({balju_line:"line2",payment_plan:null}),"");
@@ -3999,6 +4007,19 @@ import {settlementPlanChange} from "../static/erp/ledger.js";
     assert.match(check({},books),/이름 또는 번호/);
   assert.match(settlementPlanChange({...row,payment_plan:null},row,[book],[book]),/결제 예정/);
   console.log("PASS settlement reselection detects planned book and method changes independently of cash balance");
+  for(const other of [{...book,name:"중복"},book]){
+    assert.match(check({},[book,other]),/결제 예정/);
+    assert.match(settlementPlanChange(row,row,[book,other],[book]),/결제 예정/);
+  }
+  for(const patch of [{opening_date:"2026-11-30"},{opening_date:"2026-12-24"},{feed:{bank:"가상"}}])
+    assert.match(check({},[{...book,...patch}]),/결제 예정/);
+  const feed={...book,feed:{bank:"가상",suffix:"1234",mode:"test"}};
+  assert.equal(settlementPlanChange(row,row,[feed],[{...feed,feed:{...feed.feed,balance:999}}]),"");
+  assert.match(settlementPlanChange(row,row,[feed],[{...feed,feed:{...feed.feed,suffix:"4567"}}]),/결제 예정/);
+  const cash={...row,payment_plan:{...plan,method:"cash"}};
+  assert.match(settlementPlanChange(cash,cash,[feed],[feed]),/결제 예정/);
+  assert.equal(check({},[{...book,id:"b"},book]),"");
+  console.log("PASS a planned book must be unique and eligible on both reads even when the actual payment uses another book");
 }
 import {voucherCatalogChange} from "../static/erp/ledger.js";
 {
@@ -4012,6 +4033,14 @@ import {voucherCatalogChange} from "../static/erp/ledger.js";
   for(const sku of [{code:"B"},{unit:"세트"},{id:"other"}])
     assert.match(check(catalog({},sku)),/품목코드/);
   assert.equal(check(catalog({},{id:"other"}),{party_id:"p"}),"");
+  for(const side of ["party","sku"]){
+    const dup=catalog();
+    const rows=side==="party"?dup.parties:dup.finance.products;
+    rows.push({...rows[0],code:"겹침"});
+    const reason=side==="party"?/거래처/:/품목코드/;
+    assert.match(check(dup),reason);
+    assert.match(voucherCatalogChange(row,dup,catalog()),reason);
+  }
   console.log("PASS reselect checks party role, partner and item codes and sales unit independently of IDs");
 }
 import {settlementReviewBlock} from "../static/erp/ledger.js";
@@ -10025,6 +10054,9 @@ import {dispatchFreightIndex,slipOrigin} from "../static/erp/desktop.js";
     finance:{products:[{id:item.sku_id,code:"P",unit:"개"}],entries}});
   const recheck=next=>voucherCatalogChange(fee,sourceCatalog(rows),sourceCatalog(next));
   assert.equal(recheck([fee,other,{...item,remaining:3},refund]),"");
+  assert.match(recheck([fee,item,{...other,id:item.id}]),/택배비 연결/);
+  assert.match(recheck([fee,item,{...other,original_booking:{...other.original_booking,fee:1111}}]),/택배비 연결/);
+  assert.match(recheck([fee,item,other,{...fee,booking_batch:"other"}]),/택배비 연결/);
   assert.equal(recheck([item,other,fee,{...other,booking_batch:"new",id:"s3"}]),"");
   for(const next of [[fee,item],[fee],[fee,item,{...other,balju_line:"changed"}],
       [fee,item,{...other,sku_id:"new"}],[fee,item,{...other,reversal_id:"void"}],

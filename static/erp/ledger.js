@@ -235,7 +235,7 @@ export function manualPriceError(db,fresh,scope,{reference,quote}){
 function priceLineIssue(source,row){
   if(!row||row.state!=="posted"||row.reversal_id||row.factor===-1)
     return "원전표가 취소되었거나 확정 내역에서 제외되었습니다. 장부를 다시 조회하세요.";
-  if(!sameVoucherSource(source,row)||source.party_code!==row.party_code||source.reviewed_amount!==row.reviewed_amount)
+  if(!sameVoucherSource(source,row)||source.party_code!==row.party_code)
     return "거래처·품목·거래일 또는 원전표 내용이 달라졌습니다. 장부를 다시 조회하세요.";
   return "";
 }
@@ -1944,10 +1944,14 @@ function knownCashBalance(book){
   return (typeof book.balance==="string"||Number.isSafeInteger(book.balance))&&/^-?\d+$/.test(book.balance);
 }
 
-function sameCashBook(old,book){
+function sameBookIdentity(old,book){
   return old&&book&&bookLabel(old)===bookLabel(book)&&old.opening_date===book.opening_date&&
     !!old.feed===!!book.feed&&["book_id","bank","suffix","mode"].every(k=>old.feed?.[k]===book.feed?.[k])&&
-    reportBookClass(old)===reportBookClass(book)&&knownCashBalance(book);
+    reportBookClass(old)===reportBookClass(book);
+}
+
+function sameCashBook(old,book){
+  return sameBookIdentity(old,book)&&knownCashBalance(book);
 }
 
 // An ambiguous ID must not silently resolve to the first or last record.
@@ -2020,8 +2024,8 @@ export function settlementPartyBalance(finance,party,index=null){
 
 export function settlementBooksMatch(previous,current,party,ids){
   if(previous.partyPrimaryBooks?.[party]!==current.partyPrimaryBooks?.[party])return false;
-  const latest=uniqueRowsById(current.books);
-  return ids.filter(Boolean).every(id=>sameCashBook(previous.books.find(b=>b.id===id),latest.get(id)));
+  const original=uniqueRowsById(previous.books),latest=uniqueRowsById(current.books);
+  return ids.filter(Boolean).every(id=>sameCashBook(original.get(id),latest.get(id)));
 }
 
 // Mirror settlement_parts across every source line, including fully paid items.
@@ -2330,9 +2334,11 @@ export function settlementPlanChange(previous,current,beforeBooks,afterBooks){
   if(!before&&!after)return "";
   if(!before||!after||before.book!==after.book||before.method!==after.method)
     return "원전표의 결제 예정 방법 또는 장부가 변경되었습니다.";
-  if(!before.book)return "";
-  const old=beforeBooks.find(b=>b.id===before.book),next=afterBooks.find(b=>b.id===after.book);
-  return !old||!next||bookLabel(old)!==bookLabel(next)?"원전표의 결제 예정 장부 이름 또는 번호를 다시 확인하세요.":"";
+  // The planned book may differ from today's actual settlement book. A
+  // changed balance is normal, but each snapshot must identify the same book.
+  const old=quickPaymentBook(previous,uniqueRowsById(beforeBooks));
+  const next=quickPaymentBook(current,uniqueRowsById(afterBooks));
+  return sameBookIdentity(old,next)?"":"원전표의 결제 예정 장부 이름 또는 번호, 기초일과 연결 정보를 다시 확인하세요.";
 }
 
 export function settlementReselectNotice(previous,entries,review,day,priorEntries){
@@ -2535,10 +2541,18 @@ export function sameRecoverySource(prior,current){
 }
 
 // An unchanged voucher ID does not guarantee an unchanged item unit or trading partner code.
+// Reselection replaces the entire picker. Do not install an ambiguous
+// catalog that could show another party or SKU for the selected ID.
+function sourceCatalogIssue(snapshot){
+  if(!uniqueEntryIds(snapshot.parties))return "거래처 식별자가 누락되거나 중복됐습니다. 다시 조회하세요.";
+  if(!uniqueEntryIds(snapshot.finance.products))return "품목 식별자가 누락되거나 중복됐습니다. 다시 조회하세요.";
+  return "";
+}
+
 export function voucherCatalogChange(row,before,after){
   const matches=(id,oldRows,newRows,keys)=>{
     if(!id)return true;
-    const old=oldRows.find(r=>r.id===id),next=newRows.find(r=>r.id===id);
+    const old=uniqueRecord(oldRows,id),next=uniqueRecord(newRows,id);
     return old&&next&&keys.every(key=>old[key]===next[key]);
   };
   if(!matches(row.party_id,before.parties,after.parties,["code","trade_side"]))
@@ -2549,13 +2563,14 @@ export function voucherCatalogChange(row,before,after){
   // parcel before restoring a selection, even if the fee ID and amount match.
   if(row.booking_batch&&row.cost_type==="shipping"){
     const previous=dispatchEvidence(row,before.finance.entries);
-    const next=after.finance.entries.find(e=>e.id===row.id);
+    const next=uniqueRecord(after.finance.entries,row.id);
     const current=next&&dispatchEvidence(next,after.finance.entries);
-    const lines=new Map(previous?.links.map(e=>[e.id,e]));
-    if(!previous?.order||previous.order!==current?.order||lines.size!==current.links.length||
+    const lines=uniqueRowsById(previous?.links);
+    if(!previous?.order||previous.order!==current?.order||!uniqueEntryIds(current.links)||
+        lines.size!==current.links.length||
         current.links.some(e=>{
           const old=lines.get(e.id);
-          return !old||old.balju_line!==e.balju_line||old.sku_id!==e.sku_id||
+          return !old||!sameBookingBasis(old,e)||old.balju_line!==e.balju_line||old.sku_id!==e.sku_id||
             old.reversal_id!==e.reversal_id||!matches(e.sku_id,before.finance.products,after.finance.products,["code","unit"]);
         }))return "원전표의 주문 또는 택배비 연결 내역이 변경되었거나 확인되지 않습니다.";
   }
@@ -2567,9 +2582,18 @@ export function sameVoucherSource(original,current){
   return sameVoucherFields(original,current);
 }
 
+// Two different reviewed amounts can round to the same posted gross.
+// Compare the saved dispatch values, never the current product tariff.
+function sameBookingBasis(original,current){
+  if((original.reviewed_amount??null)!==(current.reviewed_amount??null))return false;
+  const a=original.original_booking,b=current.original_booking;
+  if(a==null||b==null)return a==null&&b==null;
+  return ["qty","unit","amount","fee"].every(key=>a[key]===b[key]);
+}
+
 function sameVoucherFields(original,current){
   // Payments and other returns may change the balance, never the selected line.
-  return ["id","kind","party_id","sku_id","trade_date","quantity","price","tax","gross",
+  return sameBookingBasis(original,current)&&["id","kind","party_id","sku_id","trade_date","quantity","price","tax","gross",
     "reference","voucher_ref","voucher_line","balju_order","balju_line","balju_link",
     "movement_id","manual_stock_id","cost_type","booking_batch","source_shipped","freight_key",
     "reviewed_freight","combined_approved","exclusive_delivery"].every(key=>current[key]===original[key]);
@@ -19329,7 +19353,8 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
             return;
           }
           const scope=selection.ledgerParty??view.scope;
-          const warning=settlementSourceBlock(latest.finance,selection.kind,scope,lookupDay);
+          const warning=settlementSourceBlock(latest.finance,selection.kind,scope,lookupDay)||
+            sourceCatalogIssue(latest)||(!uniqueEntryIds(latest.finance.books)?"결제 장부 식별자가 누락되거나 중복됐습니다. 다시 조회하세요.":"");
           if(warning){
             reason=warning;
             $("moneyError").textContent=warning+" 입력 내용은 유지됩니다.";
@@ -19337,8 +19362,10 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
           }
           const review=quickSettlementReview(latest.finance.entries,selection.kind,lookupDay,scope,selection.id);
           catalogChange=voucherCatalogChange(r,db,latest);
-          catalogChange=catalogChange||settlementPlanChange(r,latest.finance.entries.find(e=>e.id===r.id),
-            db.finance.books,latest.finance.books);
+          const source=latest.finance.entries.find(e=>e.id===r.id);
+          if(!catalogChange&&source&&!sameBookingBasis(r,source))
+            catalogChange="발주모아 원본 또는 기장 전 검토액이 변경되었습니다. 원전표를 다시 확인하세요.";
+          catalogChange=catalogChange||settlementPlanChange(r,source,db.finance.books,latest.finance.books);
           const bookIds=[form.elements.book.value,db.finance.partyPrimaryBooks?.[r.party_id],r.payment_plan?.book];
           const bookChange=settlementBooksMatch(db.finance,latest.finance,r.party_id,bookIds)
             ? "":"결제 장부 정보 또는 거래처 주결제 장부가 변경되었습니다. 장부를 다시 확인하세요.";
@@ -19751,6 +19778,9 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
                 !Array.isArray(fresh.parties)||
                 (fresh.permissions.includes("erp_manage")&&fresh.permissions.includes("erp_view")&&!Array.isArray(fresh.stock)))
               throw Error("원전표 목록과 마감 정보를 확인하지 못했습니다. 반품 잔여를 다시 조회하세요.");
+            if(!uniqueEntryIds(fresh.finance.entries))throw Error(invalidEntryIds);
+            const issue=sourceCatalogIssue(fresh);
+            if(issue)throw Error(issue);
             if(reselect){
               if(hasReturnSource(fresh,selection.kind,view.scope))returnSnapshot=fresh;
               else noSource.hidden=false;
