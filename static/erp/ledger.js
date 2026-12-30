@@ -305,6 +305,7 @@ export function recentStockRows(db,fresh,{sku,party,kind}){
       !entry.movement_id&&!entry.balju_line&&!entry.balju_link?prices.read(move):"";
     result.push({time,delta:move.delta,operation:move.operation,warehouse:stock.warehouse,
       unit:stock.unit,party:known?account.id:"",code:known?account.code:"",name:known?account.name:"",
+      entryId:Number.isSafeInteger(price)&&price>=0?entry.id:null,
       price:Number.isSafeInteger(price)&&price>=0?price:""});
   }
   return result.sort((a,b)=>b.time-a.time);
@@ -327,17 +328,52 @@ export function recentStockPreferences(saved){
     limit:Number.isInteger(count)&&count>=1&&count<=500?count:10};
 }
 
-function openRecentStock(db,api,form){
+// Only reuse amounts from one intact manual posting. A physical movement
+// (including a shipment or a return) is never itself an accounting source.
+export function recentStockTerms(rows,fresh,{party,sku,kind,stock,date},opening){
+  const eligible=new Map();
+  if(!rows||!stock||!date||!trades.includes(kind)||!uniqueEntryIds(fresh.finance.entries))return eligible;
+  const scope={party_id:party,sku_id:sku,kind,trade_date:date};
+  const byId=uniqueRowsById(fresh.finance.entries);
+  const blocked=new Set(),returns=originalReturns(byId,blocked);
+  const exempt=taxFreeProductIds(fresh).has(sku);
+  const product=uniqueRecord(fresh.finance.products,sku);
+  const seen=new Set();
+  for(const r of rows){
+    const e=byId.get(r.entryId);
+    if(!e)continue;
+    if(seen.has(e.id)){eligible.delete(e.id);continue;}
+    seen.add(e.id);
+    if(!product?.unit||r.unit!==product.unit||!r.warehouse||r.party!==party||r.code!==e.party_code||
+        r.price!==e.price||r.operation!=="post"||e.balju_line||e.balju_link||e.movement_id||
+        e.manual_stock_id!==stock||e.decision_id!==opening.get(e.id)?.decision_id||
+        priceLineIssue(opening.get(e.id),e)||!samePriceScope(e,scope)||!/^\d{4}-\d{2}-\d{2}$/.test(e.trade_date)||
+        e.balju_order||e.booking_batch||e.freight_key||e.source_shipped||e.original_booking||
+        r.delta!==(kind==="sale"?-e.quantity:e.quantity)||!validQuickLine(e)||!Number.isSafeInteger(e.tax)||
+        (exempt&&e.tax!==0)||roundItemGross(e.quantity,e.price,e.tax,exempt)?.error||
+        blocked.has(e.id)||returns.get(e.id)?.some(item=>!item.row.reversal_id))continue;
+    eligible.set(e.id,e);
+  }
+  return eligible;
+}
+
+function openRecentStock(db,api,form,transfer){
+  const stock=form.elements.manualStock?.value,date=priceCutoff(form.elements.date);
   if($("recentStock")?.open)return;
   $("recentStock")?.remove();
   const f=form.elements,sku=f.sku.value,party=f.party.value,kind=f.kind.value;
   const product=uniqueRecord(db.finance.products,sku),account=uniqueRecord(db.parties,party);
   if(!db.permissions.includes("erp_view")||!product||!account||f.costType.value)return;
   const modal=document.createElement("dialog");
+  const selection={party,sku,kind,stock,date};
+  const ready=()=>transfer&&stock&&date&&f.manualStock.value===stock&&!f.manualStock.disabled&&
+    f.sku.value===sku&&f.party.value===party&&f.kind.value===kind&&!f.costType.value&&
+    priceCutoff(f.date)===date&&[f.qty,f.price,f.tax].every(field=>!field.disabled&&!field.readOnly);
+  let eligible=new Map();
   modal.id="recentStock";
   modal.setAttribute("aria-labelledby","recentStockTitle");
   modal.innerHTML=`<h2 id="recentStockTitle">최근 수불 내역</h2>
-    <p>${esc(product.code)} · ${esc(product.name)}　실물 증감 기준 · 조회 전용</p>
+    <p>${esc(product.code)} · ${esc(product.name)}　실물 증감 기준 · ${ready()?"현거래처의 같은 창고 수기 확정분만 입력 가능":"조회 전용"}</p>
     <section>
       <label>조회 장부<select name="book"><option value="current">현거래처 · ${esc(account.code)} ${esc(account.name)}</option>
         <option value="all">전체 거래처</option></select></label>
@@ -403,6 +439,38 @@ function openRecentStock(db,api,form){
     }).join("");
     const headers=modal.querySelector("thead tr").cells;
     for(const cell of body.querySelectorAll("td"))cell.dataset.label=headers[cell.cellIndex].textContent;
+    if(current&&eligible.size)visible.forEach((r,i)=>{
+      const entry=eligible.get(r.entryId);
+      if(!entry)return;
+      const row=body.rows[i],use=document.createElement("button");
+      use.type="button";
+      use.dataset.useStock="";
+      use.textContent="수량·단가·세액 적용";
+      const amounts=document.createElement("small");
+      const change=roundItemGross(entry.quantity,entry.price,entry.tax);
+      amounts.textContent=entry.trade_date+" · "+entry.reference+" · 세액 "+money(entry.tax)+"원 · "+
+        (change?itemRoundingText(change):originalTotalLabel(entry));
+      use.setAttribute("aria-label",amounts.textContent+" "+use.textContent);
+      row.cells[6].append(document.createElement("br"),amounts,document.createElement("br"),use);
+      const apply=async()=>{
+        if(!modal.open||book.value!=="current"||!ready()||!use.isConnected)return;
+        let verified;
+        const verify=fresh=>{
+          const latest=recentStockRows(db,fresh,selection);
+          const source=recentStockTerms(latest,fresh,selection,transfer.opening).get(entry.id);
+          if(!source||!ready())return "수불 또는 반품 내역이 변경되었습니다. 다시 조회하세요.";
+          const issue=transfer.stockIssue(fresh,selection);
+          if(!issue)verified=fresh;
+          return issue;
+        };
+        if(await transfer.checkPrice(use,entry,false,status,verify)&&verified&&ready()&&modal.open&&use.isConnected){
+          modal.close();
+          transfer.fill(entry,verified);
+        }
+      };
+      use.onclick=apply;
+      row.ondblclick=e=>{if(!e.target.closest("button"))apply();};
+    });
     body.closest(".recentRows").scrollTop=0;
   }
   async function read(){
@@ -423,6 +491,7 @@ function openRecentStock(db,api,form){
         status.textContent="권한 또는 거래처·품목 정보를 확인할 수 없습니다. 장부를 다시 조회하세요.";
         return;
       }
+      eligible=ready()?recentStockTerms(rows,fresh,selection,transfer.opening):new Map();
       for(const name of new Set(rows.map(r=>r.warehouse).filter(Boolean)))warehouse.add(new Option(name,name));
       if(previousWarehouse&&!rows.some(r=>r.warehouse===previousWarehouse))
         warehouse.add(new Option(previousWarehouse+" · 내역 없음",previousWarehouse));
@@ -21405,12 +21474,12 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       return true;
     }
 
-    function checkPrice(button,row,latest=false,status=null){
+    function checkPrice(button,row,latest=false,status=null,extraCheck=null){
       const f=form.elements;
       const scope={party_id:f.party.value,sku_id:f.sku.value,kind:f.kind.value,trade_date:priceCutoff(f.date)};
       const periods=db.finance.closedPeriods;
       return verifyPrice(button,fresh=>{
-        const error=priceSourceError(db,fresh,row,scope,latest);
+        const error=priceSourceError(db,fresh,row,scope,latest)||extraCheck?.(fresh);
         if(error||!reviewTradeLinks||!reloadLinks)return error;
         if(periods!==db.finance.closedPeriods||form.querySelector("[data-closed-period] button:disabled"))
           return "마감 확인이나 연결 거래 조회가 끝난 뒤 단가를 다시 적용하세요.";
@@ -21483,7 +21552,29 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     }
     const stockHistory=$("recentStockButton");
     if(stockHistory)stockHistory.onclick=()=>{
-      if(!writing&&dialog.open&&!stockHistory.hidden)openRecentStock(db,api,form);
+      if(writing||!dialog.open||stockHistory.hidden)return;
+      openRecentStock(db,api,form,movementEntry&&reviewTradeLinks?{
+        opening:priceEntries,checkPrice,
+        stockIssue:(fresh,{party,kind,sku,stock})=>draftStockError(stockData,fresh,party,kind,[{sku,manualStock:stock}]),
+        fill(entry,fresh){
+          replaceDraftStock(fresh);
+          if(stockStatus){
+            stockStatus.style.color="";
+            stockStatus.textContent="최근 수불 적용 시점의 창고 재고 반영";
+          }
+          const f=form.elements;
+          f.qty.value=entry.quantity;
+          f.price.value=entry.price;
+          f.tax.value=entry.tax;
+          rememberTerms(true,null,entry.id);
+          terms.roundingBasis=null;
+          terms.taxBasis={scope:taxScope(f),qty:f.qty.value,price:f.price.value,
+            tax:f.tax.value,method:"최근 거래 세액",sourceDay:entry.trade_date};
+          alignTradeTax(false);
+          form.oninput();
+          f.tax.focus();
+        }
+      }:null);
     };
     const itemHistory=$("voucherItemHistory");
     if(itemHistory)itemHistory.onclick=()=>{
@@ -21925,12 +22016,14 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     if(reloadDraft)reloadDraft.onclick=()=>refreshDraft(reloadDraft,stockStatus,"재고",(fresh,rows,party,kind)=>{
       const error=draftStockError(stockData,fresh,party,kind,rows);
       if(error)return error;
-      const {stock,holds,componentRecipes}=fresh;
+      replaceDraftStock(fresh);
+    });
+    function replaceDraftStock({stock,holds,componentRecipes}){
       stockData={...stockData,stock,holds,componentRecipes};
       batch?.replaceStock(stockData);
       renderProductInfo();
       stockOptionsChanged=true;
-    });
+    }
     const kitRequirements=form.querySelector("[data-kit-requirements]");
     const retainedCash=form.querySelector("[data-cash-retained]");
     let cashBasis;

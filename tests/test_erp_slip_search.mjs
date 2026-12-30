@@ -5976,7 +5976,7 @@ assert.doesNotMatch(slipSaveKeys(true,false),/연속 저장/);
   for(const n of ["1","5","30"])assert.equal(recentPriceCount(n),Number(n));
   console.log("PASS recent trade count defaults to ten and accepts positive integers");
 }
-import {recentStockRows,recentStockSelection} from "../static/erp/ledger.js";
+import {recentStockRows,recentStockSelection,recentStockTerms} from "../static/erp/ledger.js";
 {
   const scope={party:"s",kind:"sale",sku:"p"};
   const party={id:"s",code:"S",name:"공통",trade_side:"sale"};
@@ -6004,6 +6004,32 @@ import {recentStockRows,recentStockSelection} from "../static/erp/ledger.js";
     assert.equal(recentStockRows(db,changed,scope)[1].price,"");
   }
   console.log("PASS recent movements isolate physical changes by exact SKU and party, with only verified posted prices");
+  const original={...entry,kind:"sale",trade_date:"2026-12-23",tax:896,gross:9779,party_code:"S"};
+  const options={...scope,stock:"w",date:"2026-12-23"};
+  const allowed=(patch={},selection={},extra=[],changes={},prior=original)=>{
+    const source={...original,...patch};
+    const fresh={...db,finance:{...db.finance,entries:[source,...extra]},moves:[move],...changes};
+    const rows=recentStockRows(db,fresh,scope);
+    return recentStockTerms(rows,fresh,{...options,...selection},new Map([["e",prior]])).size;
+  };
+  assert.equal(allowed(),1);
+  for(const patch of [{tax:897,gross:9780},{gross:9778},{state:"draft"},{balju_order:"o"},{movement_id:"m"},
+      {reversal_id:"r"},{manual_stock_id:"b"},{decision_id:"b"},{kind:"purchase"},{cost_type:"fee"}])
+    assert.equal(allowed(patch),0);
+  for(const selection of [{party:"b"},{kind:"purchase"},{stock:""},{stock:"b"},{sku:"p2"},{date:"2026-12-22"}])
+    assert.equal(allowed({},selection),0);
+  for(const moves of [[move,move],[{...move,delta:3}],[{...move,operation:"reverse"}]])
+    assert.equal(allowed({}, {}, [],{moves}),0);
+  for(const state of ["draft","posted"]){
+    const credit={...original,id:"r",kind:"sale_return",target_id:"e",quantity:1,tax:299,gross:3260,state};
+    assert.equal(allowed({}, {},[credit]),0);
+  }
+  for(const patch of [{tax:0,gross:8883},{tax:-3,gross:8880},{price:0,gross:896},{gross:9780},
+      {balju_order:"SO"},{booking_batch:"A"},{freight_key:"F"},{source_shipped:true},{original_booking:{}}])
+    assert.equal(allowed(patch,{},[],{},{...original,...patch}),0);
+  assert.equal(allowed({}, {}, [],{itemProfiles:[{code:"P",tax_free:true}]}),0);
+  assert.equal(allowed({}, {}, [{...original,id:"r",target_id:"e",kind:"sale_return",reversal_id:"x"}]),1);
+  console.log("PASS stock terms require a unique same-warehouse manual posting without credits or order links");
 }
 import {recentStockKey,recentStockPreferences} from "../static/erp/ledger.js";
 {
