@@ -1710,6 +1710,11 @@ import {returnPostingIssue,quickHistoryItem,quickHistoryItemLabel,quickItemBreak
   const closed={closedPeriods:[{party:"p",side:"sale",start:ret.trade_date,end:ret.trade_date}]};
   assert.equal(preflight(ret),undefined);
   assert.equal(preflight(receipt,sale,closed),undefined);
+  for(const linked of [ret,receipt]){
+    const wrong={...linked,target:"OTHER"};
+    assert.match(preflight(wrong),/원전표/);
+    assert.match(check(wrong),/원전표/);
+  }
   for(const draft of [receipt,ret]){
     const inconsistent={...sale,reviewed_amount:32564};
     assert.match(preflight(draft,inconsistent),/검토액/);
@@ -2186,16 +2191,24 @@ import {returnPostingIssue,quickHistoryItem,quickHistoryItemLabel,quickItemBreak
   console.log("PASS quick history labels planned books separately from actual settlement entries");
 }
 {
-  const entry={party_id:"S",kind:"sale",trade_date:"2026-12-23",reference:"ROW-02",voucher_ref:"A",
+  const entry={id:"id",state:"posted",price:2200,sku_id:"sku",party_code:"S1",party_id:"S",kind:"sale",trade_date:"2026-12-23",reference:"ROW-02",voucher_ref:"A",
     voucher_line:2,voucher_count:3,balju_order:"SO-01",balju_line:"L-2"};
   const entries=new Map([["id",entry]]);
   for(const kind of ["sale_return","receipt"]){
-    const row={kind,target_id:"id",party_id:"S",target:"ROW-02"};
+    const row={kind,target_id:"id",party_id:"S",target:"ROW-02",party_code:"S1",trade_date:"2026-12-24",
+      ...kind==="receipt"?{price:777,sku_id:null}:{price:2200,sku_id:"sku"}};
     assert.equal(quickHistoryOrigin(row,entries),"원전표 · 2026-12-23 · A · 2/3 (ROW-02) · 발주모아 SO-01 · 주문행 L-2");
     assert.equal(quickHistoryOrigin(row,new Map()),"원전표 ROW-02");
     assert.equal(quickHistoryOrigin({...row,party_id:"P"},entries),"원전표 연결 확인 필요");
     assert.equal(quickHistoryOrigin({...row,kind:"payment"},entries),"원전표 연결 확인 필요");
     assert.equal(quickHistoryOrigin({...row,kind:"income"},entries),"");
+    const warn="원전표 연결 확인 필요";
+    for(const patch of [{party_code:"OTHER"},{target:"ROW-01"},{balju_order:"OTHER"},{balju_line:"L-1"},
+        {trade_date:"2026-12-22"},{sku_id:"other"},...kind==="sale_return"?[{price:2201}]:[]])
+      assert.equal(quickHistoryOrigin({...row,...patch},entries),warn);
+    for(const change of [{id:"other"},{state:"draft"},{reversed_on:"2026-12-23"}])
+      assert.equal(quickHistoryOrigin(row,new Map([["id",{...entry,...change}]])),warn);
+    assert.match(quickHistoryOrigin({...row,balju_order:"SO-01",balju_line:"L-2"},entries),/주문행 L-2/);
   }
   console.log("PASS quick entry history traces the source voucher line and order by target ID");
 }
@@ -4293,6 +4306,16 @@ import {historyLineContext} from "../static/erp/ledger.js";
   for(const change of [{party_id:"other"},{sku_id:"other"},{kind:"purchase_return"},{target_id:"other"}])
     assert.equal(history(change),"");
   assert.doesNotMatch(history({balju_line:"11"}),/원매출|주문행 10/);
+  const trade={...parent,state:"posted",price:2961,party_code:"S1"};
+  const quick={...back,quick_entry:true,price:2961,party_code:"S1",target:trade.reference};
+  const context=(change={},entries=[trade],products=finance.products)=>
+    historyLineContext({entries:[...entries,{...quick,...change}],products},"2",result);
+  assert.match(context(),/원매출.*발주모아 SO · 주문행 10/);
+  assert.doesNotMatch(context({},[trade],[...finance.products,...finance.products]),/P1|팬/);
+  for(const patch of [{price:2960},{target:"other"},{balju_line:"11"},{party_code:"S2"},{sku_id:"Q"}])
+    assert.equal(context(patch),"원전표 연결 확인 필요");
+  assert.equal(context({},[trade,trade]),"원전표 연결 확인 필요");
+  console.log("PASS quick returns suppress ambiguous order and origin references in voucher history");
   console.log("PASS history order context matches the same entry, date, reference and serial");
 }
 {
