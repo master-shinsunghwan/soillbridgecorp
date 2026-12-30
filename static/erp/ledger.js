@@ -2169,6 +2169,44 @@ export function settlementDateLimit(row,entries){
   };
 }
 
+// Reconstruct confirmed daily balances separately from reservations. A draft
+// cannot turn a still unpaid amount into a refund or a carry-forward credit.
+export function tradeAllocationCheck(source,entries){
+  const links=entries.filter(e=>e.target_id===source.id&&e.state!=="discarded");
+  const pending=[],invalid="원전표의 결제·반품 금액과 취소일을 확인하세요.";
+  const allowed=[source.kind==="sale"?"receipt":"payment",source.kind+"_return",source.kind+"_credit"];
+  if(!tradeWeekday(source.trade_date)||!Number.isSafeInteger(source.remaining)||source.remaining<0||!uniqueEntryIds(links)||
+      links.some(e=>!allowed.includes(e.kind)||!tradeWeekday(e.trade_date)||e.trade_date<source.trade_date||
+        e.party_id!==source.party_id||!Number.isSafeInteger(e.gross)||e.gross<=0||
+        !Number.isSafeInteger(e.credit_amount??0)||e.credit_amount<0||e.credit_amount>e.gross||
+        !!e.return_mode!==!!e.credit_amount||e.return_mode&&
+          (e.kind!==source.kind+"_return"||!["carry","refund"].includes(e.return_mode))||
+        !!e.reversal_id!==!!e.reversed_on||e.reversed_on&&
+          (e.state!=="posted"||!tradeWeekday(e.reversed_on)||e.reversed_on<e.trade_date))||
+      settlementLinkBlock(new Map([[source.id,source]]),links,pending))return ()=>invalid;
+  const remaining=BigInt(source.remaining);
+  const limit=settlementDateLimit({...source,free:remaining},links);
+  const reserved=draftAllocations(pending).get(source.id)||0n;
+  const protectedDraft=pending.some(e=>e.bank_ref||e.receipt_group||e.credit_source_id||e.settlement_group);
+  const last=lastReturnActivity(source,links);
+  const drafts=new Set(pending);
+  return (day,gross,review=null)=>{
+    if(review&&(!drafts.has(review)||review.trade_date!==day||BigInt(review.gross)!==gross))return invalid;
+    // New returns may include a paid portion. Existing drafts retain the
+    // original split and are already counted once in the reservation total.
+    const net=review?gross-BigInt(review.credit_amount||0):gross>remaining?remaining:gross;
+    if(review?.credit_amount&&(net!==remaining||last>day))
+      return "반품 차감·환불 금액과 마지막 처리일을 확인하세요.";
+    const available=limit(day);
+    if(net>available)return "처리일 이후 미결 한도 "+money(available)+
+      "원보다 "+money(net-available)+"원 초과합니다. 결제·취소일과 금액을 확인하세요.";
+    const free=remaining-reserved+(review?net:0n);
+    if((review||protectedDraft)&&net>free)
+      return "다른 초안 제외 후 미결 한도 "+money(free>0n?free:0n)+"원입니다. 배정 내역을 확인하세요.";
+    return "";
+  };
+}
+
 export function settlementInputPreview(row,plan,value,limit=BigInt(row.free)){
   const {schedule}=originalSchedule(row,plan,row.draft);
   const available=BigInt(row.free);
@@ -3827,6 +3865,11 @@ export function quickReviewHolds(rows,report){
   const knownPeriods=validClosingPeriods(closedPeriods);
   // The report may hide other authors, dates and states. Their allocations still count.
   const returns=quickReturnGroups(entries);
+  const linkedRows=new Map(),checks=new Map();
+  for(const e of entries)if(e.target_id){
+    if(!linkedRows.has(e.target_id))linkedRows.set(e.target_id,[]);
+    linkedRows.get(e.target_id).push(e);
+  }
   function reason(r){
     const linked=quickLinkedSide(r);
     if(r.author!==report.actor||r.quick_entry!==true||r.state!=="draft"||r.reversal_id||sources.get(r.id)!==r)
@@ -3855,9 +3898,17 @@ export function quickReviewHolds(rows,report){
       }
     }else if(!["income","expense"].includes(r.kind)||r.party_id)return "거래 구분 확인 필요";
     if(linked){
-      if(!r.book_id)return quickReturnLimitError(sources.get(r.target_id),returns.get(r.target_id)||[],r);
-      const book=accounts.get(r.book_id);
-      return tradeWeekday(book?.opening_date)&&book.opening_date<=r.trade_date?"":"결제 장부 확인 필요";
+      const source=sources.get(r.target_id);
+      if(!r.book_id){
+        const limit=quickReturnLimitError(source,returns.get(source.id)||[],r);
+        if(limit)return limit;
+      }else{
+        const book=accounts.get(r.book_id);
+        if(!tradeWeekday(book?.opening_date)||book.opening_date>r.trade_date)return "결제 장부 확인 필요";
+      }
+      if(!Number.isSafeInteger(r.gross))return "전표 금액 확인 필요";
+      if(!checks.has(source.id))checks.set(source.id,tradeAllocationCheck(source,linkedRows.get(source.id)));
+      return checks.get(source.id)(r.trade_date,BigInt(r.gross),r);
     }
     const book=accounts.get(r.payment_plan?.book||r.book_id);
     return quickRevisionPayment(r,book?[book]:[],{}).error?"결제 장부 확인 필요":"";
@@ -4009,25 +4060,15 @@ function quickLinkedReviewError(db,fresh,row,side){
   if(previous.length!==rows.length||byId.size!==rows.length||rows.some(e=>{
     const was=byId.get(e.id);
     return !was||!sameCashFields(was,e)||!sameVoucherFields(was,e)||was.state!==e.state||
-      was.reversal_id!==e.reversal_id||was.reversed_on!==e.reversed_on||was.return_mode!==e.return_mode||
-      !tradeWeekday(e.trade_date)||e.trade_date<source.trade_date||
-      !Number.isSafeInteger(e.credit_amount??0)||e.credit_amount<0||e.credit_amount>e.gross||
-      !!e.return_mode!==!!e.credit_amount||e.return_mode&&!["carry","refund"].includes(e.return_mode)||
-      !!e.reversal_id!==!!e.reversed_on||e.reversed_on&&(!tradeWeekday(e.reversed_on)||e.reversed_on<e.trade_date);
+      was.reversal_id!==e.reversal_id||was.reversed_on!==e.reversed_on||was.return_mode!==e.return_mode;
   }))return mismatch;
-  const pending=[];
-  const issue=settlementLinkBlock(new Map([[source.id,source]]),rows,pending);
-  if(issue)return issue;
   if(!row.book_id){
     const limit=quickReturnLimitError(source,quickReturnGroups(rows).get(source.id)||[],row);
     if(limit)return limit;
   }
-  // Remove this draft exactly once. A fully reserved source may still cover it.
-  const others=pending.filter(e=>e.id!==row.id);
-  const free=BigInt(source.remaining)-(draftAllocations(others).get(source.id)||0n);
-  const net=BigInt(row.gross)-BigInt(row.credit_amount||0);
-  if(net>settlementDateLimit({...source,free},rows)(row.trade_date))
-    return "다른 초안과 처리일을 반영하면 원전표 미결 잔액이 부족합니다. 장부를 확인하세요.";
+  if(!Number.isSafeInteger(row.gross))return mismatch;
+  const issue=tradeAllocationCheck(source,rows)(row.trade_date,BigInt(row.gross),row);
+  if(issue)return issue;
   if(row.book_id){
     const book=uniqueRowsById(finance.books).get(row.book_id);
     if(row.quantity!==1||row.tax!==0||!tradeWeekday(book?.opening_date)||book.opening_date>row.trade_date)
@@ -4037,8 +4078,6 @@ function quickLinkedReviewError(db,fresh,row,side){
   if(!validClosingPeriods(finance.closedPeriods))return "정산 마감 기간을 확인하지 못했습니다. 다시 조회하세요.";
   const closed=tradeDateReview(finance.closedPeriods,row.party_id,row.kind,row.trade_date);
   if(closed.warning)return closed.warning;
-  if(row.credit_amount>0&&(net!==BigInt(source.remaining)||lastReturnActivity(source,rows)>row.trade_date))
-    return "반품 차감·환불 금액과 마지막 처리일을 확인하세요.";
   return "";
 }
 
@@ -19408,10 +19447,11 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       const stock=manualStock?.value&&!manualStock.disabled&&stockData?.stock.find(s=>s.id===manualStock.value);
       return returnQuantityOptions(kind.value,stock,qty.value,returnWarning?"":qty.max);
     }
-    let latestActivity,postedReturns,creditDateLimit=false;
+    let latestActivity,postedReturns,checkReturnAmount,creditDateLimit=false;
     if(op==="credit"){
       latestActivity=lastReturnActivity(r,db.finance.entries);
       postedReturns=quickReturnGroups(db.finance.entries).get(r.id)||[];
+      checkReturnAmount=tradeAllocationCheck(r,db.finance.entries);
       const f=form.elements;
       f.price.readOnly=true;
       f.price.tabIndex=-1;
@@ -19624,6 +19664,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
             balanceField.innerHTML=amountHTML(r.remaining,true);
             latestActivity=lastReturnActivity(r,fresh.finance.entries);
             postedReturns=quickReturnGroups(fresh.finance.entries).get(r.id)||[];
+            checkReturnAmount=tradeAllocationCheck(r,fresh.finance.entries);
             returnPlans=fresh.finance.plans;
             const allocations=returnAllocations(fresh.finance.entries);
             used=allocations.get(r.id);
@@ -21081,8 +21122,10 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         const reason=creditDateLimit?"마지막 연결 거래·취소일":earliest>r.trade_date?"회수일":"원전표 거래일";
         const dateWarning=entryDateWarning(field.validity,field.max,"반품일")||
           (field.validity.rangeUnderflow?"반품일은 "+reason+" "+field.min+"부터 입력할 수 있습니다.":"");
-        const postingIssue=valid&&!dateWarning&&field.value<latestActivity?
-          returnPostingIssue(r,postedReturns,{trade_date:field.value,quantity:Number(qty.value),tax:Number(tax.value)}):"";
+        const postingIssue=valid&&!dateWarning?
+          (field.value<latestActivity&&returnPostingIssue(r,postedReturns,
+            {trade_date:field.value,quantity:Number(qty.value),tax:Number(tax.value)}))||
+          checkReturnAmount(field.value,gross):"";
         returnDate.dataset.postingIssue=postingIssue;
         const dateIssue=dateWarning||postingIssue;
         returnDate.hidden=!dateIssue;

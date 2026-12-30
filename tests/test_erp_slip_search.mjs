@@ -1646,6 +1646,11 @@ import {returnPostingIssue,quickHistoryItem,quickItemBreakdown,quickHistoryStock
   const closed={closedPeriods:[{party:"p",side:"sale",start:ret.trade_date,end:ret.trade_date}]};
   assert.equal(preflight(ret),undefined);
   assert.equal(preflight(receipt,sale,closed),undefined);
+  const canceledPay={...receipt,id:"c",state:"posted",reversal_id:"void",reversed_on:"2026-12-20"};
+  for(const row of [receipt,ret]){
+    const held=quickReviewHolds([{entry:row,status:"draft"}],snapshot([sale,prior,canceledPay,row]));
+    assert.match(held.get(row.id),/미결.*0원/);
+  }
   assert.match(preflight(ret,sale,closed),/매출 정산 마감/);
   for(const change of [{reversal_id:"v"},{party_id:"another"},{sku_id:"other"},{state:"draft"},{price:1}])
     assert.match(preflight(ret,{...sale,...change}),/원전표/);
@@ -2170,6 +2175,39 @@ for(const mode of ["refund","carry"]){
   assert.equal(returnDecisionChanged(1100,2200,""),false);
 }
 console.log("PASS reselect paid return method when credit changes");
+import {tradeAllocationCheck} from "../static/erp/ledger.js";
+{
+  for(const kind of ["sale","purchase"]){
+    const source={id:"S",kind,party_id:"P",trade_date:"2026-12-01",remaining:26056,gross:32570};
+    const prior={id:"R",target_id:"S",party_id:"P",kind:kind+"_return",trade_date:"2026-12-02",state:"posted",gross:6514};
+    const paid={...prior,id:"C",kind:kind==="sale"?"receipt":"payment",gross:15000,trade_date:"2026-12-03",reversal_id:"X",reversed_on:"2026-12-07"};
+    const day="2026-12-02",cancel=paid.reversed_on;
+    const history=[prior,paid,{...paid,id:"other",target_id:"O"}];
+    const check=tradeAllocationCheck(source,history);
+    assert.match(check(day,19542n),/11,056원.*8,486원/);
+    assert.equal(check(day,11056n),"");
+    assert.equal(check(cancel,19542n),"");
+    assert.equal(check(cancel,32570n),"");
+    assert.equal(tradeAllocationCheck(source,[prior,{...paid,trade_date:cancel}])(day,19542n),"");
+    const pending={...paid,id:"W",state:"draft",reversal_id:null,reversed_on:null,gross:10000};
+    const draft={...prior,id:"D",state:"draft",gross:19542,trade_date:cancel};
+    assert.equal(tradeAllocationCheck(source,[...history,pending])(cancel,19542n),"");
+    for(const key of ["bank_ref","receipt_group","settlement_group","credit_source_id"]){
+      const held=tradeAllocationCheck(source,[...history,{...pending,[key]:"link"}]);
+      assert.match(held(cancel,19542n),/초안.*16,056원/);
+      assert.equal(held(cancel,16056n),"");
+    }
+    const review=tradeAllocationCheck(source,[...history,draft,pending]);
+    assert.match(review(cancel,19542n,draft),/초안.*16,056원/);
+    assert.equal(tradeAllocationCheck(source,[...history,draft])(cancel,19542n,draft),"");
+    const refunded={...draft,gross:32570,credit_amount:6514,return_mode:"refund"};
+    assert.equal(tradeAllocationCheck(source,[...history,refunded])(cancel,32570n,refunded),"");
+    for(const bad of [{reversed_on:null},{gross:null},{party_id:"another"},{credit_amount:1}]){
+      assert.match(tradeAllocationCheck(source,[prior,{...paid,...bad}])(day,1n),/확인/);
+    }
+  }
+  console.log("PASS return amount checks separate dated balances, reserved drafts and already paid credit");
+}
 import {settlementDateLimit} from "../static/erp/ledger.js";
 {
   const source={id:"A",trade_date:"2026-12-01",remaining:550,free:450};
