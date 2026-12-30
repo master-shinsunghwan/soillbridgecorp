@@ -19881,6 +19881,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     // Movement entry stays a single stock-ledger slip, with the same keyboard protection as manual entry.
     const movementEntry=Boolean(fromMoves)&&op==="add";
     const manualAmountsEntry=manual||movementEntry;
+    const reviewTradeLinks=manualAmountsEntry&&!connected&&!needsBook;
     const protectInput=movementEntry||manual||quickPayment||copyDate||statementCopy||Boolean(shipment||source);
     const journalDay=direct&&view.journalEntry&&!quickDay&&view.journalDay;
     const regular=direct&&!connected&&!view.journalEntry&&!quickDay&&!copying;
@@ -20014,7 +20015,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         '<p>확정 후 거래처원장의 환불·차감 대기에서 처리합니다. 자동 이체는 없습니다.</p></div>';
       if(allowStock)html+='<label>확정 시 재고<select name="manualStock" aria-describedby="stockHint"></select></label><p id="stockHint" class="stockPreview" role="status"></p>';
       if(allowStock&&!connected)html+='<button type="button" data-draft-stock title="입력한 모든 품목의 창고 재고와 업체별 홀딩을 다시 조회합니다.">재고 다시 조회</button><small role="status" data-draft-status></small>';
-      if(manual&&!connected&&!needsBook)html+='<button type="button" data-draft-links hidden title="장부의 전표번호와 발주모아·물류 연결 거래를 다시 읽어 입력한 품목과 대조합니다.">연결 거래 다시 조회</button><small role="status" data-link-status></small>';
+      if(reviewTradeLinks)html+='<button type="button" data-draft-links hidden title="장부의 전표번호와 발주모아·물류 연결 거래를 다시 읽어 입력한 품목과 대조합니다.">연결 거래 다시 조회</button><small role="status" data-link-status></small>';
       if(source||shipment)html+='<button type="button" data-draft-links title="장부의 전표번호와 이미 입력된 거래를 다시 대조합니다.">기존 전표 다시 조회</button>'+
         '<small role="status" data-link-status></small><p class="baljuWarning" data-origin-conflict role="status" hidden></p>';
       if(allowStock&&op==="credit"&&hasManualWarehouse(r))
@@ -21119,7 +21120,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       const periods=db.finance.closedPeriods;
       return verifyPrice(button,fresh=>{
         const error=priceSourceError(db,fresh,row,scope,latest);
-        if(error||!manual||!reloadLinks)return error;
+        if(error||!reviewTradeLinks||!reloadLinks)return error;
         if(periods!==db.finance.closedPeriods||form.querySelector("[data-closed-period] button:disabled"))
           return "마감 확인이나 연결 거래 조회가 끝난 뒤 단가를 다시 적용하세요.";
         // Reuse the validated read for returns and duplicate checks. The
