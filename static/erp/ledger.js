@@ -1,6 +1,6 @@
 import {amountHTML,amountTone,highlightWon,markAmount,entryAmountIssue,roundItemGross} from "./amounts.js";
 export {roundItemGross};
-import {bookingAdjustment,bookingReviewAmount,dispatchFreightIndex,slipOrigin,ledgerVoucherCount,tradeTone,tradeAttribute,tradeLabel,slipPeriodError,cashOpeningHint,reportBookClass,alignLedgerSelection,ledgerSearchStep,ledgerReferenceIndex,ledgerLineLookup,originalLookup,journalMovementLine,movementLineLookup} from "./desktop.js";
+import {bookingAdjustment,bookingReviewAmount,dispatchFreightIndex,slipOrigin,ledgerVoucherCount,tradeTone,tradeAttribute,tradeLabel,slipPeriodError,cashOpeningHint,reportBookClass,alignLedgerSelection,ledgerSelectionTop,ledgerSearchStep,ledgerReferenceIndex,ledgerLineLookup,originalLookup,journalMovementLine,movementLineLookup} from "./desktop.js";
 export {bookingAdjustment,ledgerVoucherCount,ledgerSearchStep,ledgerReferenceIndex,ledgerLineLookup};
 import {normalizePriceRate,returnAllocations,returnProgress,slipSearch,currentProductSpecs,journalAccount,baljuIdentityMatcher,bookSlotOptions,slipStockDetail} from "./desktop.js";
 import {columns,compare,renderComparison} from "./reconcile.js";
@@ -16097,6 +16097,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       selected=null;
       return showJournalRetry(area,"finRetry",refresh);
     }
+    const previousTop=view===state&&mode===key?ledgerSelectionTop($("finList")):undefined;
     prepareLedger(data,key,state,index);
     all=db.finance.activity.map(a=>({...entries.get(a.id),...a}));
     const options=isCash()?books.map(b=>[b.id,bookLabel(b)]):db.parties.map(p=>[p.id,partyLabel(p)]);
@@ -16189,9 +16190,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     bindSearchInput($("finSearch"),e=>{view.query=e.target.value;refreshSelection(true);});
     $("finLines").onclick=()=>{
       view.itemView=!view.itemView;
-      listing();
-      $("finList").querySelector(matchMedia("(max-width:760px)").matches?".cards .active":"tr.selected")
-        ?.scrollIntoView({block:"nearest"});
+      listing(false,ledgerSelectionTop($("finList"))??0);
     };
     area.querySelector('[data-fin="quickTrade"]')?.setAttribute("aria-keyshortcuts","F9");
     area.querySelector('[data-fin="add"]')?.setAttribute("aria-keyshortcuts","F2");
@@ -16207,11 +16206,11 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     checkPeriod();
     $("finList").onscroll=()=>{view.scroll=$("finList").scrollTop;};
     bindColumns($("finList"),view,refreshSelection);
-    listing();
+    listing(false,previousTop);
     onLedgerReady?.(view);
   }
 
-  function listing(searchChanged=false){
+  function listing(searchChanged=false,anchor){
     const acct=isCash(), q=view.query.trim();
     const match=acct?ledgerLineLookup(q,books,returnReference):partyLedgerLookup(q,db.parties,movementById,books,returnReference);
     const cells=r=>[r.effective_on,voucherNumber(r),caption(r),acct?r.book:r.party+" · "+r.party_code,
@@ -16312,7 +16311,12 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     list.scrollTop=view.scroll;
     // Prefer a unique voucher, then a unique bank reference, over incidental memo hits.
     const exact=searchChanged===true?ledgerReferenceIndex(listRows,q):-1;
-    choose(exact>=0?exact:Math.max(0,listRows.findIndex(r=>rowContains(r,view.id,view.factor))));
+    const index=exact>=0?exact:listRows.findIndex(r=>rowContains(r,view.id,view.factor));
+    choose(Math.max(0,index),anchor!=null&&index>=0?view.id:null);
+    if(anchor!=null){
+      alignLedgerSelection(list,anchor);
+      view.scroll=list.scrollTop;
+    }
     $("clock").textContent="한국 시간 "+db.asOf.slice(0,16).replace("T"," ")+" 기준　·　"+listRows.length+"건";
   }
 

@@ -1360,11 +1360,24 @@ export function reportCategoryFilter(controls,current,draw){
 function listOffset(list,row){
   return row.getBoundingClientRect().top-list.getBoundingClientRect().top;
 }
-export function alignLedgerSelection(list,top){
-  const row=list.querySelector(matchMedia("(max-width:760px)").matches?".cards .active":"tr.selected")||list.querySelector("tr.selected");
-  if(!row)return;
+function selectedLedgerRow(list){
+  return list.querySelector(matchMedia("(max-width:760px)").matches?".cards .active":"tr.selected")||list.querySelector("tr.selected");
+}
+function ledgerListInset(list){
   const head=list.querySelector("thead");
-  const inset=list.clientTop+(head&&getComputedStyle(head).position==="sticky"?head.offsetHeight:0);
+  return list.clientTop+(head&&getComputedStyle(head).position==="sticky"?head.offsetHeight:0);
+}
+// On refresh, do not pull someone back to a selection they scrolled away from.
+export function ledgerSelectionTop(list){
+  const row=list&&selectedLedgerRow(list);
+  if(!row||!row.offsetHeight)return;
+  const top=listOffset(list,row);
+  if(top<list.clientHeight&&top+row.offsetHeight>ledgerListInset(list))return top;
+}
+export function alignLedgerSelection(list,top){
+  const row=selectedLedgerRow(list);
+  if(!row)return;
+  const inset=ledgerListInset(list);
   const current=listOffset(list,row);
   const desired=Math.max(inset,Math.min(top??current,list.clientHeight-row.offsetHeight));
   list.scrollTop+=current-desired;
@@ -6139,6 +6152,7 @@ export function journalEntryIndex({entries,activity}){
 
 export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,readParty,history,openPlan,enterTrade,openMemos,reviewMoves,privateItem,journalCopyBook,compareStatements,sourceStock}={}){
   const area=$("daybook");
+  const previousTop=ledgerSelectionTop($("dayList"));
   const entries=journalEntryIndex(db.finance);
   if(!entries){
     area.onkeydown=null;
@@ -6258,14 +6272,8 @@ export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,
     reviewMoves();
   };
   function switchJournalView(split){
-    // A split row and its trade row have different heights. Preserve the selected
-    // row's position within the list, not the previous layout's pixel scroll.
-    const before=list.querySelector("tr.selected");
-    const top=before?listOffset(list,before):0;
     setSplit(split);
-    display();
-    alignLedgerSelection(list,top);
-    v.scroll=list.scrollTop;
+    redisplaySelection();
   }
   function prepareTradeView(){
     // Regrouping can change the visible row. Keep the original line for the editor.
@@ -6303,7 +6311,7 @@ export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,
   }
   $("tree").querySelector("button.active")?.setAttribute("title","목록에서 F5 후 Tab으로 장부 검색 · F2 또는 Insert 선택 행으로 이동");
   $("dayOrder").value=v.order||"";
-  $("dayOrder").onchange=e=>{v.order=e.target.value;v.scroll=0;display();};
+  $("dayOrder").onchange=e=>{v.order=e.target.value;redisplaySelection();};
   const checked=new Set();
   function syncArrange(){
     const current=rows.find(r=>r.id===v.id&&r.factor===v.factor);
@@ -6607,7 +6615,10 @@ export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,
     if(target)$("dayTradeTarget").onclick=()=>openLedgerRow("ledger",target.id,1);
     if(origin)$("dayReturnSource").onclick=()=>openLedgerRow("ledger",origin.id,1);
   }
-  function display(searchChanged=false){
+  function redisplaySelection(){
+    display(false,ledgerSelectionTop(list)??0);
+  }
+  function display(searchChanged=false,anchor){
     const q=v.query.trim();
     const exactFilter=slipSearchTokens(q).some(exactDayToken);
     const headers=v.split?splitHeaders:tradeHeaders;
@@ -6682,15 +6693,16 @@ export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,
     delete v.returnJournalLine;
     const restore=back&&!searchChanged&&back.query===v.query&&back.id===v.id&&back.factor===v.factor&&
       listRows[index]?.displayLines&&rowContains(listRows[index],back.id,back.factor);
-    choose(index,restore?back.id:null);
+    const keep=anchor!=null&&listRows[index]&&rowContains(listRows[index],v.id,v.factor);
+    choose(index,restore||keep?v.id:null);
     list.scrollTop=v.scroll;
-    if(exact>=0)alignLedgerSelection(list);
+    if(searchChanged||anchor!==undefined)alignLedgerSelection(list,anchor);
+    v.scroll=list.scrollTop;
     $("clock").textContent="한국 시간 "+db.asOf.slice(0,16).replace("T"," ")+" 기준　·　확정 거래 "+listRows.length+"건";
   }
   $("dayLines").onclick=()=>{
     v.itemView=!v.itemView;
-    display();
-    list.querySelector("tr.selected")?.scrollIntoView({block:"nearest"});
+    redisplaySelection();
   };
   $("dayFrom").onchange=e=>{
     if(e.target.validity.badInput)return;
@@ -6826,6 +6838,6 @@ export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,
       $("sourceEntry")?.click();
     }
   };
-  bindColumns(list,v,display);
-  display();
+  bindColumns(list,v,()=>display(false,null));
+  display(false,previousTop);
 }

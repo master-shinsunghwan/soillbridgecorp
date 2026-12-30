@@ -1,7 +1,42 @@
 import {componentNeeds,movementScope,movementPrintRows,movementFields,movementField,movementMeasure} from "../static/erp/stock.js";
 import assert from "node:assert/strict";
 import {manualActionDetail,manualPreviewCategories,manualPreviewMarks,manualPreviewNote,manualPreviewPayment,manualListShortcut,quickItemShortcut,quickItemQuery,quickCashChange,quickCashSplit,manualLineBlocker,manualAppendInvalid} from "../static/erp/ledger.js";
-import {historyStockDetails,journalEntryIndex,checkedPartyBalances} from "../static/erp/desktop.js";
+import {historyStockDetails,journalEntryIndex,checkedPartyBalances,ledgerSelectionTop,alignLedgerSelection} from "../static/erp/desktop.js";
+{
+  const media=globalThis.matchMedia,style=globalThis.getComputedStyle;
+  let mobile=false;
+  globalThis.matchMedia=()=>({matches:mobile});
+  globalThis.getComputedStyle=el=>el;
+  try{
+    const rect=top=>({top:100+top});
+    const row={offsetHeight:24,getBoundingClientRect:()=>rect(80)};
+    const card={offsetHeight:75,getBoundingClientRect:()=>rect(111)};
+    const head={position:"sticky",offsetHeight:50};
+    const list={clientTop:1,clientHeight:240,scrollTop:600,getBoundingClientRect:()=>rect(0),
+      querySelector:s=>({"tr.selected":row,".cards .active":card,thead:head})[s]};
+    const anchor=ledgerSelectionTop(list);
+    assert.equal(anchor,80);
+    row.getBoundingClientRect=()=>rect(410);
+    assert.equal(ledgerSelectionTop(list),undefined);
+    alignLedgerSelection(list,anchor);
+    assert.equal(list.scrollTop,930);
+    row.getBoundingClientRect=()=>rect(25);
+    assert.equal(ledgerSelectionTop(list),undefined);
+    alignLedgerSelection(list,0);
+    assert.equal(list.scrollTop,904);
+    mobile=true;
+    assert.equal(ledgerSelectionTop(list),111);
+    alignLedgerSelection(list,210);
+    assert.equal(list.scrollTop,850);
+    card.offsetHeight=0;
+    assert.equal(ledgerSelectionTop(list),undefined);
+    assert.equal(ledgerSelectionTop(null),undefined);
+  }finally{
+    if(media===undefined)delete globalThis.matchMedia;else globalThis.matchMedia=media;
+    if(style===undefined)delete globalThis.getComputedStyle;else globalThis.getComputedStyle=style;
+  }
+  console.log("PASS journal and ledger keep visible selection offsets across sticky headers and mobile cards");
+}
 import {dueDraftKey,dueLineDetails,voucherStockLabels} from "../static/erp/ledger.js";
 import {matchesPartyProfile,partyProfileBalance,partyPrivateSummary,statementCopySource,statementCopyError,manualLinkSummary,usedReferences,referenceConflict,referenceDirection,voucherBookPreview,voucherDecisionPreview} from "../static/erp/ledger.js";
 {
