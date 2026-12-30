@@ -1068,7 +1068,7 @@ export function slipIndex(finance,entries=new Map(finance.entries.map(r=>[r.id,r
     const line=journalRow(r);
     const source=entries.get(r.target_id);
     const feeSource=freight.get(r.target_id);
-    const returnSource=source&&["sale","purchase"].includes(source.kind)&&r.kind===source.kind+"_return"&&
+    const returnSource=source?.reference&&["sale","purchase"].includes(source.kind)&&r.kind===source.kind+"_return"&&
       r.party_id&&source.party_id===r.party_id&&(r.sku_id?source.sku_id===r.sku_id:feeSource?.state==="posted")?
       source.voucher_ref||source.reference:"";
     const returnLineRef=returnSource&&source.reference!==returnSource?source.reference:"";
@@ -1582,9 +1582,33 @@ export function returnHistoryScope(entries,id,party,side,product){
   return {id,side,party,sku:product.id,reference:source.reference,summary};
 }
 
+const slipReferenceLabels=new Map([
+  ["contains","번호 부분 일치"],["voucher","전표번호 전체 일치"],["line","행번호 전체 일치"]
+]);
+
+function slipReferenceLabel(query){
+  return query.ref?.trim()?slipReferenceLabels.get(query.refMode||"contains"):"";
+}
+
+// Compare the two identifiers separately. A single-line slip uses one number
+// for both. Never match the decorated print label or inherit another line's ID.
+function slipReferenceMatcher({ref,refMode="contains",includeReturns}){
+  const value=ref?.trim();
+  if(!value)return ()=>true;
+  const term=value.toLowerCase();
+  function matches(voucher,line){
+    if(refMode==="voucher")return voucher===value;
+    if(refMode==="line")return line===value;
+    return refMode==="contains"&&(line?.toLowerCase().includes(term)||voucher?.toLowerCase().includes(term));
+  }
+  return row=>matches(row.voucher_ref||row.reference,row.reference)||
+    (includeReturns&&row.returnSource&&matches(row.returnSource,row.returnLineRef||row.returnSource));
+}
+
 export function findSlips(index,query,specs){
   const origin=query.returnOrigin;
   const identity=baljuIdentityMatcher(query);
+  const reference=slipReferenceMatcher(query);
   const limits=slipBounds(query.amount,query.percent);
   if(limits.error)return [];
   const clean=s=>String(s??"").trim().toLowerCase();
@@ -1608,8 +1632,7 @@ export function findSlips(index,query,specs){
     (!query.from||r.effective_on>=query.from)&&(!query.to||r.effective_on<=query.to)&&
     (!query.direction||r.direction===query.direction)&&(!query.kind||r.kind===query.kind)&&
     (limits.low==null||r.gross>=limits.low&&r.gross<=limits.high)&&
-    (has(r.reference,query.ref)||has(r.voucher_ref,query.ref)||(query.includeReturns&&
-      (has(r.returnSource,query.ref)||has(r.returnLineRef,query.ref))))&&
+    reference(r)&&
     has(r.account,query.account)&&has(r.memo,query.memo)&&
     (has(r.item_note,query.internalNote)||has(r.slip_note,query.internalNote))&&
     categoryMatch(r)&&
@@ -1962,6 +1985,8 @@ export function slipPrintConditions(query,orderLabel){
   if(query.voucherParty?.side==="sale")scope.push("현재 매출처");
   else if(query.voucherParty?.side==="purchase")scope.push("현재 매입처");
   else if(query.partyScope==="")scope.push("전체 거래처");
+  const reference=slipReferenceLabel(query);
+  if(reference)scope.push(reference);
   if(query.historyUnit)scope.push("현재 품목 단위 "+query.historyUnit);
   if(query.currentSpec?.trim())scope.push("현재 규격 조건 적용");
   if(query.historyAlias?.trim())scope.push("전용 별칭 조건 적용");
@@ -2080,6 +2105,9 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
         ${tradeBasis?`<option value="previous">이전 단가 근거 · ${esc(party.code)} · ${esc(tradeBasis.through)} 기준</option>`:""}
         ${returnOrigin?`<option value="original">이 원전표와 반품 · ${esc(returnOrigin.reference)}</option>`:""}</select></label>`:""}
       ${field("book","장부·거래처")}${field("ref","전표번호","search",'placeholder="전표번호 또는 개별 행 번호"')}
+      <label>번호 검색<select name="refMode" title="전체 일치는 대소문자를 구분합니다">
+        ${Array.from(slipReferenceLabels,([key,label])=>`<option value="${key}">${label}</option>`).join("")}
+      </select></label>
       ${(code||tabbed)&&!moves?`<label class="saveDirection"><input type="checkbox" name="includeReturns">${linkedSearch?"원전표·주문번호로 반품도 찾기":"원전표 번호로 반품도 찾기"}</label>`:""}
       ${linkedSearch?
         field("baljuOrder","발주모아 주문번호","search",'placeholder="전체 번호 일치" autocomplete="off"')+
@@ -2356,7 +2384,7 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
     form.querySelector("[data-find-sku]").hidden=mode!=="item";
     form.querySelector("[data-product-label]").textContent=mode==="all"?"품목명 · 비용":"품목명";
     if(fields.currentSpec)fields.currentSpec.disabled=fields.currentSpec.parentElement.hidden=mode==="trade";
-    for(const key of ["code","product","ref","memo","account","category","categoryKind","amount","percent"]){
+    for(const key of ["code","product","ref","refMode","memo","account","category","categoryKind","amount","percent"]){
       const item=key==="code"||key==="product";
       fields[key].disabled=fields[key].parentElement.hidden=mode===(item?"trade":"item");
     }
@@ -2436,11 +2464,13 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
       printScope.textContent="입출구분별 집계 · "+period+"\n"+
         (periodOnly?"기간 전체 (날짜만 적용)":"검색 결과 전체")+" · 집계 대상 "+fmt(statsView.vouchers)+"건 · 상세 "+fmt(statsView.count)+"행";
     }
+    const refLabel=slipReferenceLabel(q);
+    const refHint=refLabel?" · "+refLabel+(q.refMode==="contains"?"":" (대소문자 구분)"):"";
     if(!found.length){
       if(moves&&!stats.hidden)printScope.textContent+=" · 검색 전표 0건";
       const empty=previous&&!previous.entry?"거래일 기준으로 이 거래처와 품목의 이전 확정 단가가 없습니다.":
         productHistory&&emptyProductHistory(db,index,q.code);
-      summary.textContent=(empty||"조건에 맞는 확정 전표가 없습니다.")+range+(stats.hidden?"":" 아래 집계는 기간 전체입니다.");
+      summary.textContent=(empty||"조건에 맞는 확정 전표가 없습니다.")+range+refHint+(stats.hidden?"":" 아래 집계는 기간 전체입니다.");
       if(tradeBasis?.notice)summary.textContent="기존 조회 결과 · "+summary.textContent+" · "+tradeBasis.notice;
       showReturnScope();
       print.disabled=stats.hidden;
@@ -2474,7 +2504,7 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
       const body=sort?`<button type="button" data-slip-sort="${sort.next}" title="${tabbed?"표시된 내역만 ":""}${t} 정렬">${t}</button>`:t;
       return `<th data-label="${t}"${noteClass(t)}${aria}>${body}</th>`;
     };
-    summary.textContent=`확정 내역 ${found.length}건 중 ${shown.length}건 표시${range} · ${orderLabel}`+
+    summary.textContent=`확정 내역 ${found.length}건 중 ${shown.length}건 표시${range}${refHint} · ${orderLabel}`+
       (pickerItem?` · 조회 전용 · 닫으면 ${view.fromJournal?"입출내역관리":view.fromLedger?"거래처원장":view.fromVoucher?"전표 입력":"품목 선택"}으로 돌아갑니다.`:" · ↑↓ 이동 · Enter 또는 전표번호로 원장 열기");
     if(itemHistory||tabbed)summary.textContent+=itemHistory||mode==="item"?" · 결과 행에서 Tab → 자료 수":" · 결과 행에서 Tab → 선택";
     if(productHistory&&q.order==="first"&&shown.length<found.length)
@@ -2612,7 +2642,7 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
       else saveGeneralOptions();
     }
     if(field===fields.direction&&(mode==="item"||historyFilters))redrawList();
-    else if(field===fields.direction||field===fields.partyScope||field===fields.priceScope||field===fields.includeReturns||field===fields.historyUnit)draw();
+    else if(field===fields.refMode||field===fields.direction||field===fields.partyScope||field===fields.priceScope||field===fields.includeReturns||field===fields.historyUnit)draw();
     else if([fields.order,fields.count,fields.remember,fields.scope].includes(field))redrawList();
     if(field===fields.count&&!fields.limit.disabled)fields.limit.focus();
   };
