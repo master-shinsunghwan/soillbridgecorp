@@ -5806,6 +5806,30 @@ assert.doesNotMatch(slipSaveKeys(true,false),/연속 저장/);
   assert.equal(authorized.match(/현재 규격 · &lt;28cm&gt;/g).length,3);
   assert.doesNotMatch(authorized,/<28cm>|manualSpec/);
   console.log("PASS due row specs require inventory access and are escaped without shared element IDs");
+  const single=(source,row=a)=>dueLineDetails(source,[row],{...scope,singleItem:true});
+  const visible={...specDb,permissions:["erp_finance_view","erp_view"]};
+  const one=single(visible,adjusted);
+  assert.match(one,/data-due-item.*PAN &lt;팬&gt;.*현재 규격 · &lt;28cm&gt;.*본&amp;점 · 1개/);
+  assert.match(one,/data-due-adjustment.*3,257원.*3,260원/);
+  assert.doesNotMatch(one,/판매가능|매입가|<팬>|<28cm>|manualSpec|data-due-lines/);
+  assert.match(single(visible),/장부만 · 2개/);
+  assert.equal(single(visible,line),"");
+  assert.equal(single(visible,{...a,sku:""}),"");
+  const financeOnly={...visible,permissions:["erp_finance_view"]};
+  assert.match(single(financeOnly,adjusted),/PAN &lt;팬&gt;.*창고 확인 필요 · 1개/);
+  assert.doesNotMatch(single(financeOnly,adjusted),/본&amp;점|28cm/);
+  assert.doesNotMatch(single({...visible,itemProfiles:[...visible.itemProfiles,...visible.itemProfiles]}),/28cm/);
+  for(const malformed of [{...visible,stock:[...db.stock,db.stock[0]]},{...visible,stock:[]},
+      {...visible,componentRecipes:{W1:{parts:[{}]}}},{...visible,stock:[{...db.stock[2],id:"W1"}]}]){
+    assert.match(single(malformed,adjusted),/창고 확인 필요/);
+    assert.doesNotMatch(single(malformed,adjusted),/본&amp;점|다른 품목/);
+  }
+  for(const product of [{...db.finance.products[0],id:"X"},{...db.finance.products[0],code:"X"}]){
+    const ambiguous=single({...visible,finance:{products:[...db.finance.products,product]}},adjusted);
+    assert.match(ambiguous,/품목 확인 필요/);
+    assert.doesNotMatch(ambiguous,/PAN|본&amp;점|28cm/);
+  }
+  console.log("PASS single schedule identifies the item, quantity and warehouse only from unambiguous permitted records");
   console.log("PASS due proposal and confirmation distinguish equal splits without exposing balances");
   const describe=voucherStockLabels(db);
   const source={id:"L2",party_id:"S1",kind:"sale",sku_id:"A",voucher_ref:"V",reference:"V-02",quantity:2,manual_stock_id:"W1"};

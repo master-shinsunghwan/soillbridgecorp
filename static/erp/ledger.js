@@ -13889,13 +13889,30 @@ export function dueDraftKey(kind,party,date,cost,rows){
   return JSON.stringify([kind,party,date,cost,lines]);
 }
 
+// A partial plan is not the value of the whole item. Identify the live line
+// without repeating its gross as the amount the user intends to schedule.
+function singleDueItem(db,row){
+  if(!row?.sku)return "";
+  const products=db.finance.products,item=uniqueRecord(products,row.sku);
+  if(!item||uniqueRecord(products,item.code,"code")!==item)
+    return '<div data-due-item>품목 확인 필요</div>';
+  const inventory=db.permissions?.includes("erp_view");
+  const stock=inventory&&uniqueRecord(db.stock,row.manualStock);
+  const profile=inventory&&uniqueRecord(db.itemProfiles,item.code,"code");
+  const describe=voucherLineLabels({finance:{products:[item]},stock:stock?[stock]:[],
+    componentRecipes:db.componentRecipes});
+  const {product,location}=describe(row);
+  const spec=manualSpecLabel(profile?.specification);
+  return `<div data-due-item style="overflow-wrap:anywhere">${esc(product)}${spec?" · "+spec:""} · ${esc(location)}</div>`;
+}
+
 export function dueLineDetails(db,rows,scope){
   function adjustment(row){
     if(!scope||!row?.sku||row.gross!=null)return "";
     const change=lineRoundingBasis({...row,party:scope.party,kind:scope.kind},row.roundingBasis)?.change;
     return change?`<small data-due-adjustment data-internal-note>${highlightWon(esc(itemRoundingText(change)))}</small>`:"";
   }
-  if(rows.length<2)return adjustment(rows[0]);
+  if(rows.length<2)return (scope?.singleItem?singleDueItem(db,rows[0]):"")+adjustment(rows[0]);
   const describe=voucherLineLabels(db),specs=currentProductSpecs(db);
   return `<details data-due-lines><summary>품목별 예정 금액 · ${rows.length}건</summary>
     <ol>${rows.map(row=>{
@@ -13942,7 +13959,7 @@ export function movementDueEditor(f,terms,taxFreeItems,finishAmount){
     dueIssue:(rows=dueRows())=>dueEntryIssue(rows,f.date,f.party,exempt())};
 }
 
-function bindDueDraft(form,payload,batch,db){
+function bindDueDraft(form,payload,batch,db,currentInventory){
   const f=form.elements,button=$("setDuePlan"),summary=$("dueSummary");
   const label=()=>f.kind.value==="sale"?"수금 예정":"지급 예정";
   let context="",message="";
@@ -13991,7 +14008,7 @@ function bindDueDraft(form,payload,batch,db){
     modal.innerHTML=`<h2 id="dueTitle">${label()}</h2>
       <form><div class="amountBody">
         <p>${esc(f.party.selectedOptions[0].text)}<br>${esc(f.date.value)} · ${esc(kinds[f.kind.value])} 합계 <b>${amountHTML(total,true)}</b></p>
-        ${dueLineDetails(db,rows,{party:f.party.value,kind:f.kind.value})}
+        ${dueLineDetails(currentInventory(),rows,{party:f.party.value,kind:f.kind.value,singleItem:!f.costType.value})}
         <label>예정일자<input name="planned" required type="date" min="${today}" max="9999-12-31" aria-describedby="dueDraftError"></label>
         <label>예정 금액 (원)<input name="amount" type="text" required inputmode="numeric" aria-describedby="dueAmountHint dueDraftError" ${multiple?"readonly":""}></label>
         <p><small id="dueAmountHint" role="status"></small>
@@ -21547,7 +21564,8 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     const planBalance=form.querySelector("[data-plan-balance]");
     if($("setDuePlan"))dueEditor=movementEntry?
       movementDueEditor(form.elements,terms,taxFreeItems,finishAmount):batch;
-    const updateDue=dueEditor?bindDueDraft(form,payload,dueEditor,db):null;
+    // Resolve the same verified warehouse list as the picker when Ctrl+M opens.
+    const updateDue=dueEditor?bindDueDraft(form,payload,dueEditor,db,()=>stockData):null;
     const movementNote=movementEntry&&!needsBook?bindItemNote(form):null;
     const movementTax=movementNote?bindItemTax(form,movementNote,taxFreeItems,verifyTax):null;
     const movementPhrase=movementEntry?source=>selectMemoSource(form.elements.memo,historyDb,source):null;
