@@ -12264,8 +12264,8 @@ export function purchaseNet(records){
 }
 
 // Print the complete filtered snapshot, never the page controls or the draft underneath.
-export function purchasePrintTable(records,{amounts=false,qty=true,limited=false}={}){
-  if(!records?.length)return "<p>인쇄할 내역이 없습니다. 매입 연결 내역에서 조회 결과를 확인하세요.</p>";
+export function purchasePrintTable(records,{amounts=false,qty=true,limited=false,focused=false,checked=false}={}){
+  if(!records?.length||focused&&records.length!==1)return "<p>인쇄할 내역이 없습니다. 매입 연결 내역에서 조회 결과를 확인하세요.</p>";
   const columns=[
     ["전표일 · 일련번호",({entry:e})=>esc(e.trade_date)+"<br>"+purchaseSerialText(e)],
     ["전표번호 · 상태",({entry:e,state})=>esc(e.reference)+" · "+esc(state)],
@@ -12279,7 +12279,7 @@ export function purchasePrintTable(records,{amounts=false,qty=true,limited=false
   const headings=columns.map(([name])=>"<th scope=\"col\">"+name+"</th>").join("");
   const rows=records.map(r=>"<tr>"+columns.map(([,read])=>"<td>"+read(r)+"</td>").join("")+"</tr>").join("");
   const totals=amounts?" · "+purchaseLinkTotals(records):"";
-  return `<p>${limited?"선택 기간":"검색 전체"} ${money(records.length)}건${totals}</p>
+  return `<p>${checked?"체크한 전표":focused?"선택 전표":limited?"선택 기간":"검색 전체"} ${money(records.length)}건${totals}</p>
     <table><thead><tr>${headings}</tr></thead><tbody>${rows}</tbody></table>`;
 }
 
@@ -12293,14 +12293,26 @@ export function purchasePrintBounds(records){
   return {min,max};
 }
 
+// Keep one exact row from this preview, even if order or voucher numbers repeat.
+const focusedPurchasePrint=new WeakMap(),checkedPurchasePrint=new WeakMap();
+export function purchaseCheckedRows(records,selection){
+  if(!selection?.size)return [];
+  const checked=records.filter(row=>selection.has(row));
+  return checked.length===selection.size?checked:[];
+}
 function purchasePrintRange(review,source){
   if(!review)return {records:source,label:""};
   const from=review.querySelector("[name=printFrom]"),to=review.querySelector("[name=printTo]");
   const range=purchaseLinkPeriod(from.value,to.value);
   if(range.error||!from.validity.valid||!to.validity.valid)
     return {records:[],error:range.error||"검색된 전표일 범위 안에서 날짜를 입력하세요."};
-  if(!from.value&&!to.value)return {records:source,label:""};
-  return {records:source.filter(r=>range.includes(r.entry.trade_date)),label:"인쇄 기간 "+range.label};
+  const limited=from.value||to.value;
+  const records=limited?source.filter(r=>range.includes(r.entry.trade_date)):source;
+  const label=limited?"인쇄 기간 "+range.label:"";
+  const selected=focusedPurchasePrint.get(review);
+  if(!selected)return {records,label};
+  if(!records.includes(selected))return {records:[],focused:true,error:"선택 전표가 기간에 없습니다. 목록으로 돌아가세요."};
+  return {records:[selected],label,focused:true};
 }
 
 function previewPurchaseLinks(party,source,filterLabel){
@@ -12315,6 +12327,7 @@ function previewPurchaseLinks(party,source,filterLabel){
     <div class="buttons">
       <label><input type="checkbox" name="hideAmount" checked> 단가·금액·세액 숨김</label>
       <label><input type="checkbox" name="hideQty"> 수량 숨김</label>
+      <label><input type="checkbox" name="printChecked"> 체크한 전표만</label>
     </div>
     <details data-print-period><summary>인쇄 기간 · 검색 전체</summary>
       <div class="pickerFields">
@@ -12325,17 +12338,24 @@ function previewPurchaseLinks(party,source,filterLabel){
     </details>
     <p role="status"></p><div class="pickerList" tabindex="0"></div>
     <div class="buttons"><button type="button" data-print class="primary">검색 전체 인쇄</button>
+      <button type="button" data-all-print hidden>목록으로 돌아가기</button>
       <button type="button" data-prev>이전</button>
       <button type="button" data-next>다음</button><button type="button" data-close>닫기</button></div>`;
   const get=selector=>modal.querySelector(selector);
   const prev=get("[data-prev]"),next=get("[data-next]"),list=get(".pickerList");
   const size=50;
-  let start=0;
+  let start=0,resume;
+  const back=get("[data-all-print]"),mode=get("[name=printChecked]"),checked=new Set();
+  checkedPurchasePrint.set(modal,checked);
   function draw(){
-    const {records,label,error}=purchasePrintRange(modal,source);
+    const {records,label,error,focused}=purchasePrintRange(modal,source);
+    back.hidden=!focused;
+    mode.parentElement.hidden=!!focused;
+    mode.disabled=!!focused||!records.length&&!mode.checked;
+    get("[data-print-period]").hidden=!!focused||mode.checked;
     get("summary").textContent=error?"인쇄 기간 · 확인 필요":label||"인쇄 기간 · 검색 전체";
     get("[data-print]").disabled=!records.length;
-    get("[data-print]").textContent=label?"선택 기간 인쇄":"검색 전체 인쇄";
+    get("[data-print]").textContent=focused?"선택 전표 인쇄":label?"선택 기간 인쇄":"검색 전체 인쇄";
     if(!records.length){
       prev.hidden=next.hidden=true;
       list.replaceChildren();
@@ -12347,23 +12367,63 @@ function previewPurchaseLinks(party,source,filterLabel){
     prev.disabled=start===0;
     next.disabled=start+size>=records.length;
     prev.hidden=next.hidden=records.length<=size;
-    get("[role=status]").innerHTML=(label?"선택 기간 ":"검색 전체 ")+money(records.length)+"건 · "+(start+1)+"~"+(start+rows.length)+
+    const status=get("[role=status]");
+    function selectedStatus(){
+      const subset=purchaseCheckedRows(records,checked);
+      get("[data-print]").disabled=!subset.length;
+      get("[data-print]").textContent="체크한 "+money(subset.length)+"건 인쇄";
+      status.innerHTML=(label?esc(label):"검색 전체")+" · "+(start+1)+"~"+(start+rows.length)+" / "+money(records.length)+
+        "건 · "+(subset.length?"체크한 전표 "+money(subset.length)+"건"+(amounts?" · "+highlightWon(purchaseLinkTotals(subset)):""):"인쇄할 전표를 체크하세요.");
+    }
+    if(mode.checked)selectedStatus();
+    else status.innerHTML=(focused?"선택 전표 ":label?"선택 기간 ":"검색 전체 ")+money(records.length)+"건 · "+(start+1)+"~"+(start+rows.length)+
       "건"+(amounts?" · "+highlightWon(purchaseLinkTotals(records)):"");
     list.innerHTML=rows.map(({entry:e,state,productLabel})=>
       `<p data-line><strong>${esc(e.trade_date)} · ${esc(e.reference)} · ${state}</strong> · ${purchaseSerialText(e)}<br>
         주문 ${esc(e.balju_order||"미확인")} · 주문행 ${esc(e.balju_line)}<br>${esc(productLabel)}
         ${qty?`<span data-qty> · 수량 ${money(e.quantity)}</span>`:""}
-        ${amounts?`<br>단가 ${amountHTML(e.price,true)} · 공급가액 ${amountHTML(BigInt(e.gross)-BigInt(e.tax),true)} · 세액 ${amountHTML(e.tax,true)} · 합계 <strong>${amountHTML(e.gross,true)}</strong>`:""}</p>`
+        ${amounts?`<br>단가 ${amountHTML(e.price,true)} · 공급가액 ${amountHTML(BigInt(e.gross)-BigInt(e.tax),true)} · 세액 ${amountHTML(e.tax,true)} · 합계 <strong>${amountHTML(e.gross,true)}</strong>`:""}
+        ${focused?"":mode.checked?`<label><input type="checkbox" data-checked-row aria-label="${esc(e.reference)} 인쇄 선택"> 인쇄 선택</label>`:`<button type="button" data-focus-print aria-label="${esc(e.reference)} 전표만 보기">이 전표만 보기</button>`}</p>`
     ).join("");
+    if(mode.checked)list.querySelectorAll("[data-checked-row]").forEach((box,index)=>{
+      const record=rows[index];
+      box.checked=checked.has(record);
+      box.onchange=e=>{
+        e.stopPropagation();
+        if(box.checked)checked.add(record);
+        else checked.delete(record);
+        selectedStatus();
+      };
+    });
+    if(!focused)list.querySelectorAll("[data-focus-print]").forEach((button,index)=>{
+      button.onclick=()=>{
+        resume={start,index,scroll:list.scrollTop};
+        focusedPurchasePrint.set(modal,rows[index]);
+        start=0;
+        draw();
+        back.focus();
+      };
+    });
     list.scrollTop=0;
   }
+  back.onclick=()=>{
+    focusedPurchasePrint.delete(modal);
+    start=resume.start;
+    draw();
+    list.scrollTop=resume.scroll;
+    list.querySelectorAll("[data-focus-print]")[resume.index]?.focus();
+  };
   const resetPage=()=>{start=0;draw();};
   get("[data-print-period]").oninput=resetPage;
   get("[data-reset-period]").onclick=()=>{
     get("[name=printFrom]").value=get("[name=printTo]").value="";
     resetPage();
   };
-  modal.onchange=e=>e.target.type==="date"?resetPage():draw();
+  modal.onchange=e=>{
+    if(e.target===mode)checked.clear();
+    if(e.target.type==="date")resetPage();
+    else draw();
+  };
   prev.onclick=()=>{start-=size;draw();list.focus();};
   next.onclick=()=>{start+=size;draw();list.focus();};
   get("[data-close]").onclick=()=>modal.close();
@@ -12582,11 +12642,13 @@ function purchaseLinks(db,api,fields,snapshot,onRefresh){
     const review=document.querySelector("#purchasePreview[open]");
     const options=review?{amounts:!review.querySelector("[name=hideAmount]").checked,
       qty:!review.querySelector("[name=hideQty]").checked}:{};
-    const {records,label}=purchasePrintRange(review,printSelection.found);
-    if(!records.length)return;
+    const {records,label,focused}=purchasePrintRange(review,printSelection.found);
+    const checked=!!review?.querySelector("[name=printChecked]").checked;
+    const printable=checked?purchaseCheckedRows(records,checkedPurchasePrint.get(review)):records;
+    if(!printable.length)return;
     const caption=printSelection.label+(label?" · "+label:"");
     paper.innerHTML=`<h2>매입 전표 대조표 · 내부 검토용</h2>
-      <p>${esc(partyLabel(party))} · ${esc(caption)} · 반출 차감 전</p>${purchasePrintTable(records,{...options,limited:!!label})}`;
+      <p>${esc(partyLabel(party))} · ${esc(caption)} · 반출 차감 전</p>${purchasePrintTable(printable,{...options,limited:!!label,focused,checked})}`;
   }
   const clearPrint=()=>paper.remove();
   window.addEventListener("beforeprint",beforePrint);

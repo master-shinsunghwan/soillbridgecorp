@@ -592,6 +592,11 @@ body:has(#daybook:not([hidden])) #moneyTitle{position:sticky;top:0;z-index:1}
 :is(#purchaseLinks,#purchasePreview)>:not(.pickerList){flex:none}
 :is(#purchaseLinks,#purchasePreview)>.pickerList{flex:1 1 auto;min-height:min(126px,34dvh)}
 :is(#purchaseLinks,#purchasePreview)>.buttons:last-child{position:static}
+#purchasePreview [hidden]{display:none!important}
+#purchasePreview [data-line] label{display:inline-flex;align-items:center;gap:5px;margin:4px 0 0 8px}
+#purchasePreview [data-line]:has(:checked){box-shadow:inset 4px 0 var(--leaf)}
+#purchasePreview [data-line]{border-bottom:1px solid var(--line)}
+#purchasePreview [data-focus-print]{display:inline-block;width:auto;margin:4px 0 0 8px;padding:4px 10px;border:1px solid var(--line);border-radius:4px;color:var(--green);background:var(--soft)}
 #purchaseLinks .pickerList button>span{min-width:0}
 #purchaseLinks .pickerFields{align-items:end}
 #purchaseLinks .pickerFields select{width:100%;min-width:0}

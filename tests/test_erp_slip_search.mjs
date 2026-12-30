@@ -3981,7 +3981,7 @@ import {statementComparisonRows,filterStatementComparison,comparisonPrintError} 
   console.log("PASS side-specific statement amounts, source memo, original sale vs return, real zero vs missing and invalid amount filters");
 }
 
-import {matchingTradeSource,matchingTradeSources,purchaseLineReview,saleLineReview,purchaseSnapshotMatches,tradeLinkSnapshotMatches,tradeRefreshError,tradeOpeningHistory,purchaseLinkTotals,purchaseAuthorOptions,purchaseLinkPeriod,purchaseLookupOrder,purchaseLinkMatcher,purchasePrintTable,purchasePrintBounds} from "../static/erp/ledger.js";
+import {matchingTradeSource,matchingTradeSources,purchaseLineReview,saleLineReview,purchaseSnapshotMatches,tradeLinkSnapshotMatches,tradeRefreshError,tradeOpeningHistory,purchaseLinkTotals,purchaseAuthorOptions,purchaseLinkPeriod,purchaseLookupOrder,purchaseLinkMatcher,purchasePrintTable,purchasePrintBounds,purchaseCheckedRows} from "../static/erp/ledger.js";
 {
   for(const kind of ["purchase","sale"]){
     const sku={id:"s",code:"PAN",unit:"개",name:"팬"};
@@ -4081,6 +4081,22 @@ import {matchingTradeSource,matchingTradeSources,purchaseLineReview,saleLineRevi
   assert.match(prices,/확정 9,780원 · 초안 0원 · 취소 3,257원/);
   assert.match(prices,/8,883원[\s\S]*897원[\s\S]*9,780원/);
   assert.equal((purchasePrintTable(Array(53).fill(printable[0])).match(/<td>팬/g)||[]).length,53);
+  const focused=purchasePrintTable([printable[1]],{focused:true,limited:true});
+  assert.match(focused,/선택 전표 1건/);
+  assert.match(focused,/SO2/);
+  assert.doesNotMatch(focused,/SO&amp;01|검색 전체|선택 기간|3,257/);
+  assert.doesNotMatch(purchasePrintTable(printable,{focused:true,amounts:true}),/table|취소|BUY|SO2/);
+  const repeated={...printable[0]};
+  const selection=new Set([repeated,printable[1]]);
+  const subset=purchaseCheckedRows([...printable,repeated],selection);
+  assert.equal(subset.length,2);
+  assert.equal(subset[0],printable[1]);
+  assert.equal(subset[1],repeated);
+  assert.deepEqual(purchaseCheckedRows(printable,selection),[]);
+  assert.deepEqual(purchaseCheckedRows(printable,new Set()),[]);
+  assert.match(purchasePrintTable(subset,{checked:true}),/체크한 전표 2건/);
+  console.log("PASS checked purchase rows match exact objects across repeated numbers and reject stale selections");
+  console.log("PASS a focused purchase print cannot expand to multiple records");
   for(const empty of [null,[]]){
     const blocked=purchasePrintTable(empty,{amounts:true});
     assert.match(blocked,/인쇄할 내역이 없습니다/);
