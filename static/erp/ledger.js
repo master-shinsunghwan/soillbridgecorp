@@ -592,6 +592,16 @@ const esc = value => String(value ?? "").replaceAll("&","&amp;").replaceAll("<",
   .replaceAll(">","&gt;").replaceAll('"',"&quot;").replaceAll("'","&#39;");
 const money = n => BigInt(n ?? 0).toLocaleString("ko-KR");
 
+// A refresh can change the active account, the partner mapping or the saved draft.
+// Stop continuation instead of falling back to a different manual entry path.
+export function continuedMovementDefaults(before,fresh,data,entry){
+  if(data.op!=="draft"||!data.party||!data.date||!data.request||entry?.id!==data.request||
+      entry.state!=="draft"||entry.reversal_id||returnStockSource(entry)==="연동"||
+      entry.kind!==data.kind||entry.party_id!==data.party||entry.trade_date!==data.date||
+      !tradeLinkSnapshotMatches(before,fresh,data.party,"",data.kind))return null;
+  return {party:data.party,day:data.date};
+}
+
 // A stock report is not a source voucher. Only explicit filters can seed a new manual entry.
 export function movementTradeDefaults(db,view){
   if(!db.finance||!db.permissions.includes("erp_finance_write")||view.transfers||view.losses)return null;
@@ -22560,7 +22570,12 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       reviewReference?.(batch?batch.dueRows().length:1);
       if(repeatTrade){
         // Check every row even after moving to a different item.
-        const {matches,changedStock,sameStockRows}=repeatedTradeReview(priorLines,form.elements,batch?.dueRows()||[]);
+        // A stock-ledger slip has one item and no batch editor. Compare its rounded preview too.
+        const rows=batch?.dueRows()??(movementEntry&&!rounding?.error?[{
+          sku:values.get("sku"),qty:values.get("qty"),price:values.get("price"),
+          tax:values.get("tax"),manualStock:values.get("manualStock")
+        }]:[]);
+        const {matches,changedStock,sameStockRows}=repeatedTradeReview(priorLines,form.elements,rows);
         const stockNote=allowStock&&changedStock.length?" "+changedStock.join(", ")+"번 행은 재고 반영 여부 또는 창고가 다릅니다.":"";
         const mapping=allowStock&&sameStockRows.length?" 재고 처리도 일치 · "+
           sameStockRows.map(([now,old])=>"현재 "+now+"행 = 직전 "+old+"행").join(", ")+".":"";
@@ -23120,6 +23135,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     // A typed reference overrides automatic numbering for this slip only.
     const continuedAuto=form.querySelector("[data-auto-reference]")?.checked;
     const nextFocus=nextDraftFocus(data,repeat,shortcutContinue,continuedAuto);
+    const movementBefore=nextFocus&&form.elements.kind?.dataset.movementEntry==="true"?db:null;
     const savedView=view;
     const savedSelection=decisionSelection(data,view.id);
     let previousLedger=null;
@@ -23215,7 +23231,10 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       if(nextFocus&&refreshed&&view===savedView&&canWrite()&&area.getClientRects().length&&
           !document.querySelector("dialog[open]")&&entries.get(data.request)?.state==="draft"&&
           view.scope===(isCash()?data.book:data.party)){
-        openForm(data.kind,{quickDay:nextFocus==="date"?data.date:undefined,previousDraft:entries.get(data.request),continuedAuto});
+        const previousDraft=entries.get(data.request);
+        const fromMoves=movementBefore&&continuedMovementDefaults(movementBefore,db,data,previousDraft);
+        if(movementBefore&&!fromMoves)return;
+        openForm(data.kind,{fromMoves,quickDay:nextFocus==="date"?data.date:undefined,previousDraft,continuedAuto});
         const again=form.querySelector("[data-continue-entry]");
         if(dialog.open&&again){
           again.checked=true;
@@ -23223,8 +23242,9 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
           form.oninput();
           syncRepeatButtons(again,$("moneySubmit"));
           // Retain the book and its confirmed balance when continuing.
-          $("moneyTitle").firstChild.textContent="연속 입력 · 직전 초안 저장 완료"+
-            (data.autoReference?" · "+entries.get(data.request).reference:"");
+          const heading=$("moneyTitle").firstChild;
+          heading.textContent=(fromMoves?heading.textContent+" · ":"")+"연속 입력 · 직전 초안 저장 완료"+
+            (data.autoReference?" · "+previousDraft.reference:"");
           form.elements[nextFocus].focus();
         }
       }

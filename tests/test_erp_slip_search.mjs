@@ -5971,6 +5971,22 @@ assert.doesNotMatch(slipSaveKeys(true,false),/연속 저장/);
   assert.equal(movementTradeDefaults({...db,finance:null},v),null);
   console.log("PASS manual entry from stock keeps only the explicit party and single day, with write access");
 }
+import {continuedMovementDefaults} from "../static/erp/ledger.js";
+{
+  const party={id:"p",code:"P1",name:"유통",trade_side:"purchase"};
+  const db={actor:1,finance:{},permissions:["erp_finance_view","erp_finance_write"],parties:[party]};
+  const data={op:"draft",date:"2026-12-17",party:"p",kind:"purchase",request:"r",sku:"x",manualStock:"w"};
+  const row={id:"r",state:"draft",kind:data.kind,trade_date:data.date,party_id:"p",manual_stock_id:"w"};
+  assert.deepEqual(continuedMovementDefaults(db,db,data,row),{party:"p",day:data.date});
+  for(const patch of [{actor:2},{permissions:["erp_finance_view"]},{parties:[]},{finance:null},
+      {parties:[{...party,code:"P2"}]},{parties:[party,{...party,id:"p2"}]},{parties:[{...party,trade_side:"sale"}]}])
+    assert.equal(continuedMovementDefaults(db,{...db,...patch},data,row),null);
+  for(const patch of [{state:"posted"},{id:"other"},{kind:"sale"},{party_id:"q"},{trade_date:"2026-12-18"},
+      {movement_id:"m"},{balju_line:"line"},{balju_order:"order"},{balju_link:"link"},{reversal_id:"rev"}])
+    assert.equal(continuedMovementDefaults(db,db,data,{...row,...patch}),null);
+  assert.equal(continuedMovementDefaults(db,db,data,undefined),null);
+  console.log("PASS only the same unlinked stock draft and unchanged partner can seed the next manual stock slip");
+}
 {
   for(const shiftKey of [false,true]){
     const esc={key:"Escape",shiftKey};
