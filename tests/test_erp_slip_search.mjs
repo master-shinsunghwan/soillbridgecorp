@@ -8336,7 +8336,7 @@ import {batchReferenceValues,batchPriceOnly,batchAdjustmentTotals,normalizePrice
   const profile={code:"PAN",purchase_price:1500,quantity:3,grades:[{price:1800,qty:5},{price:1800,qty:5}]};
   const db={actor:1,permissions:["erp_view","erp_finance_view","erp_finance_write"],
     parties:[{id:"S",trade_side:"sale"},{id:"B",trade_side:"purchase"}],itemProfiles:[profile],
-    finance:{products:[item],partyGrades:{S:1},privateItems:[]}};
+    finance:{products:[item],partyGrades:{S:1},privateItems:[],privateBooks:[]}};
   const fresh=fields=>({...db,itemProfiles:[{...profile,...fields}]});
   const finance=fields=>({...db,finance:{...db.finance,...fields}});
   const pair={sku:"p",qty:"3",price:"1500",catalogTerms:{qty:"3",price:"1500"}};
@@ -8360,7 +8360,7 @@ import {batchReferenceValues,batchPriceOnly,batchAdjustmentTotals,normalizePrice
   const sale={sku:"p",qty:"5",price:"1800",catalogTerms:{qty:"5",price:"1800"}};
   assert.equal(batchCatalogError(db,db,"S","sale",[sale]),"");
   assert.match(batchCatalogError(db,finance({partyGrades:{S:2}}),"S","sale",[sale]),/등급/);
-  const quote={id:"buy-q",sku_id:"p",party_id:"B",side:"purchase",active:true};
+  const quote={id:"buy-q",sku_id:"p",party_id:"B",side:"purchase",active:true,suspended:false};
   assert.match(check(finance({privateItems:[quote]})),/전용품목/);
   assert.equal(check(finance({privateItems:[{...quote,suspended:true}]})),"");
   assert.equal(check(finance({privateItems:[{...quote,party_id:"S",side:"sale"}]})),"");
@@ -8375,6 +8375,8 @@ import {batchReferenceValues,batchPriceOnly,batchAdjustmentTotals,normalizePrice
     assert.equal(check({...db,parties},manual),"");
   }
   assert.match(check(finance({privateItems:undefined})),/전용품목/);
+  assert.match(check(finance({privateBooks:undefined})),/2번째 품목 · PAN · 전용품목/);
+  assert.equal(check(finance({privateBooks:undefined}),manual),"");
   assert.match(check(finance({products:[item,{...item,unit:"다른 단위"}]})),/품목 정보/);
   assert.match(check({...db,itemProfiles:[profile,{...profile,price:1}]}),/품목 정보/);
   console.log("PASS batch registration rechecks item identity, grade, private eligibility and user scope");
@@ -8384,7 +8386,7 @@ import {batchReferenceValues,batchPriceOnly,batchAdjustmentTotals,normalizePrice
   const profile={code:"PAN",purchase_price:3000,quantity:3};
   const party={id:"A",trade_side:"purchase",code:"B1",name:"매입처"};
   const db={actor:7,permissions:["erp_view","erp_finance_view","erp_finance_write"],parties:[party],
-    finance:{products:[pan,lid],privateItems:[]},itemProfiles:[profile]};
+    finance:{products:[pan,lid],privateItems:[],privateBooks:[]},itemProfiles:[profile]};
   const basis={sku:"p",qty:"5",price:"3000",catalogTerms:{price:"3000"}};
   const manual={sku:"l",qty:"6",price:"2345",itemNote:"비고"};
   const check=(fields,lines=[basis,manual])=>batchSelectionError(db,{...db,...fields},"A","purchase",lines);
@@ -8407,10 +8409,10 @@ import {batchReferenceValues,batchPriceOnly,batchAdjustmentTotals,normalizePrice
   const item={id:"p",code:"P",unit:"개",name:"팬"};
   const profile={code:"P",purchase_price:1500,quantity:3,grades:[{price:1700,qty:2},{price:1700,qty:2}]};
   const sale={party_id:"S",sku_id:"p",kind:"sale"},buy={party_id:"B",sku_id:"p",kind:"purchase"};
-  const quote={id:"q",revision:2,alias:"전용",party_id:"S",sku_id:"p",side:"sale",price:1800,quantity:4,active:true};
+  const quote={id:"q",revision:2,alias:"전용",party_id:"S",sku_id:"p",side:"sale",price:1800,quantity:4,active:true,suspended:false};
   const db={actor:3,permissions:["erp_view","erp_finance_view","erp_finance_write"],
     parties:[{id:"B",trade_side:"purchase"},{id:"S",trade_side:"sale"}],
-    finance:{products:[item],partyGrades:{S:1},privateItems:[quote]},itemProfiles:[profile]};
+    finance:{products:[item],partyGrades:{S:1},privateItems:[quote],privateBooks:[]},itemProfiles:[profile]};
   const withFinance=updates=>({...db,finance:{...db.finance,...updates}});
   const catalog=(scope,fresh)=>manualPriceError(db,fresh,scope,{reference:manualItemReference(db,scope)});
   assert.equal(catalog(sale,db),"");
@@ -8451,6 +8453,14 @@ import {batchReferenceValues,batchPriceOnly,batchAdjustmentTotals,normalizePrice
   for(const privateBooks of [[enabled,enabled],[{...enabled,enabled:null}],[null],null])
     assert.match(selected(withFinance({privateBooks})),/전용품목/);
   assert.equal(selected(withFinance({privateItems:[offer,quote]})),"");
+  for(const patch of [{privateBooks:undefined},{privateItems:[{...quote,suspended:undefined}]}]){
+    assert.match(selected(withFinance(patch)),/전용품목/);
+    assert.match(catalog(sale,withFinance(patch)),/전용품목/);
+  }
+  assert.equal(selected(withFinance({privateItems:[quote,{...offer,suspended:undefined}]})),"");
+  assert.equal(selected(withFinance({privateItems:[quote,{...quote,id:"other",sku_id:"k",suspended:undefined}]})),"");
+  assert.equal(selected(db),"");
+  console.log("PASS recheck requires the private book list and the chosen item suspension flag");
   assert.match(catalog(sale,withFinance({products:[item,{...item,id:"different"}]})),/품목 정보/);
   assert.match(catalog(buy,withFinance({privateItems:null})),/전용품목/);
   console.log("PASS private item picker verifies the chosen SKU, party, side, revision and availability");
@@ -9232,7 +9242,7 @@ import {savedPrivateItem} from "../static/erp/ledger.js";
   assert.equal(savedPrivateItem(db,fresh,{...data,request:data.request.replaceAll("-","")}),row);
   assert.equal(savedPrivateItem(db,undefined,data),null);
   for(const change of [{revision:3},{alias:"다른 팬"},{id:"another"},{quantity:1},{price:1800},
-      {suspended:true},{active:false},{party_id:"other"},{side:"purchase"},{sku_id:"other"}]){
+      {suspended:true},{suspended:undefined},{active:false},{party_id:"other"},{side:"purchase"},{sku_id:"other"}]){
     const altered=structuredClone(fresh);
     Object.assign(altered.finance.privateItems[0],change);
     assert.equal(savedPrivateItem(db,altered,data),null);
@@ -9285,10 +9295,16 @@ import {privateSwitchError} from "../static/erp/ledger.js";
   console.log("PASS private book switches verify the full selected book including hidden and stopped items");
 }
 
-import {privateCopyError,privateEditError} from "../static/erp/ledger.js";
+import {privateCopyError,privateEditError,privateItemStamp} from "../static/erp/ledger.js";
+{
+  assert.equal(privateItemStamp({created_at:"2026-12-30T16:12:59Z",revision:3,actor:7}),"2026-12-31 01:12 · 3차 · #7");
+  for(const created_at of [null,undefined,"invalid",""])
+    assert.equal(privateItemStamp({created_at,revision:1}),"일시 미확인 · 1차 · 입력자 미확인");
+  console.log("PASS incomplete display dates do not prevent opening a private item picker");
+}
 {
   const options={party:"dest",sourceParty:"src",side:"purchase",sources:["orig"]};
-  const source={id:"orig",party_id:"src",sku_id:"kit",side:"purchase",price:1760,quantity:3,active:true,alias:"전용 세트",revision:1};
+  const source={id:"orig",party_id:"src",sku_id:"kit",side:"purchase",price:1760,quantity:3,active:true,suspended:false,alias:"전용 세트",revision:1};
   const db={actor:"1",permissions:["erp_finance_view","erp_finance_write"],
     parties:["src","dest"].map((id,i)=>({id,code:"P"+i,name:"동명상사",trade_side:"purchase"})),
     finance:{products:[{id:"kit",code:"KIT",name:"세트",unit:"개"}],privateBooks:[],privateItems:[source]}};
@@ -9308,6 +9324,8 @@ import {privateCopyError,privateEditError} from "../static/erp/ledger.js";
   check(d=>d.finance.products[0].unit="박스",/품목 정보/);
   check(d=>d.finance.products.push({...d.finance.products[0],id:"second"}),/품목 정보/);
   check(d=>delete d.finance.privateBooks,/전용품목장/);
+  check(d=>d.finance.privateBooks.push(null),/전용품목장/);
+  check(d=>delete d.finance.privateItems[0].suspended,/원본/);
   for(const party_id of ["src","dest"])
     check(d=>d.finance.privateBooks.push({party_id,side:"purchase",enabled:false}),/중지/);
   for(const active of [true,false])
@@ -9326,6 +9344,8 @@ import {privateCopyError,privateEditError} from "../static/erp/ledger.js";
   };
   verify(()=>{},/^$/);
   verify(d=>d.finance.privateItems[0].revision++,/기존 전용품목/);
+  verify(d=>delete d.finance.privateItems[0].suspended,/기존 전용품목/);
+  verify(d=>d.finance.privateItems.push(null),/전용품목장/);
   verify(d=>d.finance.privateItems[0].active=false,/기존 전용품목/);
   verify(d=>d.finance.products[0].unit="박스",/품목 정보/);
   verify(d=>d.finance.privateBooks.push({party_id:"src",side:"purchase",enabled:false}),/중지/);

@@ -177,6 +177,14 @@ function privateScopeIssue(finance,party,kind,sku){
   return privateOffers(finance,party,kind).issue(sku);
 }
 
+// A missing book list is not an empty book. Price application also needs
+// the explicit availability flag on the selected quote, just like the picker.
+function privatePriceIssue(finance,party,kind,sku){
+  if(!Array.isArray(finance?.privateBooks))return true;
+  const {offers,issue}=privateOffers(finance,party,kind);
+  return issue(sku)||offers.has(sku)&&offers.get(sku).suspended!==false;
+}
+
 // Search aliases and quoted prices must identify the same book and product.
 // Finding a name alone does not authorize a quantity or price.
 function privateEntryRows(db,party,kind,requirePrice){
@@ -217,7 +225,7 @@ export function manualPriceError(db,fresh,scope,{reference,quote}){
   const sku_id=quote?quote.sku_id:scope.sku_id;
   if(!fresh.finance||!sku_id||!tradePartyMatches(db,fresh,scope.party_id,scope.kind,true))
     return "거래처 코드·상호·거래 구분과 품목을 다시 확인하세요.";
-  if([db,fresh].some(data=>privateScopeIssue(data.finance,scope.party_id,scope.kind,sku_id)))
+  if([db,fresh].some(data=>privatePriceIssue(data.finance,scope.party_id,scope.kind,sku_id)))
     return privateEntryWarning;
   const product=priceProductError(db,fresh,sku_id);
   if(product)return product;
@@ -5977,6 +5985,13 @@ export function activePrivateParties(finance,side){
   return ids;
 }
 
+export function privateItemStamp(row){
+  const date=new Date(Date.parse(row.created_at)+32400000);
+  const time=Number.isFinite(date.getTime())?date.toISOString().slice(0,16).replace("T"," "):"일시 미확인";
+  const revision=Number.isSafeInteger(row.revision)&&row.revision>0?row.revision+"차":"차수 미확인";
+  return time+" · "+revision+" · "+(row.actor==null?"입력자 미확인":"#"+row.actor);
+}
+
 function privateItemState(row,stopped){
   return !row.active?"사용 중지":stopped?"전용품목장 해제":"사용 중";
 }
@@ -6043,7 +6058,8 @@ function printPrivateBook(party,columns,rows,stopped,scope,selected=false){
 
 function privateBooksError(db,fresh,parties,side){
   for(const {finance} of [db,fresh]){
-    if(!Array.isArray(finance?.privateBooks)||!Array.isArray(finance.privateItems)||!Array.isArray(finance.products))
+    if(!Array.isArray(finance?.privateBooks)||finance.privateBooks.some(b=>!b)||
+        !Array.isArray(finance.privateItems)||finance.privateItems.some(i=>!i)||!Array.isArray(finance.products))
       return "전용품목장 정보를 확인할 수 없습니다. 다시 조회하세요.";
     for(const id of parties){
       const books=finance.privateBooks.filter(b=>b.party_id===id&&b.side===side);
@@ -6092,7 +6108,7 @@ export function privateEditError(db,fresh,{party,side,sku}){
   const scope={party_id:party,kind:side,sku_id:sku};
   const previous=privateRecord(db.finance.privateItems,scope),current=privateRecord(fresh.finance.privateItems,scope);
   if([db,fresh].some(data=>privateScopeIssue(data.finance,party,side,sku))||
-      previous?.suspended||current?.suspended||!!previous!==!!current||
+      previous&&previous.suspended!==false||current&&current.suspended!==false||!!previous!==!!current||
       ["id","revision","quantity","price","alias","active"].some(key=>previous?.[key]!==current?.[key]))
     return "기존 전용품목이 변경되었습니다. 장부를 다시 조회하세요.";
   if(!previous){
@@ -6113,7 +6129,7 @@ export function savedPrivateItem(db,fresh,data){
       privateScopeIssue(fresh.finance,party,side,sku))return null;
   const row=privateRecord(fresh.finance.privateItems,{party_id:party,kind:side,sku_id:sku});
   if(!row?.id||!request||row.id.replaceAll("-","")!==request.replaceAll("-","")||
-      row.revision!==data.revision+1||row.suspended||row.active!==data.active||
+      row.revision!==data.revision+1||row.suspended!==false||row.active!==data.active||
       row.quantity!==data.qty||row.price!==data.price||row.alias!==data.alias.trim())return null;
   return row;
 }
@@ -6138,7 +6154,7 @@ export function privateCopyError(db,fresh,{party,sourceParty,side,sources}){
     if(issue)return issue;
     for(const {finance} of [db,fresh]){
       const current=privateQuote(finance.privateItems,scope);
-      if(privateScopeIssue(finance,sourceParty,side,sku)||!current||
+      if(privatePriceIssue(finance,sourceParty,side,sku)||!current||
           ["id","revision","quantity","price","alias"].some(key=>item[key]!==current[key]))
         return "원본 전용품목이 변경되거나 중지되었습니다. 장부를 다시 조회하세요.";
       if(finance.privateItems.some(row=>row.party_id===party&&row.side===side&&row.sku_id===sku))
@@ -6391,8 +6407,8 @@ export function batchCatalogError(db,fresh,party,kind,lines){
     const label=(index+1)+"번째 품목 · "+(product?.code||"미확인")+" · ";
     if(!fresh.finance||!tradePartyMatches(db,fresh,party,kind,true))
       return label+"거래처 코드·상호·거래 구분과 품목을 다시 확인하세요.";
-    if([db,fresh].some(data=>privateScopeIssue(data.finance,party,kind,sku)))
-      return label+"전용품목 조건을 확인할 수 없습니다. 장부를 다시 조회하세요.";
+    if([db,fresh].some(data=>privatePriceIssue(data.finance,party,kind,sku)))
+      return label+privateEntryWarning;
     const error=priceProductError(db,fresh,sku);
     if(error)return label+error;
     if(privateQuote(fresh.finance.privateItems,scope))
@@ -6970,8 +6986,7 @@ function privateItemBook(db,view,api,refresh,pick=null,multi=null){
       }
       if(!multi){
         cell(privateItemState(row,stopped));
-        cell(new Date(Date.parse(row.created_at)+32400000).toISOString().slice(0,16).replace("T"," ")+
-          " · "+row.revision+"차 · #"+row.actor);
+        cell(privateItemStamp(row));
       }
       if(multi){
         const button=document.createElement("button"),index=[...chosen.keys()].indexOf(row.sku_id);
