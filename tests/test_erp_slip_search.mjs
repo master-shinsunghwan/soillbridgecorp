@@ -10582,6 +10582,17 @@ import {filterRecentPrices,recentVoucherLabel,recentSupplyPreview,recentBookKey,
   assert.deepEqual(filterRecentPrices(history,"전용팬 L-522"),[]);
   assert.deepEqual(filterRecentPrices([{...manual,balju_order:"BM-716"}],"전용팬"),[]);
   console.log("PASS recent prices match memo, applied alias and order details on the same entry");
+  const privateLine={...linked,item_memos:["검수완료","","","<내부>",""],item_note:"행비고",slip_note:"전표참고"};
+  const another={...similar,item_memos:["","","다른행","",""]};
+  const lookup=[privateLine,another];
+  assert.deepEqual(filterRecentPrices(lookup,"검수완료 <내부> 행비고 전표참고 주문행:L-522"),[privateLine]);
+  assert.deepEqual(filterRecentPrices(lookup,"행비고 다른행"),[]);
+  assert.deepEqual(filterRecentPrices(lookup,"주문행:L-5220 검수완료"),[]);
+  assert.deepEqual(filterRecentPrices([{...linked,item_memos:["불완전"]}],"불완전"),[]);
+  for(const term of ["<내부>","다른행","검수완료","행비고","전표참고"])
+    assert.deepEqual(filterRecentPrices(lookup,term,true),[]);
+  assert.deepEqual(filterRecentPrices(lookup,"주문번호:BM-716 주문행:L-522",true),[privateLine]);
+  console.log("PASS recent prices restrict private note searches to a single current book line");
   assert.deepEqual(recentPrices(entries.values(),scope),[sale,older]);
   const original={...sale,id:"line",tax:1050,reference:"A",balju_order:"SO-1",balju_line:"UID-1",movement_id:"M"};
   const product={id:"item",code:"PAN",unit:"개",name:"팬"};

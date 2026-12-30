@@ -608,7 +608,8 @@ export function filterRecentPrices(rows,query,compare=false){
     ({entry})=>({수량:entry.quantity,단가:entry.price,세액:entry.tax,...recentLineAmounts(entry),
       검토액:compare?undefined:bookingReviewAmount(entry)}));
   return rows.filter(entry=>match({entry,search:[
-    recentVoucherLabel(entry),entry.trade_date,entry.trade_date.replaceAll("-",""),...(compare?comparisonDetails(entry):recentPriceDetails(entry))
+    recentVoucherLabel(entry),entry.trade_date,entry.trade_date.replaceAll("-",""),
+    ...(compare?comparisonDetails(entry):[...recentPriceDetails(entry),...internalSearchValues(entry)])
   ]}));
 }
 
@@ -652,7 +653,7 @@ function chooseRecentPrice(allRows,product,form,actor,rememberTerms,marked,{retu
     <section><label>최근 자료 수 <input type="number" required min="1" step="1" inputmode="numeric" aria-describedby="recentPriceHelp"></label>
       <label>적용 범위<select data-price-scope><option value="both">수량·단가</option><option value="price">단가만</option></select></label>
       <label>표시 순서<select data-price-sort><option value="">최근순</option><option value="asc">단가 낮은 순</option><option value="desc">단가 높은 순</option></select></label>
-      <label>검색<input type="search" placeholder="전표 · 일자 · 적요 · 주문" aria-label="전표번호 또는 일자, 적요, 전용 별칭, 주문번호, 주문행" autocomplete="off"></label>
+      <label>검색<input type="search" placeholder="전표 · 적요 · 메모 · 주문" aria-label="전표번호 또는 일자, 적요, 품목 메모, 비고, 참고사항, 전용 별칭, 주문번호, 주문행" autocomplete="off"></label>
       <span role="status"></span></section>
     <div class="recentRows"><table><thead><tr></tr></thead>
     <tbody></tbody></table></div>
@@ -725,7 +726,7 @@ function chooseRecentPrice(allRows,product,form,actor,rememberTerms,marked,{retu
       '<small class="recentAmounts">원거래 행 공급가 '+amountHTML(amounts.공급가,true)+' · <strong>합계 '+amountHTML(amounts.합계,true)+'</strong></small>');
     if(!compare){
       const adjustment=bookingAdjustment(source,true);
-      if(adjustment)cells.voucher.insertAdjacentHTML("beforeend",adjustment);
+      cells.voucher.insertAdjacentHTML("beforeend",(adjustment||"")+originalNotes(source));
     }
     const issue=priceIssue(source);
     const progress=issue?"":returnNote(source);
@@ -780,7 +781,10 @@ function chooseRecentPrice(allRows,product,form,actor,rememberTerms,marked,{retu
       }
       f.tax.focus();
     };
-    tr.ondblclick=use.onclick=apply;
+    use.onclick=apply;
+    tr.ondblclick=e=>{
+      if(!e.target.closest("[data-original-notes]"))return apply();
+    };
   }
   const count=modal.querySelector("input[type=number]"),status=modal.querySelector("[role=status]");
   const search=modal.querySelector("input[type=search]");
@@ -813,6 +817,7 @@ function chooseRecentPrice(allRows,product,form,actor,rememberTerms,marked,{retu
   bindSearchInput(search,render);
   modal.onkeydown=e=>{
     const row=e.target.closest("tbody tr");
+    if(e.target.closest("[data-original-notes]"))return;
     if(e.target!==count&&e.target!==search&&!row)return;
     const index=recentPriceMove(e,row?.sectionRowIndex??-1,body.rows.length);
     if(index===undefined)return;
