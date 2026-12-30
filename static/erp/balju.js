@@ -1,6 +1,7 @@
 import {bookingReviewAmount,markAmount} from "./amounts.js";
 import {bookingReview} from "./booking.js";
 import {openClosing} from "./closing.js";
+import {journalEntryIndex} from "./desktop.js";
 const fmt=n=>n.toLocaleString("ko-KR");
 const title={orders:"주문 내역",prices:"매입·매출 단가",settlement:"정산서",sale:"매출",purchase:"매입"};
 const el=id=>document.getElementById(id);
@@ -230,10 +231,30 @@ export function existingPriceIssue(entries,row,side,sku,party){
   return "";
 }
 
+// The ledger skips a redraw when activity and posted entries disagree. Never
+// compare a freshly parsed file against the ledger left behind by such a refresh.
+export function fileLedgerReady(db,fresh){
+  return !!(fresh&&fresh.actor===db.actor&&Array.isArray(fresh.permissions)&&
+    fresh.permissions.includes("erp_finance_view")&&
+    fresh.permissions.includes("erp_finance_write")===db.permissions.includes("erp_finance_write")&&
+    Array.isArray(fresh.parties)&&
+    Array.isArray(fresh.finance?.products)&&journalEntryIndex(fresh.finance));
+}
+
+export function pricePartyMatch(rows,side){
+  const matches=rows.filter(p=>!p.trade_side||p.trade_side===side);
+  if(matches.length===1&&matches[0].id)return {party:matches[0].id,issue:""};
+  return {party:"",issue:matches.length>1?"동명 거래처 코드 확인":"거래처 확인 필요"};
+}
+
 export function baljuUI(getDb,openDraft,api,refresh,showDrafts){
   const dialog=el("baljuDialog"), files=el("baljuFiles"), picker=el("baljuPicker");
   const out=el("baljuResult"), note=el("baljuStatus"), party=el("baljuParty");
   let reports=[],generation=0;
+  const reloadLedger=(message="")=>{
+    const current=getDb();
+    return refresh(message,"snapshot",fresh=>fileLedgerReady(current,fresh));
+  };
   const batchButton=el("batchOpen");
   const dispatch=document.createElement("button");
   dispatch.id="dispatchOpen";
@@ -245,7 +266,11 @@ export function baljuUI(getDb,openDraft,api,refresh,showDrafts){
   dispatch.onclick=()=>openBatch(true);
   batchButton.onclick=()=>openBatch(false);
   const openBatch=daily=>bookingReview(getDb(),Array.from(files.files),async()=>{
-    if(!await refresh())return false;
+    if(!await reloadLedger()){
+      clear();files.value="";
+      note.textContent="초안 저장 후 최신 원장을 확인하지 못했습니다. 원장을 새로고침하세요.";
+      return false;
+    }
     render();
     return true;
   },batch=>{dialog.close();showDrafts(batch);},daily);
@@ -335,17 +360,19 @@ export function baljuUI(getDb,openDraft,api,refresh,showDrafts){
     }
     const orders=group(reports.filter(f=>f.type==="orders").flatMap(f=>f.items),r=>r.uid);
     const prices=group(reports.filter(f=>f.type==="prices").flatMap(f=>f.items),r=>r.uid);
-    const skus=new Map(db.finance.products.map(p=>[identity(p.code),p]));
+    const skus=group(db.finance.products,p=>identity(p.code));
     const names=group(db.parties,p=>identity(p.name));
-    const existing=group(db.finance.entries.filter(e=>e.balju_line&&!e.reversal_id),e=>e.kind+":"+e.balju_line);
+    const existing=group(db.finance.entries.filter(e=>e.balju_line&&!e.reversal_id&&e.state!=="discarded"),e=>e.kind+":"+e.balju_line);
     const available=group(db.finance.entries.filter(e=>e.state==="posted"&&!e.balju_line&&!e.balju_link&&!e.reversal_id&&e.sku_id),
       e=>e.kind+":"+e.sku_id);
     const canWrite=db.permissions.includes("erp_finance_write");
     add(out,"p","기존 수기 전표와 중복되지 않는지 확인하세요. 주문 내역과 단가를 함께 선택하면 거래처를 불러옵니다.");
     const rows=report.items.map(r=>{
-      const matches=orders.get(r.uid)||[],order=matches[0],sku=skus.get(identity(r.sku));
-      const checks=[...r.issues];
-      if(!sku)checks.push("품목 미등록");
+      const matches=orders.get(r.uid)||[],order=matches[0],products=skus.get(identity(r.sku))||[];
+      const sku=products.length===1?products[0]:null;
+      const checks=[...r.issues],warnings=[];
+      const productIssue=sku?"":products.length?"품목 코드 중복":"품목 미등록";
+      if(productIssue)checks.push(productIssue);
       if(orders.size&&!order)checks.push("주문 내역 없음");
       if(matches.length>1||prices.get(r.uid).length>1)checks.push("고유번호 중복");
       if(order)checks.push(...order.issues);
@@ -353,16 +380,23 @@ export function baljuUI(getDb,openDraft,api,refresh,showDrafts){
         checks.push("주문 정보 불일치");
       const action=side=>{
         const company=order?.[side+"Name"]||(side==="sale"?r.seller:"");
-        const candidates=(names.get(identity(company))||[]).filter(p=>!p.trade_side||p.trade_side===side);
+        const key=identity(company);
+        const mapping=pricePartyMatch(key?names.get(key)||[]:[],side);
         const old=existing.get(side+":"+r.uid);
         if(old){
-          const issue=existingPriceIssue(old,r,side,sku?.id,candidates.length===1?candidates[0].id:null);
-          if(issue)return issue;
-          return (old[0].state==="draft"?"초안 ":"확정 ")+old.map(e=>e.reference).join(", ");
+          const refs=old.map(e=>e.reference).join(", ");
+          const issue=productIssue||existingPriceIssue(old,r,side,sku.id,mapping.party||null)||mapping.issue;
+          if(issue||checks.length||!r[side].ok){
+            warnings.push(title[side]+" 전표 확인");
+            const codes=[...new Set(old.map(e=>e.party_code).filter(Boolean))];
+            return [issue||"원본 확인 필요",...codes,refs].join(" · ");
+          }
+          return (old[0].state==="draft"?"초안 ":"확정 ")+refs;
         }
-        if(!r[side].ok)return "단가·수량 확인";
+        if(!r[side].ok){warnings.push(title[side]+" 단가·수량 확인");return "단가·수량 확인";}
+        if(mapping.issue)warnings.push(title[side]+" "+mapping.issue);
         if(!canWrite||checks.length)return "—";
-        const source={row:r,side,sku,company,party:candidates.length===1?candidates[0].id:"",
+        const source={row:r,side,sku,company,party:mapping.party,
           date:order?.shipped||order?.ordered||""};
         const controls=document.createElement("div");
         controls.className="baljuActions";
@@ -372,8 +406,10 @@ export function baljuUI(getDb,openDraft,api,refresh,showDrafts){
         add(controls,"button",title[side]+" 초안").onclick=()=>openDraft(source);
         return controls;
       };
+      const purchase=action("purchase"),sale=action("sale");
+      const summary=checks.length?checks:[order?"주문번호·품목·수량 일치":"주문 파일 없음"];
       return [r.row,r.uid,r.order,r.sku+" "+(sku?.name||""),r.qty,fmt(r.purchase.price),fmt(r.sale.price),
-        checks.join(" · ")||(order?"주문 일치":"거래처 확인"),action("purchase"),action("sale")];
+        [...summary,...warnings].join(" · "),purchase,sale];
     });
     table(["행","고유번호","주문번호","품목","수량","매입단가","매출단가","확인","매입","매출"],rows);
   }
@@ -440,10 +476,11 @@ export function baljuUI(getDb,openDraft,api,refresh,showDrafts){
           throw Error("선택한 파일 또는 거래처가 변경되었습니다. 다시 조회하세요.");
         const issue=linkSelectionError(db,fresh,source,partyId,lines);
         if(issue)throw Error(issue);
+        if(!fileLedgerReady(db,fresh))throw Error("최신 원장을 확인하지 못했습니다. 다시 조회하세요.");
         await api({op:"link_balju",actor:db.actor,request,kind:side,party:partyId,sku:sku.id,
           entries:[...lines.keys()],baljuLine:row.uid,baljuOrder:row.order,baljuAmount:row[side].amount,qty:row.qty});
         modal.close();
-        if(!await refresh("기존 전표 연결 완료")){
+        if(!await reloadLedger("기존 전표 연결 완료")){
           clear();files.value="";
           note.textContent="연결은 저장됐지만 원장을 갱신하지 못했습니다. 파일을 다시 선택하세요.";
           return;
@@ -499,7 +536,7 @@ export function baljuUI(getDb,openDraft,api,refresh,showDrafts){
       }
       // A different workstation can link entries without changing balances.
       // Wait for a fresh ledger, including when a manual refresh was still in flight.
-      if(!await refresh())throw Error("최신 원장을 불러오지 못했습니다. 파일을 다시 선택하세요.");
+      if(!await reloadLedger())throw Error("최신 원장을 확인하지 못했습니다. 파일을 다시 선택하세요.");
       if(token!==generation)return;
       reports=batch;
       closing.hidden=!(selected.length===1&&reports.every(r=>r.type==="settlement")&&db.permissions.includes("erp_view"));

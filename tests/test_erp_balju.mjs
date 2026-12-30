@@ -1,4 +1,4 @@
-import {audit,existingPriceIssue,linkComparison,linkSelectionError} from "../static/erp/balju.js";
+import {audit,existingPriceIssue,linkComparison,linkSelectionError,fileLedgerReady,pricePartyMatch} from "../static/erp/balju.js";
 import assert from "node:assert/strict";
 import {orderRowSearch,transferRowSearch} from "../static/erp/stock.js";
 {
@@ -574,6 +574,32 @@ console.log("PASS linked splits, unrelated rows, fees, shipping refunds and corr
     assert.match(check({},6520),/원본 차이/);
   }
   console.log("PASS reimport validates all linked amounts, parties, products and states before reporting an existing voucher");
+}
+{
+  const posted={id:"one",state:"posted",gross:3260},event={id:"one",factor:1};
+  const db={actor:3,permissions:["erp_finance_view"],parties:[],
+    finance:{entries:[posted],activity:[event],products:[]}};
+  const ready=changes=>fileLedgerReady(db,{...db,finance:{...db.finance,...changes}});
+  assert.ok(ready({}));
+  for(const change of [{activity:[]},{activity:[event,event]},{entries:[posted,posted]},
+    {entries:[{...posted,reversal_id:"rev"}]},{products:null},{activity:null}])assert.equal(ready(change),false);
+  assert.ok(ready({entries:[{...posted,reversal_id:"rev"}],activity:[event,{...event,factor:-1}]}));
+  for(const change of [{actor:5},{parties:null},{permissions:[]},{finance:null},
+    {permissions:[...db.permissions,"erp_finance_write"]}])
+    assert.equal(fileLedgerReady(db,{...db,...change}),false);
+  console.log("PASS file review refuses an incomplete refreshed journal before presenting any booking actions");
+}
+{
+  const sale={id:"s",trade_side:"sale"},buy={id:"p",trade_side:"purchase"};
+  const matches=[sale,buy];
+  assert.equal(pricePartyMatch(matches,"sale").party,"s");
+  assert.equal(pricePartyMatch(matches,"purchase").party,"p");
+  for(const rows of [[],[buy],[sale,{id:"shared"}],[sale,{...sale,id:"s2"}]]){
+    const result=pricePartyMatch(rows,"sale");
+    assert.equal(result.party,"");
+    assert.match(result.issue,/거래처/);
+  }
+  console.log("PASS same-name customers and suppliers use a unique code within the requested trade side");
 }
 {
   const review=(qty,values,price=3257)=>linkComparison({price,amount:price*qty,ok:true},qty,
