@@ -448,6 +448,32 @@ body:has(#daybook:not([hidden])) #moneyTitle{position:sticky;top:0;z-index:1}
 }
 #priceInfo button{display:inline-block;margin-right:6px}
 #priceInfo button:first-of-type{display:block}
+#recentStock[open]{width:min(960px,96vw);max-height:92dvh;display:flex;flex-direction:column;overflow:auto}
+#recentStock :is(h2,p){margin:0;padding:8px 14px;overflow-wrap:anywhere}
+#recentStock section{display:grid;grid-template-columns:2fr 1fr 1.4fr 90px;gap:8px;padding:4px 14px}
+#recentStock label{display:grid;grid-template-columns:minmax(0,1fr);gap:4px;min-width:0;margin:0}
+#recentStock :is(input,select){min-width:0;width:100%}
+#recentStock [role=status]{color:var(--green);font-size:13px}
+#recentStock .recentRows{overflow:auto;min-height:min(145px,35dvh)}
+#recentStock table{display:table;width:100%}
+#recentStock :is(th,td){text-align:left;white-space:normal;overflow-wrap:anywhere}
+#recentStock :is(th,td):is(:nth-child(4),:nth-child(5)){text-align:right;white-space:nowrap}
+#recentStock .buttons{display:flex;flex-wrap:wrap;gap:8px;padding:10px 14px}
+#recentStock .buttons small{flex:1;color:var(--muted);min-width:140px}
+@media(max-width:760px){
+ #recentStock section{grid-template-columns:repeat(2,minmax(0,1fr));padding:4px 10px}
+ #recentStock :is(input,select){font-size:16px;padding:5px}
+ #recentStock .recentRows{flex:1 0 min(210px,40dvh)}
+ #recentStock :is(table,tbody){display:block;min-width:0}
+ #recentStock thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+ #recentStock tbody tr{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));border-top:1px solid var(--control);padding:6px 10px}
+ #recentStock tbody td{display:block;min-width:0;padding:4px}
+ #recentStock td:is(:first-child,:nth-child(3),:nth-child(7)){grid-column:1/-1}
+ #recentStock td:nth-child(2){grid-column:1/-1;font-weight:600}
+ #recentStock td:nth-child(6){grid-column:1/-1}
+ #recentStock td::before{content:attr(data-label);display:block;font-size:12px;color:var(--muted)}
+ #recentStock .buttons small{flex-basis:100%}
+}
 #recentPrice[open]{width:min(840px,96vw);display:flex;flex-direction:column}
 #recentPrice :is(h2,p){margin:0;padding:12px 14px;overflow-wrap:anywhere}
 #recentPrice .recentRows{overflow:auto;min-height:min(160px,40dvh)}

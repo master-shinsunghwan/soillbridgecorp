@@ -5976,6 +5976,35 @@ assert.doesNotMatch(slipSaveKeys(true,false),/연속 저장/);
   for(const n of ["1","5","30"])assert.equal(recentPriceCount(n),Number(n));
   console.log("PASS recent trade count defaults to ten and accepts positive integers");
 }
+import {recentStockRows,recentStockSelection} from "../static/erp/ledger.js";
+{
+  const scope={party:"s",kind:"sale",sku:"p"};
+  const party={id:"s",code:"S",name:"공통",trade_side:"sale"};
+  const move={action_id:"a",entry_id:"e",operation:"post",stock_id:"w",party_id:"s",party:"공통",party_code:"S",
+    created_at:"2026-12-23T03:30:00Z",delta:-3};
+  const entry={id:"e",decision_id:"a",manual_stock_id:"w",sku_id:"p",party_id:"s",state:"posted",quantity:3,price:2961};
+  const db={actor:1,permissions:["erp_finance_view","erp_finance_write","erp_view"],parties:[party],
+    stock:[{id:"w",code:"P",warehouse:"본창고",unit:"개"},{id:"b",code:"B"}],
+    finance:{products:[{id:"p",code:"P",unit:"개"}],entries:[entry]},
+    moves:[{...move,delta:0},{...move,stock_id:"b"},move,{...move,operation:"reverse",delta:3,created_at:"2026-12-24T00:00:00Z"},
+      {...move,operation:"dispose",delta:-1,party_id:null}]};
+  const rows=recentStockRows(db,db,scope);
+  assert.deepEqual(rows.map(r=>r.price),["",2961,""]);
+  assert.equal(recentStockSelection(rows,{scope:"in",party:"s"}).length,1);
+  assert.equal(recentStockSelection(rows,{scope:"out",party:"s"}).length,1);
+  assert.equal(recentStockSelection(rows,{scope:"losses",warehouse:"본창고"}).length,1);
+  assert.equal(recentStockSelection(rows,{scope:"all",warehouse:"다른창고"}).length,0);
+  for(const patch of [{actor:2},{permissions:["erp_finance_view","erp_finance_write"]},{parties:[{...party,code:"changed"}]},
+      {parties:[party,party]},{moves:null},{finance:null}]){
+    assert.equal(recentStockRows(db,{...db,...patch},scope),null);
+  }
+  for(const patch of [{reversal_id:"r"},{manual_stock_id:"other"},{decision_id:"z"},{party_id:"b"},{sku_id:"b"},
+      {quantity:1},{balju_line:"uid"},{movement_id:"m"},{state:"draft"}]){
+    const changed={...db,finance:{...db.finance,entries:[{...entry,...patch}]}};
+    assert.equal(recentStockRows(db,changed,scope)[1].price,"");
+  }
+  console.log("PASS recent movements isolate physical changes by exact SKU and party, with only verified posted prices");
+}
 {
   const db={finance:{},permissions:["erp_finance_write"],parties:[{id:"s",name:"유통"},{id:"p",name:"유통"}]};
   const v=Object.freeze({moveParty:"p",from:"2026-12-17",to:"2026-12-17",id:"movement-id",exactStock:"sku1",

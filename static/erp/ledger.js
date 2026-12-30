@@ -5,7 +5,7 @@ export {bookingAdjustment,ledgerVoucherCount,ledgerSearchStep,ledgerReferenceInd
 import {normalizePriceRate,returnAllocations,returnProgress,slipSearch,currentProductSpecs,journalAccount,baljuIdentityMatcher,bookSlotOptions,slipStockDetail} from "./desktop.js";
 import {columns,compare,renderComparison} from "./reconcile.js";
 import {batchLimitAlert,bindSearchInput,bindLookupSteps,journalRowStep,journalMenuKey,lookupOrder,bindLineVisibility,mirrorSlipDisplay,tradeTarget,returnSource,returnReferenceLookup,allocationLabel} from "./desktop.js";
-import {downloadStockSheet as downloadSheet,orderMatches,orderStatus,orderStateMarkup,orderReturnLimit,saleOrderRows} from "./stock.js";
+import {downloadStockSheet as downloadSheet,orderMatches,orderStatus,orderStateMarkup,orderReturnLimit,saleOrderRows,movementMeasure} from "./stock.js";
 import {journalEntryIndex,showJournalRetry,tradeDirection,bindTradeNumbers,tradeNumber,tradeNumberKey,bindColumns,columnRow,matchesColumns,itemReport,journalPrint,manualPrintRows,statementVoucherRows,periodCashReport,findJournalDate,findLedgerRow,ledgerMatcher,searchMode,inOutStatus,bookLabel,categoryKind,categoryLabel,voucherCategories,voucherLabels,chooseCategories,reportCategoryFilter,slipLineTable,slipQuantities,bindSlipDisplay,appliedPrivateName,priorityText,proofText,internalMarks,slipMemoCell,showSlipMemo,voucherDetails,selectedReturn,voucherNumber,printedVoucherNumber,plannedTrade,voucherListRows,rowLines,matchingSlipLine,rowContains,listMemo} from "./desktop.js";
 import {activeClosingPeriods,validClosingPeriods,openClosing} from "./closing.js";
 import {statement,statementRegister,journalStatementRows,journalStatements,journalArchive,showTradePeriod} from "./reports.js";
@@ -280,6 +280,125 @@ export function recentBookKey(actor,kind){
 
 export function recentBookScope(saved,hasCurrent,hasOther){
   return hasOther&&(!hasCurrent||saved==="all")?"all":"current";
+}
+
+// The inventory feed contains reservations as well as physical movements.
+// Filter by stable stock and partner IDs before limiting the latest rows.
+export function recentStockRows(db,fresh,{sku,party,kind}){
+  if(!sku||!party||!db.permissions.includes("erp_view")||!fresh?.permissions?.includes("erp_view")||
+      !Array.isArray(fresh.stock)||!Array.isArray(fresh.moves)||!Array.isArray(fresh.finance?.entries)||
+      !tradeLinkSnapshotMatches(db,fresh,party,sku,kind))return null;
+  const product=uniqueRecord(fresh.finance.products,sku);
+  if(!product?.code)return null;
+  const stocks=uniqueRowsById(fresh.stock),partners=uniqueRowsById(fresh.parties);
+  const entries=uniqueRowsById(fresh.finance.entries),prices=movementMeasure(fresh,"price");
+  const result=[];
+  for(const move of fresh.moves){
+    const stock=stocks.get(move.stock_id);
+    if(stock?.code!==product.code||!Number.isSafeInteger(move.delta)||!move.delta)continue;
+    const time=Date.parse(move.created_at);
+    if(!Number.isFinite(time))continue;
+    const account=partners.get(move.party_id);
+    const known=account&&account.code===move.party_code&&account.name===move.party;
+    const entry=entries.get(move.entry_id);
+    const price=known&&entry?.party_id===account.id&&entry.sku_id===sku&&entry.quantity===Math.abs(move.delta)&&
+      !entry.movement_id&&!entry.balju_line&&!entry.balju_link?prices.read(move):"";
+    result.push({time,delta:move.delta,operation:move.operation,warehouse:stock.warehouse,
+      unit:stock.unit,party:known?account.id:"",code:known?account.code:"",name:known?account.name:"",
+      price:Number.isSafeInteger(price)&&price>=0?price:""});
+  }
+  return result.sort((a,b)=>b.time-a.time);
+}
+
+export function recentStockSelection(rows,{party,warehouse,scope}){
+  return rows.filter(r=>(!party||r.party===party)&&(!warehouse||r.warehouse===warehouse)&&
+    (scope==="all"||scope==="in"&&r.delta>0||scope==="out"&&r.delta<0||
+      scope==="losses"&&["loss","dispose"].includes(r.operation)||
+      scope==="transfer"&&["transfer","transfer_in"].includes(r.operation)));
+}
+
+function openRecentStock(db,api,form){
+  if($("recentStock")?.open)return;
+  $("recentStock")?.remove();
+  const f=form.elements,sku=f.sku.value,party=f.party.value,kind=f.kind.value;
+  const product=uniqueRecord(db.finance.products,sku),account=uniqueRecord(db.parties,party);
+  if(!db.permissions.includes("erp_view")||!product||!account||f.costType.value)return;
+  const modal=document.createElement("dialog");
+  modal.id="recentStock";
+  modal.setAttribute("aria-labelledby","recentStockTitle");
+  modal.innerHTML=`<h2 id="recentStockTitle">최근 수불 내역</h2>
+    <p>${esc(product.code)} · ${esc(product.name)}　실물 증감 기준 · 조회 전용</p>
+    <section>
+      <label>조회 장부<select name="book"><option value="current">현거래처 · ${esc(account.code)} ${esc(account.name)}</option>
+        <option value="all">전체 거래처</option></select></label>
+      <label>입출 구분<select name="scope"><option value="all">모두</option><option value="in">입고</option>
+        <option value="out">출고</option><option value="transfer">창고 이동</option><option value="losses">분실·폐기</option></select></label>
+      <label>창고<select name="warehouse"><option value="">전체 창고</option></select></label>
+      <label>자료수<input type="number" min="1" max="500" value="10" required inputmode="numeric"></label>
+    </section>
+    <p role="status"></p>
+    <div class="recentRows"><table><thead><tr><th>일시 (한국)</th><th>구분</th><th>창고</th><th>실물 증감</th>
+      <th>원전표 단가</th><th>거래처번호</th><th>거래처명</th></tr></thead><tbody></tbody></table></div>
+    <div class="buttons"><small>전체 최근 수불 500건 안에서 조회합니다. 단가는 직접 연결된 유효한 확정 전표만 표시합니다.</small>
+      <button type="button" data-reload>다시 조회</button><button type="button" data-close>닫기</button></div>`;
+  const [book,scope,warehouse]=modal.querySelectorAll("select"),limit=modal.querySelector("input");
+  const status=modal.querySelector("[role=status]"),body=modal.querySelector("tbody"),reload=modal.querySelector("[data-reload]");
+  let rows=null,previousWarehouse="";
+  function render(){
+    body.replaceChildren();
+    if(!rows)return;
+    if(!limit.validity.valid){status.textContent="자료수는 1~500 사이의 정수로 입력하세요.";return;}
+    const matches=recentStockSelection(rows,{party:book.value==="current"?party:"",warehouse:warehouse.value,scope:scope.value});
+    const visible=matches.slice(0,limit.valueAsNumber);
+    status.textContent=matches.length?"조건 일치 "+matches.length+"건 중 최근 "+visible.length+"건":
+      "조건에 맞는 실물 증감이 없습니다. 전체 거래처 또는 다른 구분을 선택하세요.";
+    const labels={ship:"출고",return:"반품 입고",receive:"입고",loss:"분실",dispose:"폐기",
+      transfer:"이동 출고",transfer_in:"이동 입고",post:"전표 확정",reverse:"전표 취소",opening_adjust:"기초재고 수정"};
+    body.innerHTML=visible.map(r=>{
+      const date=new Date(r.time+32400000).toISOString().slice(0,19).replace("T"," ");
+      const direction=Object.hasOwn(labels,r.operation)?labels[r.operation]:r.delta>0?"입고":"출고";
+      return `<tr><td>${date}</td><td>${direction}</td><td>${esc(r.warehouse)}</td>
+        <td>${amountHTML(r.delta)}${esc(r.unit)}</td><td>${r.price===""?"—":amountHTML(r.price,true)}</td>
+        <td>${esc(r.code||"—")}</td><td>${esc(r.name||"—")}</td></tr>`;
+    }).join("");
+    const headers=modal.querySelector("thead tr").cells;
+    for(const cell of body.querySelectorAll("td"))cell.dataset.label=headers[cell.cellIndex].textContent;
+    body.closest(".recentRows").scrollTop=0;
+  }
+  async function read(){
+    if(reload.disabled)return;
+    reload.disabled=true;
+    rows=null;
+    body.replaceChildren();
+    if(!warehouse.disabled)previousWarehouse=warehouse.value;
+    warehouse.disabled=true;
+    warehouse.replaceChildren(new Option("전체 창고",""));
+    status.textContent="수불 내역을 조회하고 있습니다.";
+    try{
+      const fresh=await api();
+      if(!modal.open)return;
+      if(f.sku.value!==sku||f.party.value!==party||f.kind.value!==kind||
+          !(rows=recentStockRows(db,fresh,{sku,party,kind}))){
+        status.textContent="권한 또는 거래처·품목 정보를 확인할 수 없습니다. 장부를 다시 조회하세요.";
+        return;
+      }
+      for(const name of new Set(rows.map(r=>r.warehouse).filter(Boolean)))warehouse.add(new Option(name,name));
+      if(previousWarehouse&&!rows.some(r=>r.warehouse===previousWarehouse))
+        warehouse.add(new Option(previousWarehouse+" · 내역 없음",previousWarehouse));
+      warehouse.value=previousWarehouse;
+      warehouse.disabled=false;
+      render();
+    }catch{
+      status.textContent="수불 내역을 불러오지 못했습니다. 다시 조회하세요.";
+    }finally{reload.disabled=false;}
+  }
+  modal.oninput=render;
+  reload.onclick=read;
+  modal.querySelector("[data-close]").onclick=()=>modal.close();
+  modal.onclose=()=>modal.remove();
+  document.body.append(modal);
+  modal.showModal();
+  read();
 }
 
 export function recentPriceCount(value){
@@ -20065,6 +20184,8 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         opts([...products])+'</select></label>'+(!source&&!shipment?
           '<button type="button" id="findItem" aria-keyshortcuts="F2 F5 F12" title="품목 찾기 (F2 · F5 또는 품목·수량 칸에서 F12)">품목 찾기</button> <button type="button" id="pickPrivate" hidden>전용품목 선택</button> '+
           '<button type="button" id="voucherItemHistory" aria-keyshortcuts="F8" title="품목·수량·단가·세액 칸에서 F8로 조회" hidden>품목 거래내역 (F8)</button>':"")+'<div id="priceInfo" hidden></div>';
+      if(movementEntry&&!needsBook&&db.permissions.includes("erp_view"))
+        html+='<button type="button" id="recentStockButton" aria-haspopup="dialog" hidden>최근 수불 내역</button>';
       if(manualFields&&!needsBook&&!connected&&db.permissions.includes("erp_view"))
         html+='<details class="priceNote" data-slip-product hidden><summary>품목 정보</summary><div></div></details>';
       const reference=field("reference","전표번호")+(manualFields?
@@ -21299,6 +21420,10 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       showVoucherHistory(historyDb,party.value,kind.value,product,
         {through:!source&&!shipment&&priceCutoff(date),linked:linkData(party.value,product.id)});
     }
+    const stockHistory=$("recentStockButton");
+    if(stockHistory)stockHistory.onclick=()=>{
+      if(!writing&&dialog.open&&!stockHistory.hidden)openRecentStock(db,api,form);
+    };
     const itemHistory=$("voucherItemHistory");
     if(itemHistory)itemHistory.onclick=()=>{
       if(writing||!dialog.open||itemHistory.hidden)return;
@@ -21969,6 +22094,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         if(findItem){
           findItem.hidden=charge||!products.size;
           itemHistory.hidden=findItem.hidden||missing||!f.sku.value;
+          if(stockHistory)stockHistory.hidden=itemHistory.hidden;
           findItem.textContent=missing?(f.kind.value==="sale"?"매출처 먼저 선택":"매입처 먼저 선택"):"품목 찾기";
           f.sku.title=f.qty.title=findItem.hidden||missing?"":"품목 찾기 (F12)";
           if(manualAmountsEntry&&f.sku.title&&f.sku.value){
