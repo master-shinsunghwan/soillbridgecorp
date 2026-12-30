@@ -12800,13 +12800,21 @@ function saleOrderLookup(db,api,context,snapshot,onRefresh,openShipment){
   }else update();
 }
 
+function historyEventNote({label,note}){
+  if(!note)return "";
+  const safe=esc(note);
+  if(label!=="빠른전표 수정"&&label!=="초안 수정 대체")return safe;
+  const [summary,...changes]=safe.split("\n");
+  return ["<strong>"+highlightWon(summary)+"</strong>",...changes.map(highlightWon)].join("\n");
+}
+
 export function entryHistoryTable(db,events){
   if(!events.length)return "<p>기록된 이력이 없습니다.</p>";
   const rows=events.map(r=>{
     const name=r.actor!=null&&r.actor===db.actor&&db.name?db.name:r.actorName||"미확인";
     return `<tr class="historyEvent">
       <td data-label="시간 (한국)">${historyTime(r.time)}</td>
-      <td data-label="상태">${esc(r.label)}${r.note?"<small>"+esc(r.note)+"</small>":""}</td>
+      <td data-label="상태">${esc(r.label)}${r.note?"<small>"+historyEventNote(r)+"</small>":""}</td>
       <td data-label="아이디">${esc(r.actor??"—")}</td><td data-label="사용자">${esc(name)}</td>
     </tr>`;
   });
@@ -12815,7 +12823,7 @@ export function entryHistoryTable(db,events){
 }
 
 export function historyLineContext(finance,id,result,html=false){
-  const line=finance?.entries?.find(e=>e.id===id);
+  const line=uniqueRecord(finance?.entries,id);
   if(!line||line.reference!==result.reference||line.serial!==result.serial||line.trade_date!==result.date)return "";
   const isReturn=line.kind==="sale_return"||line.kind==="purchase_return";
   const source=isReturn&&line.target_id&&finance.entries.find(e=>e.id===line.target_id);
@@ -12826,7 +12834,17 @@ export function historyLineContext(finance,id,result,html=false){
   const manual=sameItem&&returnStockSource(source)!=="연동"&&returnStockSource(line)!=="연동";
   const linked=ordered||manual;
   const order=orderReference(ordered?source:line);
-  if(!line.voucher_ref&&!order&&!manual)return "";
+  if(!line.voucher_ref&&!order&&!manual){
+    if(!isManualQuickTrade(line)||line.manual_group||!line.sku_id||!line.party_id||
+        ![line.quantity,line.price,line.tax,line.gross].every(Number.isSafeInteger)||!validQuickLine(line))return "";
+    const product=uniqueRecord(finance.products,line.sku_id);
+    const text=value=>html?esc(value):value;
+    const won=n=>html?amountHTML(n,true):money(n)+"원";
+    const total="합계 "+won(line.gross);
+    const name=product?.code&&product.name?[product.code,product.name].map(text).join(" · "):"품목 정보 없음";
+    return [name,"수량 "+money(line.quantity)+text(product?.unit||""),"단가 "+won(line.price),
+      "공급가액 "+won(line.gross-line.tax),"세액 "+won(line.tax),html?"<strong>"+total+"</strong>":total].join(" · ");
+  }
   const product=finance.products?.find(p=>p.id===line.sku_id);
   const fields=[line.voucher_line&&line.voucher_count?"품목 "+line.voucher_line+"/"+line.voucher_count:"",
     linked&&(line.kind==="sale_return"?"원매출 ":"원매입 ")+source.reference,product?.code,product?.name,

@@ -4229,6 +4229,23 @@ import {returnBalanceText,returnRemainderText,originalReturns,originalReturnHist
 
 import {historyLineContext} from "../static/erp/ledger.js";
 {
+  const result={reference:"Q",serial:1,date:"2026-12-30"};
+  const row={id:"e",reference:"Q",serial:1,trade_date:result.date,kind:"sale",quick_entry:true,
+    quantity:2,price:2993,tax:604,gross:6590,sku_id:"p",party_id:"A",memo:"내부",slip_note:"비공개"};
+  const product={id:"p",code:"P",name:"팬 <테스트>",unit:"개"};
+  const show=(patch={},products=[product],html=false)=>historyLineContext({entries:[{...row,...patch}],products},"e",result,html);
+  for(const kind of ["purchase","sale"]){
+    assert.equal(show({kind}),"P · 팬 <테스트> · 수량 2개 · 단가 2,993원 · 공급가액 5,986원 · 세액 604원 · 합계 6,590원");
+    assert.match(show({kind},[product],true),/&lt;테스트&gt;.*data-amount="positive">2,993원.*6,590원/);
+  }
+  for(const patch of [{serial:2},{kind:"expense"},{kind:"sale_return"},{quick_entry:false},{target_id:"s"},
+      {gross:6591},{quantity:0},{sku_id:null},{manual_group:"m"},{balju_link:"m"}])assert.equal(show(patch),"");
+  assert.doesNotMatch(show({},[product,product]),/테스트/);
+  assert.doesNotMatch(show({},[]),/테스트/);
+  assert.match(show({tax:0,gross:5986},[product],true),/data-amount="zero">0원/);
+  console.log("PASS F9 history identifies the selected standalone trade and displays stored amounts");
+}
+{
   const result={reference:"A",serial:2,date:"2026-12-22"};
   const line={id:"2",serial:2,reference:"A",trade_date:result.date,sku_id:"P",gross:9000,balju_order:"SO",balju_line:"10"};
   const finance={entries:[line],products:[{id:"P",code:"P1",name:"팬"}]};
@@ -4573,6 +4590,13 @@ import {closedDateChoice,copiedTradeDateChoice,rejectedTradeDay,tradeDateReview,
   const html=entryHistoryTable(user,[row,{...row,actor:8,note:""}]);
   assert.match(html,/2026-12-25 00:05:09/);
   assert.match(html,/&lt;b&gt;테스트&lt;\/b&gt;/);
+  for(const label of ["빠른전표 수정","초안 수정 대체"]){
+    const note="이전 일련번호 9 · 합계 동일 3,260원\n세액 0원 → 299원\n<검산>";
+    const result=entryHistoryTable(user,[{...row,label,note}]);
+    assert.match(result,/<strong>이전 일련번호 9 · 합계 동일 <span data-amount="positive">3,260원<\/span><\/strong>/);
+    assert.match(result,/세액 <span data-amount="zero">0원<\/span> → .*299원.*\n&lt;검산&gt;/);
+    assert.doesNotMatch(entryHistoryTable(user,[{...row,note}]),/data-amount/);
+  }
   assert.equal(html.split("가상 &lt;직원&gt;").length,2);
   assert.match(html,/8<\/td><td[^>]*>미확인/);
   assert.doesNotMatch(entryHistoryTable(user,[]),/<table/);

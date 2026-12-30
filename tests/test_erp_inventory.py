@@ -2694,8 +2694,20 @@ class Inventory(unittest.TestCase):
                 import workhub_ledger as ledger
                 old = db.execute("SELECT state,gross,memo FROM erp.ledger_entry WHERE id=%s", (key,)).fetchone()
                 self.assertEqual((old["state"],old["gross"],old["memo"]), ("discarded",3260 if trade else 3257,"수정 전"))
-                self.assertIn("수정",ledger.entry_history(db,dict(entry=key))["events"][-1]["label"])
-                self.assertIn("수정",ledger.entry_history(db,dict(entry=new))["events"][0]["label"])
+                for item in (ledger.entry_history(db,dict(entry=key))["events"][-1],
+                             ledger.entry_history(db,dict(entry=new))["events"][0]):
+                    self.assertIn("수정", item["label"])
+                    note = item["note"]
+                    self.assertIn("적요 변경", note)
+                    for private in ("수정 전", "수정 후", "참고"):
+                        self.assertNotIn(private, note)
+                    if trade:
+                        for detail in ("3,260원 → 6,590원", "수량 1 → 2", "단가 2,961원 → 2,993원",
+                                       "공급가액 2,961원 → 5,986원", "세액 299원 → 604원"):
+                            self.assertIn(detail, note)
+                    else:
+                        self.assertIn("3,257원 → 3,259원", note)
+                        self.assertNotRegex(note, "수량|단가|공급가액|세액")
                 self.assertFalse(db.execute("SELECT id FROM erp.ledger_activity WHERE id IN (%s,%s)",(key,new)).fetchall())
             self.write("post", entry=new)
             with self.assertRaises(erp.Invalid):
@@ -2717,8 +2729,12 @@ class Inventory(unittest.TestCase):
             records = discarded_list(db, {"from":day,"to":day,"query":key})["items"]
             self.assertEqual([(r["memo"], r["discard_method"]) for r in records],
                              [("두 번째","revision"),("원본","revision")])
-            self.assertEqual([r["label"] for r in entry_history(db, {"entry":second})["events"]],
-                             ["빠른전표 수정","초안 수정 대체"])
+            events = entry_history(db, {"entry":second})["events"]
+            self.assertEqual([r["label"] for r in events], ["빠른전표 수정","초안 수정 대체"])
+            self.assertIn("합계 동일 2,257원", events[0]["note"])
+            self.assertIn("적요 변경", events[0]["note"])
+            self.assertIn("2,257원 → 2,259원", events[1]["note"])
+            self.assertNotIn("세 번째", events[1]["note"])
         gate = threading.Barrier(2)
         def race(edit):
             gate.wait(timeout=10)

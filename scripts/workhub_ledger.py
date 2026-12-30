@@ -1202,10 +1202,33 @@ def save_plan(db, uid, data):
                (uid,entry,revision+1,planned,amount,remaining,pending,text(data,"note",160)))
 
 
+def _quick_revision_note(record, previous):
+    # Compare the two adjacent persisted drafts, including their actual adjusted tax.
+    # Only report that the memo changed. Never return either memo or the action payload.
+    before, after = ("old_", "") if previous else ("", "new_")
+    serial = f"이전 일련번호 {record['old_serial']}" if previous else f"새 일련번호 {record['new_serial']}"
+    start, end = record[before+"gross"], record[after+"gross"]
+    total = f"합계 동일 {end:,}원" if start == end else f"{start:,}원 → {end:,}원"
+    lines = [f"{serial} · {total}"]
+    if record["kind"] in TRADES:
+        for label, key, unit in (("수량", "quantity", ""), ("단가", "price", "원"),
+                                 ("공급가액", "supply", "원"), ("세액", "tax", "원")):
+            left, right = record[before+key], record[after+key]
+            if left != right:
+                lines.append(f"{label} {left:,}{unit} → {right:,}{unit}")
+    if record["old_memo_changed" if previous else "new_memo_changed"]:
+        lines.append("적요 변경")
+    return "\n".join(lines)
+
+
 def entry_history(db, data):
     entry = ident(data, "entry")
-    record = get(db, """SELECT e.reference,e.serial,e.trade_date,e.state,e.reversed_on,e.reason,e.gross,
-            old.serial AS old_serial,old.gross AS old_gross,n.serial AS new_serial,
+    record = get(db, """SELECT e.reference,e.serial,e.trade_date,e.state,e.reversed_on,e.reason,e.kind,
+            e.gross,e.quantity,e.price,e.gross-e.tax AS supply,e.tax,
+            old.serial AS old_serial,old.gross AS old_gross,old.quantity AS old_quantity,old.price AS old_price,
+            old.gross-old.tax AS old_supply,old.tax AS old_tax,old.memo IS DISTINCT FROM e.memo AS old_memo_changed,
+            n.serial AS new_serial,n.gross AS new_gross,n.quantity AS new_quantity,n.price AS new_price,
+            n.gross-n.tax AS new_supply,n.tax AS new_tax,n.memo IS DISTINCT FROM e.memo AS new_memo_changed,
             a.actor AS author,a.created_at,a.operation,d.actor AS reviewer,d.created_at AS decided_at,
             r.actor AS canceled_by,r.created_at AS canceled_at
         FROM erp.ledger_entry e JOIN erp.action a ON a.id=e.id
@@ -1219,13 +1242,12 @@ def entry_history(db, data):
         events.append({"time": when, "actor": actor, "label": label, "note": note})
 
     if record["old_serial"]:
-        event(record["created_at"], record["author"], "빠른전표 수정",
-              f"이전 일련번호 {record['old_serial']} · {record['old_gross']:,}원 → {record['gross']:,}원")
+        event(record["created_at"], record["author"], "빠른전표 수정", _quick_revision_note(record, True))
     else:
         event(record["created_at"], record["author"],
               "선택 복사 초안" if record["operation"] == "copy_slips" else "전표 등록")
     if record["new_serial"]:
-        event(record["decided_at"], record["reviewer"], "초안 수정 대체", f"새 일련번호 {record['new_serial']}")
+        event(record["decided_at"], record["reviewer"], "초안 수정 대체", _quick_revision_note(record, False))
     elif record["decided_at"]:
         event(record["decided_at"], record["reviewer"],
               "초안 폐기" if record["state"] == "discarded" else "장부 확정")
