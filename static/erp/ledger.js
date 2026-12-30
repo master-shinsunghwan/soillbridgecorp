@@ -8268,6 +8268,23 @@ export function reviewTaxDate(basis,day){
   return Boolean(basis.later)===later?basis:{...basis,later};
 }
 
+// F9 uses the regular quantity field as a temporary editor. Changing its
+// value can also detach catalog terms and undo the prior tax adjustment.
+export function quickQuantityEdit(f,index,terms,privateBasis){
+  const {current,qtyBasis,taxBasis,roundingBasis}=terms;
+  return {index,id:f.sku.value,scope:taxScope(f),date:f.date.value,price:f.price.value,
+    qty:f.qty.value,tax:f.tax.value,privateBasis,terms:{current,qtyBasis,taxBasis,roundingBasis}};
+}
+
+export function canUndoQuickQuantity(f,index,edit){
+  if(!edit||index!==edit.index||edit.scope!==taxScope(f)||edit.price!==f.price.value||
+      edit.date!==f.date.value)return false;
+  if(edit.tax===f.tax.value)return true;
+  // The first quantity keystroke may have restored the unadjusted tax.
+  const prior=edit.terms.roundingBasis;
+  return !!prior&&prior.tax===edit.tax&&String(prior.change.tax-prior.change.delta)===f.tax.value;
+}
+
 // Only an explicit percentage calculation on the same line is reusable.
 // Never infer a rate from a typed, copied or back-calculated tax amount.
 export function quickQuantityAmounts(f,basis){
@@ -20725,10 +20742,11 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       // Only a quick-entry detour from the SKU has a return destination.
       // Normal quantity entry still advances to the price.
       let returnSku=null,quickTaxError="";
-      qty.addEventListener("input",()=>{
+      function clearQuickTaxError(){
         if(quickTaxError&&$("moneyError").textContent===quickTaxError)$("moneyError").textContent="";
         quickTaxError="";
-      });
+      }
+      qty.addEventListener("input",clearQuickTaxError);
       const switchItemQuantity=async e=>{
         if(!plainEntryKey(e,true))return;
         if(e.key==="Enter"&&e.target===qty&&returnSku?.id===sku.value&&!sku.disabled){
@@ -20761,7 +20779,19 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         if(sku.disabled||qty.disabled||qty.readOnly||findItem.hidden||!sku.value)return;
         e.preventDefault();
         if(writing||e.repeat)return;
-        returnSku=quickDay&&e.target===sku?{id:sku.value}:null;
+        const f=form.elements,index=batch?.currentIndex()??0;
+        if(e.target===qty&&canUndoQuickQuantity(f,index,returnSku)){
+          const edit=returnSku;
+          returnSku=null;
+          clearQuickTaxError();
+          qty.value=edit.qty;
+          f.tax.value=edit.tax;
+          Object.assign(terms,edit.terms);
+          if(edit.privateBasis)payload.privateBasis=edit.privateBasis;
+          else delete payload.privateBasis;
+          form.oninput();
+        }
+        returnSku=quickDay&&e.target===sku?quickQuantityEdit(f,index,terms,payload.privateBasis):null;
         focusSlipField(e.target===sku?qty:sku);
       };
       qty.addEventListener("blur",()=>{returnSku=null;});
@@ -21242,6 +21272,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
           if(manual&&f.sku.title&&f.sku.value){
             f.sku.title+=quickDay?" · 숫자 키패드 ÷ 수량으로 이동 후 Enter로 품목 복귀 · 10% 계산을 적용한 과세 품목은 수량 변경 시 세액 재계산":" · 숫자 키패드 ÷ 수량으로 이동";
             f.qty.title+=" · 숫자 키패드 ÷ 품목으로 이동";
+            if(quickDay)f.qty.title+=" · 품목에서 ÷로 이동했다면 Enter로 적용, 다시 ÷로 수량 변경 취소";
           }
           if(form.querySelector("[data-quick-item-keys]")&&f.sku.title&&!f.sku.disabled){
             f.sku.title+=" · 품목코드 입력으로 찾기";

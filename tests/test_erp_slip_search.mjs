@@ -2570,7 +2570,26 @@ import {voucherSettlementStep,returnCreditStep} from "../static/erp/ledger.js";
   console.log("PASS individual receipts and payments review the amount before saving");
   console.log("PASS voucher settlement walks payment fields to review without intercepting shortcuts");
 }
-import {quickQuantityAmounts,amountShortcut,changedTaxBasis,manualTaxBasis,enteredTaxBasis,reviewTaxDate,manualTaxReminder} from "../static/erp/ledger.js";
+import {quickQuantityEdit,canUndoQuickQuantity,quickQuantityAmounts,amountShortcut,changedTaxBasis,manualTaxBasis,enteredTaxBasis,reviewTaxDate,manualTaxReminder} from "../static/erp/ledger.js";
+{
+  const fields={date:"2026-12-30",party:"S",kind:"sale",sku:"PAN",costType:"",qty:"1",price:"2961",tax:"299"};
+  const form=changes=>Object.fromEntries(Object.entries({...fields,...changes}).map(([k,value])=>[k,{value}]));
+  const terms={current:{catalogPair:true},qtyBasis:{qty:"1",unit:"개"},taxBasis:{calcMode:"round"},
+    roundingBasis:{tax:"299",change:{tax:299,delta:3}}};
+  const edit=quickQuantityEdit(form(),2,terms,"quote");
+  assert.deepEqual(edit.terms,terms);
+  assert.equal(edit.privateBasis,"quote");
+  assert.equal(edit.qty,"1");
+  assert.equal(edit.tax,"299");
+  for(const patch of [{qty:""},{qty:"2",tax:"296"},{qty:"0"}])
+    assert.equal(canUndoQuickQuantity(form(patch),2,edit),true);
+  for(const patch of [{date:"2026-12-29"},{kind:"purchase"},{party:"B"},{sku:"LID"},{costType:"shipping"},{price:"2"},{tax:"0"}])
+    assert.equal(canUndoQuickQuantity(form(patch),2,edit),false);
+  assert.equal(canUndoQuickQuantity(form(),1,edit),false);
+  assert.equal(canUndoQuickQuantity(form(),2,null),false);
+  assert.equal(canUndoQuickQuantity(form({tax:"296"}),2,quickQuantityEdit(form(),2,{})),false);
+  console.log("PASS F9 divide cancels only the original line quantity edit with its own VAT and terms");
+}
 {
   const fields={party:"S",kind:"sale",sku:"PAN",costType:"",qty:"2",price:"2961",tax:"296"};
   const basis={scope:JSON.stringify(["S","sale","PAN",""]),qty:"1",price:"2961",tax:"296",calcMode:"round"};
