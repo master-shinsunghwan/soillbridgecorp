@@ -650,6 +650,10 @@ body:has(#daybook:not([hidden])) #moneyTitle{position:sticky;top:0;z-index:1}
 }
 #saleOrderLookup [data-choice]{background:var(--selected);padding:12px 16px}
 #saleOrderLookup [data-choice] small{display:block;color:var(--clay)}
+#saleOrderLookup .shipmentRegister{display:flex;flex-wrap:wrap;gap:6px;align-items:end;margin-top:6px}
+#saleOrderLookup .shipmentRegister label{display:grid;gap:4px;min-width:0;margin:0;font-size:13px}
+#saleOrderLookup .shipmentRegister input{width:100%;max-width:100%;box-sizing:border-box;padding-inline:5px}
+#saleOrderLookup [data-choice] [data-register-warning][hidden]{display:none}
 #saleOrderLookup [data-choice] button{margin:4px 6px 0 0}
 #saleOrderLookup button{max-width:100%;overflow-wrap:anywhere;white-space:normal}
 #saleOrderLookup .buttons span{align-self:center}

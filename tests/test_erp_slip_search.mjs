@@ -405,7 +405,7 @@ import {expiredDraftPlan,reviewDueDecision} from "../static/erp/ledger.js";
   assert.equal(expiredDraftPlan({...draft,memo:"변경"},next,sent),true);
   console.log("PASS midnight rechecks the applied plan but preserves an exact unacknowledged retry");
 }
-import {shipmentDateWarning,shipmentSourceWarning,fileDraftCandidates,fileCandidateComparison,fileReviewTokens,shipmentRefreshError,originConflictText} from "../static/erp/ledger.js";
+import {shipmentRegistration,shipmentDateWarning,shipmentSourceWarning,fileDraftCandidates,fileCandidateComparison,fileReviewTokens,shipmentRefreshError,originConflictText} from "../static/erp/ledger.js";
 {
   const row={uid:"L",order:"A",qty:2,sale:{amount:2400}};
   const file={row,side:"sale",sku:{id:"S"}};
@@ -503,6 +503,26 @@ import {shipmentDateWarning,shipmentSourceWarning,fileDraftCandidates,fileCandid
   assert.equal(check([closed],ship),"");
   assert.equal(check([{...closed,side:"purchase"}]),"");
   assert.equal(check([{...closed,party:"T"}]),"");
+  const move={moved_on:ship,action_id:"A"};
+  const reg=(entries=[],closedPeriods=[],asOf="2026-12-22T15:00:00Z")=>
+    shipmentRegistration({asOf,finance:{closedPeriods,entries}},"S",move);
+  assert.equal(reg().today,"2026-12-23");
+  assert.equal(reg().warning(ship),"");
+  assert.equal(reg().warning(sale),"");
+  assert.match(reg().warning(""),/등록일자/);
+  assert.match(reg().warning("2026-12-19"),/출고일/);
+  assert.match(reg().warning("2026-12-24"),/오늘/);
+  assert.match(reg([],[closed]).warning(sale),/정산 마감/);
+  assert.match(reg([],[],"").warning(ship),/다시 조회/);
+  const reversal={movement_id:"A",reversal_id:"R",state:"posted",reversed_on:sale};
+  assert.equal(reg([{...reversal,movement_id:"B"}]).min,ship);
+  assert.equal(reg([{...reversal,state:"discarded"}]).min,ship);
+  const reapply=reg([{...reversal,reversed_on:"2026-12-22"},reversal]);
+  assert.equal(reapply.min,"2026-12-22");
+  assert.match(reapply.warning(sale),/취소한/);
+  assert.equal(reapply.warning(reapply.min),"");
+  assert.match(reg([{...reversal,reversed_on:null}]).warning(sale),/취소일/);
+  console.log("PASS sale registration uses server day and exact shipment reversal and closing limits");
   console.log("PASS shipment sale date needs a known shipping day and validated closing periods");
 }
 import {draftReturnReview,saleLookupAvailable,parentSaleBalance,linkedLedgerReturns,linkedReturnRoom,purchaseNet,saleLookupOrder,saleLookupDates,saleLookupMatcher,saleLookupQuery,saleOrderPeriod,saleOrderBounds,saleMovementDay,saleOrderIdentityMatcher,saleLookupTotals,saleReturnableUnits,saleReturnableText} from "../static/erp/ledger.js";

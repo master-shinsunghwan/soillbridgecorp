@@ -13064,6 +13064,34 @@ export function shipmentSourceWarning(order,target,stockId){
   return "";
 }
 
+// A re-linked sale cannot predate the latest reversal of this specific shipment.
+export function shipmentRegistration(snapshot,party,move){
+  const finance=snapshot?.finance;
+  const today=validLedgerTimestamp(snapshot?.asOf)?historyTime(snapshot.asOf).slice(0,10):"";
+  const shipped=move?.moved_on;
+  let min=tradeWeekday(shipped)?shipped:"";
+  let issue="";
+  if(!today||!move?.action_id||!party||!Array.isArray(finance?.entries))
+    issue="출고와 기준일을 확인하지 못했습니다. 다시 조회하세요.";
+  else for(const entry of finance.entries){
+    if(entry.movement_id!==move.action_id||entry.state==="discarded"||!entry.reversal_id)continue;
+    if(!tradeWeekday(entry.reversed_on)){
+      issue="기존 전표 취소일을 확인하지 못했습니다. 다시 조회하세요.";
+      break;
+    }
+    if(entry.reversed_on>min)min=entry.reversed_on;
+  }
+  function warning(date){
+    if(issue)return issue;
+    if(!tradeWeekday(date))return "매출 등록일자를 정확히 입력하세요.";
+    if(date>today)return "오늘 이후 날짜는 사용할 수 없습니다.";
+    const problem=shipmentDateWarning(finance.closedPeriods,party,date,shipped);
+    if(problem)return problem;
+    return date<min?"기존 전표를 취소한 "+min+" 당일부터 다시 연결할 수 있습니다.":"";
+  }
+  return {today,min,warning};
+}
+
 export function shipmentDateWarning(periods,party,date,shipped){
   if(!validClosingPeriods(periods))return "정산 마감 기간을 확인하지 못했습니다. 다시 조회하세요.";
   if(!tradeWeekday(shipped))return "출고일을 확인하지 못했습니다. 다시 조회하세요.";
@@ -13181,7 +13209,7 @@ function saleOrderLookup(db,api,context,snapshot,onRefresh,openShipment){
     busy=value;
     reload.disabled=value;
     for(const el of [query,exactOrder,exactLine,scope,sort,prev,next,
-      ...modal.querySelectorAll("[data-order-period] input,[data-order-period] button,section button,[data-choice] button")])
+      ...modal.querySelectorAll("[data-order-period] input,[data-order-period] button,section button,[data-choice] button,[data-choice] input")])
       el.disabled=value||lookupFailed;
   }
   function clearChoice(){
@@ -13236,8 +13264,8 @@ function saleOrderLookup(db,api,context,snapshot,onRefresh,openShipment){
           status.textContent="품목 또는 단위가 변경되었습니다. 입력 창을 닫고 다시 조회하세요.";
           return;
         }
-        const warning=shipmentDateWarning(data.finance.closedPeriods,partyId,date,target.moved_on);
-        if(editable()&&match&&tradeWeekday(date)&&date<=kstDate()&&!warning&&
+        const warning=shipmentRegistration(data,partyId,target).warning(date);
+        if(editable()&&match&&!warning&&
             ["party_id","sku_id","quantity","moved_on","line_ref"].every(k=>match.move[k]===target[k])){
           modal.close();
           openShipment(match.move,date);
@@ -13276,16 +13304,46 @@ function saleOrderLookup(db,api,context,snapshot,onRefresh,openShipment){
     add(choice,"p","수주일 "+(saleOrderDay(item.order)||"미확인")+" · 출고일 "+move.moved_on+
       " · 입력 거래일 "+(day||"미입력"));
     add(choice,"p","출고한 수량 그대로 연결합니다. 재고는 다시 차감하지 않습니다. 단가와 세액은 다음 화면에서 확인하세요.");
+    const registration=shipmentRegistration(data,partyId,move);
     const dates=[...new Set([day,move.moved_on].filter(Boolean))];
     for(const date of dates){
-      const warning=shipmentDateWarning(data.finance.closedPeriods,partyId,date,move.moved_on);
-      if(warning||!tradeWeekday(date)||date>kstDate()){
-        add(choice,"small",date+" · "+(warning||"거래일을 확인하세요."));
+      const warning=registration.warning(date);
+      if(warning){
+        add(choice,"small",date+" · "+warning);
         continue;
       }
       const use=add(choice,"button",(day!==move.moved_on?(date===day?"거래일 유지":"출고일 적용"):"매출 작성")+" · "+date);
       use.onclick=()=>update(move,date,item);
     }
+    const controls=add(choice,"div","");
+    controls.className="shipmentRegister";
+    const field=add(controls,"label","매출 등록일자");
+    const input=document.createElement("input");
+    input.name="shipmentRegisterDay";
+    input.type="date";
+    input.required=true;
+    input.min=registration.min;
+    input.max=input.value=registration.today;
+    field.append(input);
+    const apply=add(controls,"button","지정일로 매출 작성");
+    apply.type="button";
+    apply.dataset.useShipDay="";
+    const warning=add(choice,"small","");
+    warning.dataset.registerWarning="";
+    warning.id="shipmentRegisterWarning";
+    warning.setAttribute("aria-live","polite");
+    input.setAttribute("aria-describedby",warning.id);
+    function validate(){
+      const message=registration.warning(input.value);
+      warning.textContent=message;
+      warning.hidden=!message;
+      input.setAttribute("aria-invalid",String(!!message));
+      apply.disabled=busy||!!message;
+      return !apply.disabled;
+    }
+    input.oninput=input.onchange=validate;
+    apply.onclick=()=>{if(picked===pick&&validate())update(move,input.value,item);};
+    validate();
     add(choice,"button","선택 취소").onclick=cancelChoice;
     // Enter on the picker must not confirm a second action when held.
     choice.tabIndex=-1;
