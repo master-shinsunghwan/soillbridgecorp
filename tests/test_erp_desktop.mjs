@@ -457,7 +457,24 @@ import {slipMemoCell} from "../static/erp/desktop.js";
   assert.equal(slipMemoCell({memo:"<b>"}),"&lt;b&gt;");
   console.log("PASS show full memo from 18 characters without rendering markup");
 }
-import {journalRow, journalSides, orderDayRows, matchesColumns, columnRow, setPeriod, tradePeriods, chartValue, dayPrintScope} from "../static/erp/desktop.js";
+import {journalRow, journalOrderRow, journalSides, orderDayRows, matchesColumns, columnRow, setPeriod, tradePeriods, chartValue, dayPrintScope} from "../static/erp/desktop.js";
+{
+  const entry={id:1,kind:"sale_return",party:"고객",memo:"<img>",reference:"R&1",gross:6514,tax:592,factor:1};
+  const html=()=>journalOrderRow({entry,label:"<고객>",line:journalRow(entry)});
+  assert.match(html(),/data-trade-tone="return"/);
+  assert.match(html(),/data-amount="negative">-6,514원/);
+  assert.match(html(),/data-amount="negative">-592원/);
+  assert.match(html(),/R&amp;1/);
+  assert.doesNotMatch(html(),/<img>|<고객>/);
+  entry.factor=-1;
+  assert.match(html(),/data-amount="positive">6,514원/);
+  assert.match(html(),/data-amount="positive">592원/);
+  Object.assign(entry,{kind:"receipt",factor:1,book:"통장 <A>",tax:0});
+  assert.match(html(),/통장 &lt;A&gt;/);
+  assert.match(html(),/data-amount="zero">0원/);
+  assert.match(html(),/data-trade-tone="income"/);
+  console.log("PASS journal print order shows signed amounts, tax and escaped book and trade labels");
+}
 
 {
   const a={id:"a",factor:1,effective_on:"2026-12-23"};

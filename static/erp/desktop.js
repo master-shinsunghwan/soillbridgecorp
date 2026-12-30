@@ -3432,20 +3432,27 @@ export function inOutStatus(db,view,source,focused){
   modal.showModal();
 }
 
-function arrangeJournal(data,apply){
+export function journalOrderRow({entry:r,label,line,detail,sku}){
+  const {gross,tax}=signedAmounts(r,tradeDirection(r));
+  const book=r.book&&r.party?" · "+esc(r.book):"";
+  const product=detail?"<br> "+esc([sku.code,sku.name,"순수량 "+fmt(detail.quantity)+" "+(sku.unit||"")].join(" · ")):"";
+  const credit=r.kind.endsWith("_credit")?" · 장부 차감":"";
+  return `<span>${esc(line[0])} · ${esc(label)}${book} · ${tradeLabel(r.kind,line[2])}${credit}<br>
+    ${esc(printedVoucherNumber(r))}　${esc(line[4])}${product}</span>
+    <span class="orderAmounts">금액 ${amountHTML(gross,true)} 세액 ${amountHTML(tax,true)}</span>`;
+}
+
+function arrangeJournal(data,current,apply){
   arrangePrintRows(data,apply,{
     id:"journalOrder",title:"거래내역 출력순서 바꾸기",
     note:"이번 인쇄와 엑셀에만 적용합니다. 조회 조건이나 정렬을 바꾸면 초기화됩니다.",
+    initial:current?data.findIndex(row=>slipKey(row.entry)===slipKey(current)):0,
     reference:row=>printedVoucherNumber(row.entry),
-    describe:({entry:r,label,line,incoming,outgoing,detail,sku})=>[
-      [line[0],label,line[2]].join(" · "),[printedVoucherNumber(r),line[4]].join("　"),
-      ...(detail?[[sku.code,sku.name,"순수량 "+fmt(detail.quantity)+" "+(sku.unit||"")].join(" · ")]:[]),
-      "금액 "+(r.kind.endsWith("_credit")?line[5]:fmt(incoming||outgoing)+"원")+
-      " · 세액 "+fmt(detail?.tax??(BigInt(r.tax||0)*(r.factor===-1?-1n:1n)))+"원"]
+    render:journalOrderRow
   });
 }
 
-export function arrangePrintRows(data,apply,{id,title,note,reference,describe}){
+export function arrangePrintRows(data,apply,{id,title,note,reference,describe,render,initial=0}){
   if(data.length<2||$(id))return;
   const modal=document.createElement("dialog"),rows=data.slice();
   modal.className="ledgerPicker";
@@ -3453,21 +3460,27 @@ export function arrangePrintRows(data,apply,{id,title,note,reference,describe}){
   modal.setAttribute("aria-label",title);
   modal.innerHTML=`<h2>${esc(title)}</h2>
     <p>${esc(note)}</p>
-    <div class="pickerList"></div><p role="status"></p>
+    <div class="pickerList"></div><p role="status" aria-live="polite"></p>
     <div class="buttons"><button data-up>↑ 위로</button><button data-down>↓ 아래로</button>
     <button data-cancel>닫기</button><button data-apply class="primary">확인</button></div>`;
   const list=modal.querySelector(".pickerList"),up=modal.querySelector("[data-up]"),down=modal.querySelector("[data-down]");
+  const footer=modal.querySelector(".buttons");
   list.innerHTML=rows.map(row=>
-    `<button type="button" aria-pressed="false"><span>${describe(row).map(esc).join("<br>")}</span></button>`).join("");
-  let index=0;
+    `<button type="button" tabindex="-1" aria-pressed="false">${render?render(row):"<span>"+describe(row).map(esc).join("<br>")+"</span>"}</button>`).join("");
+  let index=initial>=0&&initial<rows.length?initial:0;
   function select(next){
-    list.children[index].setAttribute("aria-pressed","false");
+    const previous=list.children[index];
+    previous.setAttribute("aria-pressed","false");
+    previous.tabIndex=-1;
     index=next;
     const active=list.children[index];
+    active.tabIndex=0;
     active.setAttribute("aria-pressed","true");
     up.disabled=index===0;
     down.disabled=index===rows.length-1;
     modal.querySelector("[role=status]").textContent=`${rows.length}건 중 ${index+1}번째 · ${reference(rows[index])}`;
+    // On narrow screens the dialog scrolls behind the sticky action buttons.
+    modal.style.scrollPaddingBottom=getComputedStyle(footer).position==="sticky"?footer.offsetHeight+"px":"";
     active.scrollIntoView({block:"nearest"});
   }
   function move(step){
@@ -3477,21 +3490,30 @@ export function arrangePrintRows(data,apply,{id,title,note,reference,describe}){
     [rows[index],rows[next]]=[rows[next],rows[index]];
     if(step<0)other.before(active);
     else other.after(active);
-    active.setAttribute("aria-pressed","false");
     select(next);
+    if(step<0?up.disabled:down.disabled)active.focus({preventScroll:true});
   }
-  list.onclick=e=>{
+  function selectButton(e){
     const button=e.target.closest("button");
-    if(button)select([...list.children].indexOf(button));
+    if(button&&button!==list.children[index])select([...list.children].indexOf(button));
+  }
+  list.addEventListener("click",selectButton);
+  list.addEventListener("focusin",selectButton);
+  list.onkeydown=e=>{
+    const next=journalRowStep(e,index,rows.length);
+    if(next===undefined)return;
+    e.preventDefault();
+    list.children[next].focus({preventScroll:true});
   };
   up.onclick=()=>move(-1);
   down.onclick=()=>move(1);
   modal.querySelector("[data-cancel]").onclick=()=>modal.close();
-  modal.querySelector("[data-apply]").onclick=()=>{modal.close();apply(rows);};
+  modal.querySelector("[data-apply]").onclick=()=>{modal.close();apply(rows,rows[index]);};
   modal.onclose=()=>modal.remove();
   document.body.append(modal);
+  list.children[index].autofocus=true;
   modal.showModal();
-  select(0);
+  select(index);
 }
 
 // Reconstruct only a fully posted batch from its original lines. Never infer membership
@@ -3723,8 +3745,8 @@ export function journalPrint(db,rows,current,{cash=false,cashPeriod=null,cashSea
     f.scope.value="current";
     for(const option of [...f.scope.options])if(!option.selected)option.remove();
   }else if(selected)f.scope.value="selected";
-  let custom=null;
-  function resetOrder(){custom=null;draw();}
+  let custom=null,orderEntry=arrangeNow?current:null;
+  function resetOrder(){custom=null;orderEntry=arrangeNow?current:null;draw();}
   const categories=cash?()=>({filtered:rows,condition:""}):reportCategoryFilter(form,rows,resetOrder);
   const periodLabel=cash&&cashPeriod&&!cashSearch?document.createElement("label"):null;
   if(periodLabel)periodLabel.innerHTML='기간 잔액<select name="cashPeriodBalance"><option value="">표시 안 함</option><option value="show">이월·종료 잔액 표시</option></select>';
@@ -3766,7 +3788,11 @@ export function journalPrint(db,rows,current,{cash=false,cashPeriod=null,cashSea
       const arrange=form.querySelector("[data-arrange]"),reset=form.querySelector("[data-reset-order]");
       arrange.disabled=data.length<2;
       arrange.textContent=custom?"수동순서 변경":"출력순서 변경";
-      arrange.onclick=()=>arrangeJournal(data,next=>{custom=next;draw();});
+      arrange.onclick=()=>arrangeJournal(data,orderEntry,(next,focused)=>{
+        custom=next;
+        orderEntry=focused.entry;
+        draw();
+      });
       reset.disabled=!custom;
       reset.onclick=resetOrder;
     }

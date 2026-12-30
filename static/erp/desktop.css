@@ -1466,6 +1466,14 @@ body:has(#daybook:not([hidden])) #moneyTitle{position:sticky;top:0;z-index:1}
 .ledgerPicker .pickerList{max-height:48dvh;overflow:auto}
 .ledgerPicker .pickerList button{display:flex;justify-content:space-between;width:100%;text-align:left;padding:10px 12px;white-space:normal;overflow-wrap:anywhere;border:0;border-bottom:1px solid var(--line);border-radius:0}
 .ledgerPicker .pickerList button[aria-pressed=true]{background:var(--leaf);color:white}
+#journalOrder .pickerList button{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:8px;line-height:1.5}
+#journalOrder .pickerList button[aria-pressed=true]{background:var(--selected);color:var(--ink);box-shadow:inset 4px 0 var(--leaf)}
+#journalOrder .orderAmounts{display:grid;grid-template-columns:auto 1fr;column-gap:8px}
+#journalOrder .orderAmounts [data-amount]:first-child{font-weight:700}
+@media(max-width:600px){
+ #journalOrder .pickerList button{grid-template-columns:minmax(0,1fr)}
+ #journalOrder .orderAmounts [data-amount]{min-width:0;white-space:normal;overflow-wrap:anywhere}
+}
 .ledgerPicker .buttons{flex-wrap:wrap}
 #journalStatements>label{display:flex;align-items:center;gap:10px;margin:10px 12px}
 #journalStatements [name=printParty]{min-width:0;flex:1}
