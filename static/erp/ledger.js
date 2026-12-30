@@ -12264,7 +12264,8 @@ export function purchaseNet(records){
 }
 
 // Print the complete filtered snapshot, never the page controls or the draft underneath.
-export function purchasePrintTable(records,{amounts=false,qty=true}={}){
+export function purchasePrintTable(records,{amounts=false,qty=true,limited=false}={}){
+  if(!records?.length)return "<p>인쇄할 내역이 없습니다. 매입 연결 내역에서 조회 결과를 확인하세요.</p>";
   const columns=[
     ["전표일 · 일련번호",({entry:e})=>esc(e.trade_date)+"<br>"+purchaseSerialText(e)],
     ["전표번호 · 상태",({entry:e,state})=>esc(e.reference)+" · "+esc(state)],
@@ -12278,11 +12279,32 @@ export function purchasePrintTable(records,{amounts=false,qty=true}={}){
   const headings=columns.map(([name])=>"<th scope=\"col\">"+name+"</th>").join("");
   const rows=records.map(r=>"<tr>"+columns.map(([,read])=>"<td>"+read(r)+"</td>").join("")+"</tr>").join("");
   const totals=amounts?" · "+purchaseLinkTotals(records):"";
-  return `<p>검색 전체 ${money(records.length)}건${totals}</p>
+  return `<p>${limited?"선택 기간":"검색 전체"} ${money(records.length)}건${totals}</p>
     <table><thead><tr>${headings}</tr></thead><tbody>${rows}</tbody></table>`;
 }
 
-function previewPurchaseLinks(party,records,filterLabel){
+export function purchasePrintBounds(records){
+  let min="",max="";
+  for(const {entry:{trade_date:day}} of records){
+    if(!tradeWeekday(day))continue;
+    if(!min||day<min)min=day;
+    if(day>max)max=day;
+  }
+  return {min,max};
+}
+
+function purchasePrintRange(review,source){
+  if(!review)return {records:source,label:""};
+  const from=review.querySelector("[name=printFrom]"),to=review.querySelector("[name=printTo]");
+  const range=purchaseLinkPeriod(from.value,to.value);
+  if(range.error||!from.validity.valid||!to.validity.valid)
+    return {records:[],error:range.error||"검색된 전표일 범위 안에서 날짜를 입력하세요."};
+  if(!from.value&&!to.value)return {records:source,label:""};
+  return {records:source.filter(r=>range.includes(r.entry.trade_date)),label:"인쇄 기간 "+range.label};
+}
+
+function previewPurchaseLinks(party,source,filterLabel){
+  const {min,max}=purchasePrintBounds(source);
   const modal=document.createElement("dialog");
   modal.id="purchasePreview";
   modal.className="ledgerPicker";
@@ -12294,22 +12316,39 @@ function previewPurchaseLinks(party,records,filterLabel){
       <label><input type="checkbox" name="hideAmount" checked> 단가·금액·세액 숨김</label>
       <label><input type="checkbox" name="hideQty"> 수량 숨김</label>
     </div>
+    <details data-print-period><summary>인쇄 기간 · 검색 전체</summary>
+      <div class="pickerFields">
+        <label>시작일<input type="date" name="printFrom" min="${min}" max="${max}"></label>
+        <label>종료일<input type="date" name="printTo" min="${min}" max="${max}"></label>
+        <button type="button" data-reset-period>검색 전체</button>
+      </div>
+    </details>
     <p role="status"></p><div class="pickerList" tabindex="0"></div>
     <div class="buttons"><button type="button" data-print class="primary">검색 전체 인쇄</button>
       <button type="button" data-prev>이전</button>
       <button type="button" data-next>다음</button><button type="button" data-close>닫기</button></div>`;
   const get=selector=>modal.querySelector(selector);
   const prev=get("[data-prev]"),next=get("[data-next]"),list=get(".pickerList");
-  const size=50,totals=purchaseLinkTotals(records);
+  const size=50;
   let start=0;
   function draw(){
+    const {records,label,error}=purchasePrintRange(modal,source);
+    get("summary").textContent=error?"인쇄 기간 · 확인 필요":label||"인쇄 기간 · 검색 전체";
+    get("[data-print]").disabled=!records.length;
+    get("[data-print]").textContent=label?"선택 기간 인쇄":"검색 전체 인쇄";
+    if(!records.length){
+      prev.hidden=next.hidden=true;
+      list.replaceChildren();
+      get("[role=status]").textContent=error||"선택한 기간에 전표가 없습니다.";
+      return;
+    }
     const amounts=!get("[name=hideAmount]").checked,qty=!get("[name=hideQty]").checked;
     const rows=records.slice(start,start+size);
     prev.disabled=start===0;
     next.disabled=start+size>=records.length;
     prev.hidden=next.hidden=records.length<=size;
-    get("[role=status]").innerHTML="검색 전체 "+money(records.length)+"건 · "+(start+1)+"~"+(start+rows.length)+
-      "건"+(amounts?" · "+highlightWon(totals):"");
+    get("[role=status]").innerHTML=(label?"선택 기간 ":"검색 전체 ")+money(records.length)+"건 · "+(start+1)+"~"+(start+rows.length)+
+      "건"+(amounts?" · "+highlightWon(purchaseLinkTotals(records)):"");
     list.innerHTML=rows.map(({entry:e,state,productLabel})=>
       `<p data-line><strong>${esc(e.trade_date)} · ${esc(e.reference)} · ${state}</strong> · ${purchaseSerialText(e)}<br>
         주문 ${esc(e.balju_order||"미확인")} · 주문행 ${esc(e.balju_line)}<br>${esc(productLabel)}
@@ -12318,29 +12357,18 @@ function previewPurchaseLinks(party,records,filterLabel){
     ).join("");
     list.scrollTop=0;
   }
-  modal.onchange=draw;
+  const resetPage=()=>{start=0;draw();};
+  get("[data-print-period]").oninput=resetPage;
+  get("[data-reset-period]").onclick=()=>{
+    get("[name=printFrom]").value=get("[name=printTo]").value="";
+    resetPage();
+  };
+  modal.onchange=e=>e.target.type==="date"?resetPage():draw();
   prev.onclick=()=>{start-=size;draw();list.focus();};
   next.onclick=()=>{start+=size;draw();list.focus();};
   get("[data-close]").onclick=()=>modal.close();
-  const paper=document.createElement("section");
-  paper.id="purchasePaper";
-  function beforePrint(){
-    if(!modal.open)return;
-    const table=purchasePrintTable(records,{amounts:!get("[name=hideAmount]").checked,qty:!get("[name=hideQty]").checked});
-    paper.innerHTML=`<h2>매입 전표 대조표 · 내부 검토용</h2>
-      <p>${esc(partyLabel(party))} · ${esc(filterLabel)} · 반출 차감 전</p>${table}`;
-    document.body.append(paper);
-  }
-  const clearPrint=()=>paper.remove();
-  window.addEventListener("beforeprint",beforePrint);
-  window.addEventListener("afterprint",clearPrint);
   get("[data-print]").onclick=()=>window.print();
-  modal.onclose=()=>{
-    window.removeEventListener("beforeprint",beforePrint);
-    window.removeEventListener("afterprint",clearPrint);
-    clearPrint();
-    modal.remove();
-  };
+  modal.onclose=()=>modal.remove();
   document.body.append(modal);
   draw();
   modal.showModal();
@@ -12405,7 +12433,7 @@ function purchaseLinks(db,api,fields,snapshot,onRefresh){
     </div>
     <p role="status"></p><div class="pickerList"></div>
     <div class="buttons"><button type="button" data-refresh>다시 조회</button>
-      <button type="button" data-purchase-preview aria-haspopup="dialog" disabled>대조 미리보기</button>
+      <button type="button" data-purchase-preview aria-haspopup="dialog" title="조회창에서 바로 인쇄하면 검색 전체의 금액을 숨깁니다. 미리보기에서 수량과 금액 표시를 바꿀 수 있습니다." disabled>대조 미리보기</button>
       <button type="button" data-prev>이전</button><button type="button" data-next>다음</button>
       <button type="button" data-close>닫기</button></div>`;
   const query=modal.querySelector("input"),scope=modal.querySelector("select");
@@ -12428,11 +12456,14 @@ function purchaseLinks(db,api,fields,snapshot,onRefresh){
   const preview=modal.querySelector("[data-purchase-preview]");
   const order=modal.querySelector('[name="baljuOrder"]'),line=modal.querySelector('[name="baljuLine"]');
   const filters=[from,to,clearPeriod,author,sort,query,scope,order,line,gross];
+  const filterKey=()=>JSON.stringify(filters.map(field=>field.value));
+  let printSelection=null;
   refresh.onclick=async()=>{
     if(refresh.disabled)return;
     refresh.disabled=true;
     for(const field of filters)field.disabled=true;
     preview.disabled=true;
+    printSelection=null;
     preview.onclick=null;
     list.replaceChildren();
     prev.hidden=next.hidden=true;
@@ -12466,6 +12497,7 @@ function purchaseLinks(db,api,fields,snapshot,onRefresh){
     const identity=baljuIdentityMatcher({baljuOrder:order.value,baljuLine:line.value});
     const value=gross.value.trim();
     preview.disabled=true;
+    printSelection=null;
     preview.onclick=null;
     const period=purchaseLinkPeriod(from.value,to.value);
     const error=!from.validity.valid||!to.validity.valid?"전표일을 정확히 입력하세요.":period.error;
@@ -12489,7 +12521,9 @@ function purchaseLinks(db,api,fields,snapshot,onRefresh){
     if(found.length){
       preview.disabled=false;
       const authorLabel=author.selectedOptions[0].textContent;
-      preview.onclick=()=>previewPurchaseLinks(party,found,authorLabel+" · 전표일 "+period.label+" · "+sort.selectedOptions[0].textContent);
+      const label=authorLabel+" · 전표일 "+period.label+" · "+sort.selectedOptions[0].textContent;
+      printSelection={found,label,key:filterKey()};
+      preview.onclick=()=>previewPurchaseLinks(party,found,label);
     }
     start=Number.isInteger(offset)&&offset>=0&&offset<found.length?offset:0;
     prev.hidden=next.hidden=found.length<=size;
@@ -12536,7 +12570,33 @@ function purchaseLinks(db,api,fields,snapshot,onRefresh){
   prev.onclick=()=>{render(start-size);list.firstElementChild?.focus();};
   next.onclick=()=>{render(start+size);list.firstElementChild?.focus();};
   modal.querySelector("[data-close]").onclick=()=>modal.close();
-  modal.onclose=()=>modal.remove();
+  // Browser printing from either dialog must use the same filtered rows, never the live ledger.
+  const paper=document.createElement("section");
+  paper.id="purchasePaper";
+  function beforePrint(){
+    if(!modal.open)return;
+    paper.innerHTML=purchasePrintTable(null);
+    document.body.append(paper);
+    if(preview.disabled||!printSelection||printSelection.key!==filterKey()||
+       document.querySelector("dialog[open]:not(#moneyDialog,#purchaseLinks,#purchasePreview)"))return;
+    const review=document.querySelector("#purchasePreview[open]");
+    const options=review?{amounts:!review.querySelector("[name=hideAmount]").checked,
+      qty:!review.querySelector("[name=hideQty]").checked}:{};
+    const {records,label}=purchasePrintRange(review,printSelection.found);
+    if(!records.length)return;
+    const caption=printSelection.label+(label?" · "+label:"");
+    paper.innerHTML=`<h2>매입 전표 대조표 · 내부 검토용</h2>
+      <p>${esc(partyLabel(party))} · ${esc(caption)} · 반출 차감 전</p>${purchasePrintTable(records,{...options,limited:!!label})}`;
+  }
+  const clearPrint=()=>paper.remove();
+  window.addEventListener("beforeprint",beforePrint);
+  window.addEventListener("afterprint",clearPrint);
+  modal.onclose=()=>{
+    window.removeEventListener("beforeprint",beforePrint);
+    window.removeEventListener("afterprint",clearPrint);
+    clearPrint();
+    modal.remove();
+  };
   document.body.append(modal);
   if(data)render();
   modal.showModal();
