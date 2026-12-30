@@ -12124,6 +12124,39 @@ export function purchaseLinkPeriod(from,to){
   return {label,includes:day=>!from&&!to||Boolean(tradeWeekday(day)&&(!from||day>=from)&&(!to||day<=to))};
 }
 
+function purchaseSerial(entry){
+  const n=entry.serial;
+  if(Number.isSafeInteger(n)&&n>0)return BigInt(n);
+  return typeof n==="string"&&/^[1-9]\d{0,18}$/.test(n)?BigInt(n):null;
+}
+
+const purchaseSerialText=e=>"일련번호 "+(purchaseSerial(e)??"미확인");
+export function purchaseLinkMatcher(query){
+  const match=originalLookup(query,/^(일련번호)[:：](\d+)$/,({entry})=>({일련번호:purchaseSerial(entry)}));
+  return (entry,search)=>match({entry,search});
+}
+
+const purchaseSortFields=[
+  ["serial",r=>purchaseSerial(r.entry),"일련번호"],
+  ["reference",r=>r.entry.reference||null,"전표번호"],
+  ["order",r=>r.entry.balju_order||null,"주문번호"],
+  ["line",r=>r.entry.balju_line||null,"주문행"]
+];
+
+// Keep the original identifier for ties such as ROW-2 and ROW-02.
+export function purchaseLookupOrder(value){
+  const {key,compare}=lookupOrder(purchaseSortFields,value);
+  if(!compare||key==="serial"||key==="-serial")return {key,compare};
+  const direction=key.startsWith("-")?-1:1;
+  const read=purchaseSortFields.find(([name])=>name===key.replace(/^-/,""))[1];
+  return {key,compare:(a,b)=>{
+    const result=compare(a,b);
+    if(result)return result;
+    const x=read(a),y=read(b);
+    return x===y?0:direction*(x<y?-1:1);
+  }};
+}
+
 export function purchaseLinkTotals(records){
   const totals={"확정":0n,"초안":0n,"취소":0n};
   for(const {state,entry} of records)totals[state]+=BigInt(entry.gross);
@@ -12258,7 +12291,7 @@ function previewPurchaseLinks(party,records,filterLabel){
     get("[role=status]").innerHTML="검색 전체 "+money(records.length)+"건 · "+(start+1)+"~"+(start+rows.length)+
       "건"+(amounts?" · "+highlightWon(totals):"");
     list.innerHTML=rows.map(({entry:e,state,productLabel})=>
-      `<p data-line><strong>${esc(e.trade_date)} · ${esc(e.reference)} · ${state}</strong><br>
+      `<p data-line><strong>${esc(e.trade_date)} · ${esc(e.reference)} · ${state}</strong> · ${purchaseSerialText(e)}<br>
         주문 ${esc(e.balju_order||"미확인")} · 주문행 ${esc(e.balju_line)}<br>${esc(productLabel)}
         ${qty?`<span data-qty> · 수량 ${money(e.quantity)}</span>`:""}
         ${amounts?`<br>단가 ${amountHTML(e.price,true)} · 공급가액 ${amountHTML(BigInt(e.gross)-BigInt(e.tax),true)} · 세액 ${amountHTML(e.tax,true)} · 합계 <strong>${amountHTML(e.gross,true)}</strong>`:""}</p>`
@@ -12308,7 +12341,7 @@ function purchaseLinks(db,api,fields,snapshot,onRefresh){
   modal.setAttribute("aria-label","발주모아 매입 연결 내역");
   modal.innerHTML=`<h2>발주모아 매입 연결 내역</h2>
     <p>${esc(partyLabel(party))} · 입력 중인 거래일 ${esc(day||"미입력")}</p>
-    <div class="pickerFields"><label>주문번호 · 주문행 · 전표 · 전표일 · 품목 · 단위 · 적요<input type="search" autofocus></label>
+    <div class="pickerFields"><label>주문번호 · 주문행 · 전표 · 전표일 · 품목 · 단위 · 적요<input type="search" autofocus placeholder="일련번호:123" title="정확히 찾기 예시 일련번호:123 전표번호:BUY-1 주문번호:SO-01 주문행:ROW-2"></label>
       <label>조회 조건<select><option value="">전체</option>
         ${skuId?'<option value="sku">동일 품목</option>':""}
         ${skuId&&day?'<option value="duplicate">중복 저장 차단 대상</option>':""}
@@ -12328,6 +12361,9 @@ function purchaseLinks(db,api,fields,snapshot,onRefresh){
       <label>주문번호<input name="baljuOrder" type="search" placeholder="전체 번호 일치" autocomplete="off"></label>
       <label>주문행<input name="baljuLine" type="search" placeholder="고유번호 전체 일치" autocomplete="off"></label>
       <label>전표 합계 (세액 포함)<input name="entryGross" type="search" inputmode="numeric" placeholder="원 단위 정확히 일치" autocomplete="off"></label>
+      <label>표시 순서<select name="purchaseSort"><option value="">최근 전표일순</option>
+        ${opts(purchaseSortFields.flatMap(([key,,label])=>[[key,label+" 오름차순"],["-"+key,label+" 내림차순"]]))}
+      </select></label>
     </div>
     <p role="status"></p><div class="pickerList"></div>
     <div class="buttons"><button type="button" data-refresh>다시 조회</button>
@@ -12344,6 +12380,7 @@ function purchaseLinks(db,api,fields,snapshot,onRefresh){
   const gross=modal.querySelector('[name="entryGross"]');
   const from=modal.querySelector('[name=purchaseFrom]'),to=modal.querySelector('[name=purchaseTo]');
   const clearPeriod=modal.querySelector("[data-clear-period]"),periodTitle=modal.querySelector("[data-purchase-period] summary");
+  const sort=modal.querySelector('[name="purchaseSort"]');
   const author=modal.querySelector('[name="purchaseAuthor"]');
   function loadAuthors(){
     const current=author.value;
@@ -12352,7 +12389,7 @@ function purchaseLinks(db,api,fields,snapshot,onRefresh){
   loadAuthors();
   const preview=modal.querySelector("[data-purchase-preview]");
   const order=modal.querySelector('[name="baljuOrder"]'),line=modal.querySelector('[name="baljuLine"]');
-  const filters=[from,to,clearPeriod,author,query,scope,order,line,gross];
+  const filters=[from,to,clearPeriod,author,sort,query,scope,order,line,gross];
   refresh.onclick=async()=>{
     if(refresh.disabled)return;
     refresh.disabled=true;
@@ -12387,7 +12424,7 @@ function purchaseLinks(db,api,fields,snapshot,onRefresh){
   function render(offset){
     if(query.disabled)return;
     if(duplicateOption)duplicateOption.textContent="중복 저장 차단 대상 ("+records.filter(r=>r.duplicate).length+"건)";
-    const matches=ledgerMatcher(query.value);
+    const matches=purchaseLinkMatcher(query.value);
     const identity=baljuIdentityMatcher({baljuOrder:order.value,baljuLine:line.value});
     const value=gross.value.trim();
     preview.disabled=true;
@@ -12404,15 +12441,17 @@ function purchaseLinks(db,api,fields,snapshot,onRefresh){
     const amount=value?Number(value.replaceAll(",","")):null;
     const found=records.filter(({entry,state,text,review,duplicate,timing,returns})=>
       period.includes(entry.trade_date)&&(!author.value||purchaseAuthorKey(entry.author)===author.value)&&
-      (amount===null||entry.gross===amount)&&identity(entry)&&matches(text)&&(!scope.value||
+      (amount===null||entry.gross===amount)&&identity(entry)&&matches(entry,text)&&(!scope.value||
       scope.value==="duplicate"&&duplicate||scope.value==="returned"&&returns.length||
       scope.value==="compare"&&review||scope.value==="difference"&&review&&!review.same||
       scope.value===state||scope.value==="sku"&&entry.sku_id===skuId||
       scope.value===timing||scope.value==="day"&&timing&&timing!=="sameDay"));
+    const {compare}=purchaseLookupOrder(sort.value);
+    if(compare)found.sort(compare);
     if(found.length){
       preview.disabled=false;
       const authorLabel=author.selectedOptions[0].textContent;
-      preview.onclick=()=>previewPurchaseLinks(party,found,authorLabel+" · 전표일 "+period.label);
+      preview.onclick=()=>previewPurchaseLinks(party,found,authorLabel+" · 전표일 "+period.label+" · "+sort.selectedOptions[0].textContent);
     }
     start=Number.isInteger(offset)&&offset>=0&&offset<found.length?offset:0;
     prev.hidden=next.hidden=found.length<=size;
@@ -12428,7 +12467,7 @@ function purchaseLinks(db,api,fields,snapshot,onRefresh){
       button.type="button";
       const diff=timing==="beforeDay"?" · 거래일 다름 (이전)":timing==="afterDay"?" · 거래일 다름 (이후)":"";
       button.innerHTML=`<span><strong>${esc(e.reference)} · ${state} · ${amountHTML(e.gross,true)}</strong><br>
-        ${esc(e.trade_date)}${diff} · ${purchaseAuthorLabel(purchaseAuthorKey(e.author))} · ${esc(item)}<br>주문 ${esc(e.balju_order)} · 주문행 ${esc(e.balju_line)}</span>`;
+        ${esc(e.trade_date)}${diff} · ${purchaseSerialText(e)} · ${purchaseAuthorLabel(purchaseAuthorKey(e.author))} · ${esc(item)}<br>주문 ${esc(e.balju_order)} · 주문행 ${esc(e.balju_line)}</span>`;
       const info=button.querySelector("span");
       if(e.memo?.trim()&&item!==e.memo)info.append(document.createElement("br"),"전표 적요 · "+e.memo.trim());
       info.insertAdjacentHTML("beforeend","<br>수량 "+money(e.quantity)+" · 단가 "+amountHTML(e.price,true)+
@@ -12455,7 +12494,7 @@ function purchaseLinks(db,api,fields,snapshot,onRefresh){
   }
   from.oninput=to.oninput=from.onchange=to.onchange=render;
   clearPeriod.onclick=()=>{from.value=to.value="";render();};
-  author.onchange=scope.onchange=render;
+  sort.onchange=author.onchange=scope.onchange=render;
   prev.onclick=()=>{render(start-size);list.firstElementChild?.focus();};
   next.onclick=()=>{render(start+size);list.firstElementChild?.focus();};
   modal.querySelector("[data-close]").onclick=()=>modal.close();

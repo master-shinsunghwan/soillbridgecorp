@@ -3981,7 +3981,7 @@ import {statementComparisonRows,filterStatementComparison,comparisonPrintError} 
   console.log("PASS side-specific statement amounts, source memo, original sale vs return, real zero vs missing and invalid amount filters");
 }
 
-import {matchingTradeSource,matchingTradeSources,purchaseLineReview,saleLineReview,purchaseSnapshotMatches,tradeLinkSnapshotMatches,tradeRefreshError,tradeOpeningHistory,purchaseLinkTotals,purchaseAuthorOptions,purchaseLinkPeriod} from "../static/erp/ledger.js";
+import {matchingTradeSource,matchingTradeSources,purchaseLineReview,saleLineReview,purchaseSnapshotMatches,tradeLinkSnapshotMatches,tradeRefreshError,tradeOpeningHistory,purchaseLinkTotals,purchaseAuthorOptions,purchaseLinkPeriod,purchaseLookupOrder,purchaseLinkMatcher} from "../static/erp/ledger.js";
 {
   for(const kind of ["purchase","sale"]){
     const sku={id:"s",code:"PAN",unit:"개",name:"팬"};
@@ -4036,6 +4036,33 @@ import {matchingTradeSource,matchingTradeSources,purchaseLineReview,saleLineRevi
   assert.match(purchaseLinkPeriod("2026-02-29","").error,/전표일/);
   assert.match(purchaseLinkPeriod("2026-12-24","2026-12-23").error,/시작일/);
   console.log("PASS purchase entry dates use inclusive bounds and reject malformed or reversed periods");
+  const entries=[
+    {serial:11,reference:"V-1",balju_order:"SO-20",balju_line:"ROW-2"},
+    {serial:"9007199254740993",reference:"V-11",balju_order:"SO-03",balju_line:"ROW-02"},
+    {serial:2,reference:"V-3",balju_order:"SO-3",balju_line:"ROW-12"},
+    {serial:"9007199254740992",reference:"V-2",balju_order:null,balju_line:"ROW-2"},
+    {serial:0,reference:"V-5",balju_order:"SO-10",balju_line:null}
+  ].map((entry,i)=>({entry,i}));
+  const orderBy=value=>[...entries].sort(purchaseLookupOrder(value).compare).map(r=>r.i);
+  assert.deepEqual(orderBy("serial"),[2,0,3,1,4]);
+  assert.deepEqual(orderBy("-serial"),[1,3,0,2,4]);
+  assert.deepEqual(orderBy("reference"),[0,3,2,4,1]);
+  assert.deepEqual(orderBy("-reference"),[1,4,2,3,0]);
+  assert.deepEqual(orderBy("order"),[1,2,4,0,3]);
+  assert.deepEqual(orderBy("-order"),[0,4,2,1,3]);
+  assert.deepEqual(orderBy("line"),[1,0,3,2,4]);
+  assert.deepEqual(orderBy("-line"),[2,0,3,1,4]);
+  for(const key of ["","other","--line"])assert.equal(purchaseLookupOrder(key).compare,null);
+  assert.equal(entries[1].entry.balju_line,"ROW-02");
+  console.log("PASS purchase serial, reference, order and line sorts keep distinct identities, stable ties and missing values last");
+  const entry={serial:123,reference:"BUY 10",balju_order:"SO-01",balju_line:"ROW-02"};
+  const find=(query,source=entry)=>purchaseLinkMatcher(query)(source,["매입 대조","BUY 10","반출전표"]);
+  assert.ok(find('일련번호:123 전표번호:"BUY 10" 주문행:ROW-02 주문번호:SO-01 매입'));
+  assert.ok(find("일련번호：9007199254740993",{...entry,serial:"9007199254740993"}));
+  for(const query of ['전표번호:"BUY 1"',"전표번호:반출전표","일련번호:12","일련번호:123 주문행:ROW-2",
+    "일련번호:123 일련번호:124","주문번호:so-01","주문행:ROW-020"])assert.equal(find(query),false);
+  assert.equal(find("일련번호:123",{...entry,serial:null}),false);
+  console.log("PASS purchase search intersects the ERP serial and quoted voucher with exact source order and line");
 }
 {
   const party={id:"P",code:"P1",name:"예시",trade_side:"purchase"};
