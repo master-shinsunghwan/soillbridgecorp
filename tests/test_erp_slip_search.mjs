@@ -6093,7 +6093,7 @@ import {statementEmailCheck,revisionSummary,revisionBlock} from "../static/erp/d
   console.log("PASS statement email preflight separates initial recipient alternatives from primary-only resend");
 }
 import {slipIndex,findSlips,itemSlipTotals,renderItemSlipTotals,itemReportGroups,averageUnitPrice,journalReportRows,partyBalances,productAliases,productAliasIndex,productPrintMatch} from "../static/erp/desktop.js";
-import {historyFavoriteIssue,copyableSlip,bookReportRows,labelPages,labelLayout,partyLedgerGroups,ledgerPrintPhones,ledgerPrintAddresses,ledgerDescription,ledgerRollup,ledgerSubtotals,ledgerVoucherCount,recentPrices,priceSourceError,privateQuote,renewalCandidates,favoriteKey,activePrivateParties,quickTradeDate,quickFavoriteSlot,quickFavoritePaste,quickFavoriteIssue,releaseQuickFavorite,quickFavoriteChanged,quickDescriptionChanged,descriptionChanged,checkDescriptions,quickCashAmount,quickFavoriteRows,quickFavoriteStep,moveFavoriteSlot} from "../static/erp/ledger.js";
+import {historyFavoriteIssue,copyableSlip,bookReportRows,labelPages,labelLayout,partyLedgerGroups,ledgerPrintCount,ledgerPrintPhones,ledgerPrintAddresses,ledgerDescription,ledgerRollup,ledgerSubtotals,ledgerVoucherCount,recentPrices,priceSourceError,privateQuote,renewalCandidates,favoriteKey,activePrivateParties,quickTradeDate,quickFavoriteSlot,quickFavoritePaste,quickFavoriteIssue,releaseQuickFavorite,quickFavoriteChanged,quickDescriptionChanged,descriptionChanged,checkDescriptions,quickCashAmount,quickFavoriteRows,quickFavoriteStep,moveFavoriteSlot} from "../static/erp/ledger.js";
 {
   const key=n=>favoriteKey(3,true,n);
   const data=new Map([[key("7"),"original"],[key("1"),"occupied"],[favoriteKey(3,false,"2"),"trade"],[favoriteKey(4,true,"2"),"other"]]);
@@ -11470,6 +11470,17 @@ import {journalPrintCells,journalPrintCount,journalPartialNote,journalPrintForma
   }
   assert.equal(note({...first,voucher_count:undefined},{...pay,settlement_count:null}),"");
   assert.equal(note({balju_order:"S-101",balju_line:"A-1",voucher_count:2}),"");
+  assert.equal(ledgerPrintCount([first,second],heads),"전표 1건 · 상세 2행");
+  assert.equal(ledgerPrintCount([second],heads),"전표 1건 · 상세 1행 · 묶음 전표 1건은 일부 품목만 출력");
+  assert.equal(ledgerPrintCount([child.entry],heads),"전표 1건 · 상세 1행 · 결제 전표 1건은 일부 배정만 출력");
+  assert.equal(ledgerPrintCount([pay,child.entry],heads),"전표 1건 · 상세 2행");
+  assert.equal(ledgerPrintCount([second,child.entry],heads),
+    "전표 2건 · 상세 2행 · 묶음 전표 1건은 일부 품목만 출력 · 결제 전표 1건은 일부 배정만 출력");
+  assert.equal(ledgerPrintCount([first,second,{...second,factor:-1}],heads),
+    "전표 2건 · 상세 3행 · 묶음 전표 1건은 일부 품목만 출력");
+  assert.equal(ledgerPrintCount(["A","B"].map(balju_line=>({balju_order:"SO-1",balju_line})),heads),
+    "전표 2건 · 상세 2행");
+  console.log("PASS ledger preview counts only visible rows and flags partial manual and settlement vouchers");
   console.log("PASS print scope distinguishes filtered voucher lines and allocations without grouping order references");
 }
 {

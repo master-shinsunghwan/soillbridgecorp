@@ -7634,6 +7634,13 @@ export function bookReportRows({books,parties,records},{mode,day,scope="",side="
   return {columns,rows,totals,rowTargets,directoryParties:directory?targets:[]};
 }
 
+// Evaluate the actual preview rows after all filters, independently for each party page.
+export function ledgerPrintCount(rows,entries){
+  const count="전표 "+money(ledgerVoucherCount(rows))+"건 · 상세 "+money(rows.length)+"행";
+  const partial=journalPartialNote(rows.map(entry=>({entry})),entries);
+  return partial?count+" · "+partial:count;
+}
+
 export function partyLedgerGroups(records,selected){
   const groups=new Map();
   for(const r of records){
@@ -17930,7 +17937,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       '<label><input type="checkbox" name="typeTotals">거래 구분 합계</label>';
     const typeHeaders=["거래구분","전표 수 (취소 별도)","전표액 (취소 차감)","미수 증감","미지급 증감"];
     const typeLines=part=>ledgerTypeTotals(part).map(({kind,values})=>reportRow(values,typeHeaders,kind));
-    const countText=part=>"전표 "+money(ledgerVoucherCount(part))+"건 · 상세 "+money(part.length)+"행";
+    const countText=part=>ledgerPrintCount(part,entries);
     function typeTable(part){
       if(sums.hidden||!sums.querySelector("[name=typeTotals]").checked||!part.length)return "";
       return `<div class="ledgerTypes"><h3>거래 구분 합계</h3><table>
