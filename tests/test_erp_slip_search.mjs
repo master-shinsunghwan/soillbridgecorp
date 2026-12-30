@@ -405,7 +405,7 @@ import {expiredDraftPlan,reviewDueDecision} from "../static/erp/ledger.js";
   assert.equal(expiredDraftPlan({...draft,memo:"변경"},next,sent),true);
   console.log("PASS midnight rechecks the applied plan but preserves an exact unacknowledged retry");
 }
-import {shipmentRegistration,shipmentDateWarning,shipmentSourceWarning,fileDraftCandidates,fileCandidateComparison,fileReviewTokens,shipmentRefreshError,originConflictText} from "../static/erp/ledger.js";
+import {recoveryRegistration,shipmentRegistration,shipmentDateWarning,shipmentSourceWarning,fileDraftCandidates,fileCandidateComparison,fileReviewTokens,shipmentRefreshError,originConflictText} from "../static/erp/ledger.js";
 {
   const row={uid:"L",order:"A",qty:2,sale:{amount:2400}};
   const file={row,side:"sale",sku:{id:"S"}};
@@ -530,6 +530,20 @@ import {shipmentRegistration,shipmentDateWarning,shipmentSourceWarning,fileDraft
     assert.match(shipmentRegistration(snapshot,"S",{...move,moved_on}).issue,/출고일/);
   assert.match(tradeDateReview([],"S","sale",sale,reapply.min,false,move).warning,/취소일 2026-12-22/);
   assert.equal(tradeDateReview([],"S","sale",reapply.min,reapply.min,false,move).warning,"");
+  const returned={...move,operation:"return",party_id:"S",sku_id:"P",moved_on:sale};
+  const credit=(entries,trade_date=ship,m=returned)=>recoveryRegistration(
+    {...snapshot,finance:{entries}},{party_id:"S",sku_id:"P",trade_date},m);
+  const last={...reversal,reversed_on:"2026-12-22"};
+  assert.equal(credit([last]).min,last.reversed_on);
+  assert.equal(credit([last]).relinked,true);
+  assert.equal(credit([last],last.reversed_on).reason,"원전표 거래일");
+  assert.equal(credit([last],"2026-12-23").min,"2026-12-23");
+  assert.equal(credit([last],ship,{...returned,action_id:"B"}).min,sale);
+  assert.equal(credit([{...last,state:"discarded"}]).reason,"회수일");
+  assert.match(credit([{...last,reversed_on:null}]).issue,/취소일/);
+  assert.match(credit([],ship,{...returned,sku_id:"Q"}).issue,/원매출/);
+  assert.match(credit([],ship,{...returned,moved_on:"9999-12-31"}).issue,/회수일/);
+  console.log("PASS exact recovery reversal, original sale, sibling and invalid date");
   console.log("PASS sale registration uses server day and exact shipment reversal and closing limits");
   console.log("PASS shipment sale date needs a known shipping day and validated closing periods");
 }
@@ -5145,6 +5159,7 @@ import {closedDateChoice,copiedTradeDateChoice,rejectedTradeDay,tradeDateReview,
   const suggest=(periods,kind="sale_return",day=range.start,min=range.end)=>
     journalReturnDateChoice(periods,"S",kind,day,min,today);
   assert.equal(suggest([]).value,range.end);
+  assert.equal(journalReturnDateChoice([],"S","sale_return",range.start,range.end,today,range.start,true).label,"기존 전표 취소일로 변경");
   assert.equal(journalReturnDateChoice([],"S","sale_return",range.start,range.end,today,range.start).label,"회수일로 변경");
   assert.equal(journalReturnDateChoice([range],"S","sale_return",range.start,range.end,today,range.start),null);
   assert.equal(suggest([],"purchase_return").label,"원전표 거래일로 변경");
@@ -6480,6 +6495,7 @@ import {continuedMovementDefaults} from "../static/erp/ledger.js";
   assert.equal(choose(today,later).value,later);
   assert.match(choose(today,later).text,/원매출일/);
   assert.equal(choose(later,later).value,today);
+  assert.equal(movementDateChoice(recovery,today,later,today,[],"S","sale_return",true).label,"기존 전표 취소일 적용");
   const relink=movementDateChoice(ship,today,later,today);
   assert.equal(relink.value,later);
   assert.match(relink.text,/출고일 2026-12-21 · 기존 전표 취소일 2026-12-23/);

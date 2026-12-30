@@ -1533,14 +1533,14 @@ export function recoveryIndex(moves,entries){
   };
 }
 
-export function movementDateChoice(move,date,min,today,periods,party,kind){
+export function movementDateChoice(move,date,min,today,periods,party,kind,relinked=false){
   const day=move?.moved_on;
   if(!tradeWeekday(day)||!tradeWeekday(min)||!tradeWeekday(today))return null;
   const label=move.operation==="ship"?"출고일":"회수일";
   const earliest=day>min?day:min;
   if(date===day&&day===today&&min<=day)return null;
   const later=earliest>day;
-  const lowerLabel=move.operation==="ship"?"기존 전표 취소일":"원매출일";
+  const lowerLabel=move.operation==="ship"||relinked?"기존 전표 취소일":"원매출일";
   const text=label+" "+day+(later?" · "+lowerLabel+" "+earliest+"부터 입력 가능":
     date&&date!==day?" · 거래일과 다릅니다.":"");
   if(earliest>today||date===earliest&&earliest===today)return {text,label:"",value:""};
@@ -1554,13 +1554,13 @@ export function closedTradePeriod(periods,party,kind,day){
   if(!party||!trades.includes(side)||!tradeWeekday(day))return;
   return periods?.find(p=>p.party===party&&p.side===side&&p.start<=day&&day<=p.end);
 }
-export function journalReturnDateChoice(periods,party,kind,day,min,today,original=min){
+export function journalReturnDateChoice(periods,party,kind,day,min,today,original=min,relinked=false){
   if(!["sale_return","purchase_return"].includes(kind)||!party||
       ![day,min,today].every(value=>tradeWeekday(value))||min>today)return null;
   const target=day<min?min:today;
   if(target===day||closedTradePeriod(periods,party,kind,target))return null;
   return {text:"실제 반품일이 "+target+"인 경우에만 변경하세요.",
-    label:target===today?"오늘로 변경":min>original?"회수일로 변경":"원전표 거래일로 변경",value:target};
+    label:target===today?"오늘로 변경":relinked?"기존 전표 취소일로 변경":min>original?"회수일로 변경":"원전표 거래일로 변경",value:target};
 }
 export function closedDateChoice(periods,party,kind,day,today){
   if(!trades.includes(kind))return;
@@ -13066,16 +13066,16 @@ export function shipmentSourceWarning(order,target,stockId){
   return "";
 }
 
-// A re-linked sale cannot predate the latest reversal of this specific shipment.
-export function shipmentRegistration(snapshot,party,move){
+// A movement can only be reused from its own most recent reversal date.
+function movementRegistrationDates(snapshot,party,move){
   const finance=snapshot?.finance;
   const today=validLedgerTimestamp(snapshot?.asOf)?historyTime(snapshot.asOf).slice(0,10):"";
-  const shipped=move?.moved_on;
+  const shipped=move?.moved_on,action=move?.operation==="return"?"회수":"출고";
   let min=tradeWeekday(shipped)?shipped:"";
   let issue="";
   if(!today||!move?.action_id||!party||!Array.isArray(finance?.entries))
-    issue="출고와 기준일을 확인하지 못했습니다. 다시 조회하세요.";
-  else if(!min||min==="0001-01-01"||min==="9999-12-31"||min>today)issue="출고일을 확인하지 못했습니다. 다시 조회하세요.";
+    issue=action+"와 기준일을 확인하지 못했습니다. 다시 조회하세요.";
+  else if(!min||min==="0001-01-01"||min==="9999-12-31"||min>today)issue=action+"일을 확인하지 못했습니다. 다시 조회하세요.";
   else for(const entry of finance.entries){
     if(entry.movement_id!==move.action_id||entry.state==="discarded"||!entry.reversal_id)continue;
     if(!tradeWeekday(entry.reversed_on)||entry.reversed_on<shipped||entry.reversed_on>today){
@@ -13084,6 +13084,22 @@ export function shipmentRegistration(snapshot,party,move){
     }
     if(entry.reversed_on>min)min=entry.reversed_on;
   }
+  return {today,min,issue};
+}
+
+export function recoveryRegistration(snapshot,sale,move){
+  const {today,min,issue}=movementRegistrationDates(snapshot,sale?.party_id,move);
+  const original=sale?.trade_date;
+  const error=issue||(move.operation!=="return"||!tradeWeekday(original)||original>today||
+    move.party_id!==sale.party_id||move.sku_id!==sale.sku_id?"원매출과 회수 내역을 다시 확인하세요.":"");
+  const relinked=!error&&min>original&&min>move.moved_on;
+  const reason=relinked?"기존 전표 취소일":min>original?"회수일":"원전표 거래일";
+  return {today,min:min>original?min:original,issue:error,relinked,reason};
+}
+
+export function shipmentRegistration(snapshot,party,move){
+  const {today,min,issue}=movementRegistrationDates(snapshot,party,move);
+  const finance=snapshot?.finance,shipped=move?.moved_on;
   function warning(date){
     if(issue)return issue;
     if(!tradeWeekday(date))return "매출 등록일자를 정확히 입력하세요.";
@@ -21451,7 +21467,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       const stock=manualStock?.value&&!manualStock.disabled&&stockData?.stock.find(s=>s.id===manualStock.value);
       return returnQuantityOptions(kind.value,stock,qty.value,returnWarning?"":qty.max);
     }
-    let latestActivity,postedReturns,checkReturnAmount,creditDateLimit=false;
+    let latestActivity,postedReturns,checkReturnAmount,creditDateLimit=false,recoveryDates;
     if(op==="credit"){
       latestActivity=lastReturnActivity(r,db.finance.entries);
       postedReturns=quickReturnGroups(db.finance.entries).get(r.id)||[];
@@ -21826,11 +21842,19 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       projected.dataset.recoveryRemainder="";
       projected.setAttribute("role","status");
       f.qty.closest("label").after(status,projected);
+      let recoverySnapshot=db;
+      const checkedDates=new Map();
       const limitRecovery=(m,prior=null)=>{
         const remaining=r.quantity-(used?.quantity||0);
         f.qty.max=Math.min(remaining,m.free);
         if(!prior)f.qty.value=f.qty.max;
-        f.date.min=r.trade_date>m.moved_on?r.trade_date:m.moved_on;
+        recoveryDates=recoveryRegistration(recoverySnapshot,r,m);
+        const previousDates=checkedDates.get(m.action_id);
+        if(previousDates&&(recoveryDates.min<previousDates.min||recoveryDates.today<previousDates.today))
+          recoveryDates={...previousDates,issue:recoveryDates.issue||"회수 건의 취소 이력 또는 기준일을 다시 확인하세요."};
+        if(!recoveryDates.issue)checkedDates.set(m.action_id,recoveryDates);
+        f.date.min=recoveryDates.min;
+        if(recoveryDates.today)f.date.max=recoveryDates.today;
         detail.hidden=false;
         const position=recoveries.length>1?"회수 "+(recoveries.indexOf(m)+1)+"/"+recoveries.length+" · ":"";
         detail.textContent=position+"주문행 "+m.line_ref+" · 회수일 "+m.moved_on+
@@ -21852,6 +21876,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
           f.movement.replaceChildren(new Option("선택 회수 건 · 확인 필요",selected));
           return false;
         }
+        recoverySnapshot=fresh;
         recoveries=choices;
         f.movement.innerHTML=recoveryOptions(selected);
         limitRecovery(match,prior);
@@ -22329,26 +22354,28 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       }
       if(lastDay)return carried&&f.date.value===lastDay?
         {text:"이 장부의 직전 입력일입니다.",label:"오늘로 변경",value:kstDate()}:null;
+      if(recoveryDates?.issue||recoveryChanged)return null;
+      const today=recoveryDates?.today||kstDate();
       if(creditDateLimit){
-        if(!f.date.validity.rangeUnderflow||latestActivity>kstDate()||
+        if(!f.date.validity.rangeUnderflow||latestActivity>today||
             closedTradePeriod(entryPeriods(),r.party_id,f.kind.value,latestActivity))return null;
         return {text:"실제 반품일이 "+latestActivity+"인 경우에만 변경하세요.",label:"마지막 연결 거래일로 변경",value:latestActivity};
       }
       if(op==="credit"&&(journalDay||!recoveries.length)){
         const carriedDay=journalDay&&f.date.value===journalDay;
         if(carriedDay||f.date.validity.rangeUnderflow)
-          return journalReturnDateChoice(entryPeriods(),payload.party,f.kind.value,f.date.value,f.date.min,kstDate(),r.trade_date);
+          return journalReturnDateChoice(entryPeriods(),payload.party,f.kind.value,f.date.value,f.date.min,today,r.trade_date,recoveryDates?.relinked);
       }
       if(journalDay)return f.date.value===journalDay?
-        {text:"일일 거래내역에서 선택한 날짜입니다.",label:"오늘로 변경",value:kstDate()}:null;
+        {text:"일일 거래내역에서 선택한 날짜입니다.",label:"오늘로 변경",value:today}:null;
       const move=shipment||recoveries.find(m=>m.action_id===f.movement.value);
       return movementDateChoice(move,f.date.value,f.date.min,f.date.max,
-        entryPeriods(),payload.party??f.party?.value,f.kind.value);
+        entryPeriods(),payload.party??f.party?.value,f.kind.value,recoveryDates?.relinked);
     };
     if(dateHint)dateHint.querySelector("button").onclick=()=>{
       const choice=dateChoice();
       if(writing||!choice?.value)return;
-      if(journalDay||lastDay||canResetTradeDate)form.elements.date.max=kstDate();
+      if(!recoveryDates&&(journalDay||lastDay||canResetTradeDate))form.elements.date.max=kstDate();
       form.elements.date.value=choice.value;
       form.oninput();
       form.elements.date.focus();
@@ -23271,19 +23298,19 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         const valid=!warning&&!issue;
         const extra=gross-BigInt(r.remaining);
         const field=form.elements.date;
-        const recoveryDay=recoveries.find(m=>m.action_id===form.elements.movement?.value)?.moved_on;
-        const earliest=recoveryDay>r.trade_date?recoveryDay:r.trade_date;
+        // Recompute the financial limit without losing the selected recovery's lower bound.
+        const earliest=recoveryDates?.min||r.trade_date;
         creditDateLimit=valid&&extra>0n&&latestActivity>earliest;
         field.min=creditDateLimit?latestActivity:earliest;
-        const reason=creditDateLimit?"마지막 연결 거래·취소일":earliest>r.trade_date?"회수일":"원전표 거래일";
+        const reason=creditDateLimit?"마지막 연결 거래·취소일":recoveryDates?.reason||"원전표 거래일";
         const dateWarning=entryDateWarning(field.validity,field.max,"반품일")||
           (field.validity.rangeUnderflow?"반품일은 "+reason+" "+field.min+"부터 입력할 수 있습니다.":"");
         const postingIssue=valid&&!dateWarning?
           (field.value<latestActivity&&returnPostingIssue(r,postedReturns,
             {trade_date:field.value,quantity:Number(qty.value),tax:Number(tax.value)}))||
           checkReturnAmount(field.value,gross):"";
-        returnDate.dataset.postingIssue=postingIssue;
-        const dateIssue=dateWarning||postingIssue;
+        returnDate.dataset.postingIssue=recoveryDates?.issue||postingIssue;
+        const dateIssue=recoveryDates?.issue||dateWarning||postingIssue;
         returnDate.hidden=!dateIssue;
         if(returnDate.textContent!==dateIssue)returnDate.textContent=dateIssue;
         refreshDateChoice();
