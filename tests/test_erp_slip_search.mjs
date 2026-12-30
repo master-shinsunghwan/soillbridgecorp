@@ -3821,6 +3821,49 @@ import {statementComparisonRows,filterStatementComparison,comparisonPrintError} 
     assert.match(comparisonPrintError(db,{...db,actor:5},fields,before),/권한/);
     assert.match(comparisonPrintError(db,{...db,permissions:["erp_finance_view"]},fields,before),/권한/);
     assert.match(comparisonPrintError(db,{...db,parties:[]},fields,before),/중단/);
+    for(const [key,value] of [["balju_line","uid2"],["balju_order","주문02"],["target","S2"],["party_code","S02"]]){
+      assert.match(check({entries:[sale,{...returned,[key]:value}]}),/중단/);
+    }
+    const manual={...returned,balju_line:null,balju_order:null,target:sale.reference};
+    const manualRows=compare([sale,manual],[snapshot]);
+    assert.equal(filterStatementComparison(manualRows,{source:"saved",status:"equal"}).length,2);
+    assert.match(check({entries:[sale,manual]}),/중단/);
+    const independent={...sale,id:"other",balju_line:"uid2"};
+    for(const [change,issue] of [[{balju_line:"uid2"},"주문행"],[{balju_order:"주문02"},"주문번호"],
+      [{target:"S2"},"원전표"],[{party_code:"S02"},"거래처"],[{party_id:"B"},"거래처"],
+      [{sku_id:"p2"},"품목"],[{trade_date:"2026-12-19"},"거래일"],[{price:999,gross:1099},"단가"],
+      [{quantity:4,gross:4100},"반입 수량"],[{tax:301,gross:1301},"반입 세액"],[{quantity:3,gross:3100},"전량 반입 세액"]]){
+      const damaged=compare([sale,{...returned,...change},independent],[snapshot]);
+      for(const source of ["live","saved"]){
+        const scoped={...fields,source};
+        const review=filterStatementComparison(damaged,{...scoped,status:"review"});
+        assert.deepEqual(review.map(r=>r.issue),[issue,issue]);
+        assert.equal(filterStatementComparison(damaged,{...scoped,status:"equal"}).length,0);
+        assert.equal(filterStatementComparison(damaged,{...scoped,status:"different",reason:"확인 필요"}).length,2);
+        assert.match(comparisonPrintError(db,db,scoped,review),/확인/);
+      }
+      assert.equal(filterStatementComparison(damaged,{source:"live",query:"주문행:uid2"})[0].issue,"");
+    }
+    for(const value of [null,undefined,1.2,"",Number.MAX_SAFE_INTEGER+1]){
+      const missing=compare([sale,{...returned,tax:value},independent],[snapshot]);
+      const line=missing.find(r=>r.live?.kind==="sale_return");
+      assert.equal(line.difference,null);
+      assert.equal(line.live.quantity,-1n);
+      assert.equal(line.live.tax,null);
+      assert.equal(line.live.subtotal,null);
+      assert.deepEqual(line.reasons,["원매출·반입 세액 확인 필요"]);
+      assert.equal(filterStatementComparison(missing,{source:"live",status:"review",kind:"sale_return",liveTax:"0"}).length,0);
+      assert.equal(filterStatementComparison(missing,{source:"live",status:"review",kind:"sale_return",difference:"0"}).length,0);
+      assert.equal(filterStatementComparison(missing,{source:"live",query:"주문행:uid2"})[0].issue,"");
+    }
+    const duplicate=compare([sale,returned,{...returned,reversal_id:"void"}],[snapshot]);
+    assert.equal(duplicate[1].issue,"전표 식별번호");
+    assert.equal(duplicate[1].difference,0n);
+    const over=compare([sale,returned,{...returned,id:"r2",quantity:3,gross:3100}],[snapshot]);
+    assert.equal(filterStatementComparison(over,{source:"saved",to:sale.trade_date})[0].issue,"반입 수량");
+    assert.equal(compare([sale,returned,{...returned,id:"r2",state:"draft",quantity:3}],[snapshot])[0].issue,"");
+    assert.equal(compare([sale,{...returned,reversal_id:"void",balju_line:"other"}],[snapshot])[0].issue,"");
+    console.log("PASS reconciliation separates source conflicts from ordinary archive changes, even with zero difference");
     console.log("PASS statement comparison print replays filters, rejects replaced or missing lines and checks the actor");
   }
   assert.deepEqual(before[1].reasons,["반입 미반영"]);
