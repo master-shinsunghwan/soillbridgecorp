@@ -6506,6 +6506,13 @@ import {originalNotes} from "../static/erp/ledger.js";
 {
   assert.equal(originalNotes(null),"");
   assert.equal(originalNotes({memo:"상품"}),"");
+  const memoOnly=originalNotes({item_memos:["","<상차>","","검수 & 수량",""]});
+  assert.match(memoOnly,/data-original-notes data-internal-note/);
+  assert.match(memoOnly,/품목 메모 2.*&lt;상차&gt;[\s\S]*품목 메모 4.*검수 &amp; 수량/);
+  assert.doesNotMatch(memoOnly,/품목 메모 [135]|<상차>|<input|<textarea|<select/);
+  for(const item_memos of [null,[],["노출 금지"],["","","","",""],["","",false,"","오류"]])
+    assert.equal(originalNotes({item_memos}),"");
+  console.log("PASS original memo slots stay numbered, read-only and hidden from form data");
   const markup=originalNotes({slip_note:"첫 줄\n<검수>",item_note:"수량 & 단위",memo:"별도 적요"});
   assert.match(markup,/첫 줄\n&lt;검수&gt;/);
   assert.match(markup,/수량 &amp; 단위/);

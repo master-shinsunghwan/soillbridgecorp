@@ -2327,8 +2327,8 @@ export function originalReturnHistory(records,balances){
 
 export function originalNotes(row){
   if(!row)return "";
-  const marks=internalMarks(row);
-  if(!row.slip_note&&!row.item_note&&!marks)return "";
+  const marks=internalMarks(row),memos=stockMemoSummary(row);
+  if(!row.slip_note&&!row.item_note&&!marks&&!memos)return "";
   const line=row.voucher_ref&&row.manual_group&&row.sku_id&&validVoucherLine(row.voucher_line)&&returnStockSource(row)!=="연동"
     ?" · "+row.voucher_line+"행":"";
   return `<details class="priceNote slipNote" data-original-notes data-internal-note>
@@ -2336,6 +2336,7 @@ export function originalNotes(row){
     ${marks?`<div>원전표 표시　${marks}</div>`:""}
     ${row.slip_note?`<div>전표 참고사항　<strong>${esc(row.slip_note)}</strong></div>`:""}
     ${row.item_note?`<div>품목 비고　<strong>${esc(row.item_note)}</strong></div>`:""}
+    ${memos}
   </details>`;
 }
 
@@ -18756,7 +18757,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       const basis=settlementBreakdown(r,linked);
       const amounts={합계:r.gross,미결:r.remaining,초안:r.draft??0n,가능:limit};
       return {entry:searchEntry(r),skuCode:skuCodes.get(r.sku_id),option:[r.id,label],amounts,movementLine:journalMovementLine(r,movementById),
-        search:[label,r.reference,r.memo,r.slip_note,r.item_note,appliedPrivateName(r,false),basis.text,...basis.terms,...scheduleFor(r).terms]};
+        search:[label,r.reference,r.memo,...internalSearchValues(r),appliedPrivateName(r,false),basis.text,...basis.terms,...scheduleFor(r).terms]};
     });
     // Allow searching by order and line to explain the exclusion without
     // offering a selectable option or quoting a payable balance.
@@ -18829,7 +18830,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       if(balance)Object.assign(quantities,{잔여공급가:balance.supply,잔여세액:balance.tax,잔여합계:balance.total});
       const warehouse=hasManualWarehouse(e)?warehouses.get(e.manual_stock_id):null;
       return {entry:searchEntry(e),skuCode:skuCodes.get(e.sku_id),option:[e.id,label],quantities,warehouse,stockSource:stockSource(e),movementLine:journalMovementLine(e,movementById),
-        search:[label,e.reference,e.memo,e.slip_note,e.item_note,appliedPrivateName(e,false),...scheduleFor(e).terms,
+        search:[label,e.reference,e.memo,...internalSearchValues(e),appliedPrivateName(e,false),...scheduleFor(e).terms,
         ...(returns.get(e.id)||[]).map(({row})=>row.reference),
         ...originalAmountTerms(e.price,e.gross,left>0&&left<e.quantity?balance?.total:undefined)],blocked:blocked(e)};
     });
@@ -18953,7 +18954,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       (["sale_return","receipt"].includes(request.kind)?"출고 물류행은 물류행:SB-TEST-001로 찾을 수 있습니다. ":"")+
       (request.op==="pickOriginal"&&canMove()?"원전표 구분은 재고처리:장부만, 재고처리:창고, 재고처리:연동으로 검색하세요. ":"")+
       '원전표 표시로 찾기　중요도:보통, 중요도:중요, 중요도:매우중요, 증빙:없음, 증빙:미표시 (증빙없음 체크 기준). '+
-      '전표 참고사항·품목 비고·원전표에 적용한 전용 별칭·'+
+      '전표 참고사항·품목 비고·품목 메모·원전표에 적용한 전용 별칭·'+
       (currentSpecs.size?"현재 품목대장 규격·":"")+
       (request.op==="pickSettlement"?"원전표 합계·확정 차감·초안 제외액·미결·배정 가능 금액":"원전표 행별 금액(원단가:1000 원공급가:6000 원세액:600 원합계:6600)·잔여 합계")+'·예정일과 예정액도 검색할 수 있습니다.'+
       (request.op==="pickOriginal"?(canMove()?' 원전표 창고를 정확히 찾으려면 창고:본창고 또는 창고:"제2 창고"를 입력하세요.':"")+" 취소된 반품도 전표번호로 찾을 수 있습니다. 반품 수량 검색 예시　원수량:6 확정:1 초안:1 잔여:4 가능:2 (취소 제외, 가능 수량은 회수분 반영) 원전표 행별 잔여 금액 예시　잔여공급가:4000 잔여세액:400 잔여합계:4400 (결제와 무관)":
