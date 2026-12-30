@@ -5786,7 +5786,7 @@ export function renewalChange(item,price){
 
 // A book without an explicit setting starts at revision zero. A disabled
 // book can be re-enabled while the dialog is open, so compare revisions too.
-function renewalBookRevision(finance,{party,side}){
+function privateBookRevision(finance,{party,side}){
   const books=finance?.privateBooks;
   if(!Array.isArray(books)||books.some(b=>!b))return null;
   const matches=books.filter(b=>b.party_id===party&&b.side===side);
@@ -5800,7 +5800,7 @@ function renewalBookRevision(finance,{party,side}){
 export function renewalPreview(finance,options){
   const invalid=error=>({rows:[],error});
   if(!uniqueEntryIds(finance?.entries))return invalid(invalidEntryIds);
-  const revision=renewalBookRevision(finance,options);
+  const revision=privateBookRevision(finance,options);
   if(!uniqueEntryIds(finance.products)||!uniqueEntryIds(finance.privateItems)||revision===null)
     return invalid("품목대장과 전용품목장 정보를 확인할 수 없습니다. 다시 조회하세요.");
   if(revision<0)return invalid("사용 중지된 전용품목장입니다.");
@@ -5857,7 +5857,7 @@ export function renewalSourceError(db,fresh,options,selected){
   if(!tradePartyMatches(db,fresh,party,side))return "거래처 정보가 변경되었습니다. 장부를 다시 조회하세요.";
   const review=renewalPreview(fresh.finance,options);
   if(review.error)return review.error;
-  if(renewalBookRevision(db.finance,options)!==renewalBookRevision(fresh.finance,options))
+  if(privateBookRevision(db.finance,options)!==privateBookRevision(fresh.finance,options))
     return "전용품목장 설정이 변경되었습니다. 장부를 다시 조회하세요.";
   const current=new Map(review.rows.map(row=>[row.product.id,row]));
   for(const row of selected){
@@ -6085,15 +6085,17 @@ function printPrivateBook(party,columns,rows,stopped,scope,selected=false){
   dialog.showModal();
 }
 
-function privateBooksError(db,fresh,parties,side){
+function privateBookError(db,fresh,party,side,role=""){
+  let previous;
   for(const {finance} of [db,fresh]){
-    if(!Array.isArray(finance?.privateBooks)||finance.privateBooks.some(b=>!b)||
-        !Array.isArray(finance.privateItems)||finance.privateItems.some(i=>!i)||!Array.isArray(finance.products))
-      return "전용품목장 정보를 확인할 수 없습니다. 다시 조회하세요.";
-    for(const id of parties){
-      const books=finance.privateBooks.filter(b=>b.party_id===id&&b.side===side);
-      if(books.length>1||books.some(b=>!b.enabled))return "전용품목장이 중복되거나 사용 중지되었습니다.";
-    }
+    const revision=privateBookRevision(finance,{party,side});
+    if(revision===null||!Array.isArray(finance.privateItems)||finance.privateItems.some(i=>!i)||
+        !Array.isArray(finance.products))
+      return role+"전용품목장 정보를 확인할 수 없습니다. 다시 조회하세요.";
+    if(revision<0)return role+"전용품목장이 사용 중지되었습니다.";
+    if(previous!==undefined&&revision!==previous)
+      return role+"전용품목장 설정이 변경되었습니다. 장부를 다시 조회하세요.";
+    previous=revision;
   }
   return "";
 }
@@ -6109,7 +6111,8 @@ export function privateSwitchError(db,fresh,{party,side,enabled,revision}){
   const itemIssue="전용품목 또는 사용 상태가 변경되었습니다. 전체 장부를 다시 조회하세요.";
   let previous;
   for(const {finance} of [db,fresh]){
-    if(!Array.isArray(finance?.privateBooks)||!Array.isArray(finance.privateItems))return changed;
+    if(!Array.isArray(finance?.privateBooks)||finance.privateBooks.some(b=>!b))return changed;
+    if(!Array.isArray(finance.privateItems)||finance.privateItems.some(i=>!i))return itemIssue;
     const books=finance.privateBooks.filter(belongs);
     const current=books[0]||{enabled:true,revision:0};
     if(books.length>1||typeof current.enabled!=="boolean"||enabled!==(!current.enabled)||
@@ -6132,7 +6135,7 @@ export function privateEditError(db,fresh,{party,side,sku}){
   if(access)return access;
   if(!trades.includes(side)||!tradePartyMatches(db,fresh,party,side))
     return "거래처 코드·거래 구분이 변경되었습니다. 장부를 다시 조회하세요.";
-  const issue=privateBooksError(db,fresh,[party],side)||priceProductError(db,fresh,sku);
+  const issue=privateBookError(db,fresh,party,side)||priceProductError(db,fresh,sku);
   if(issue)return issue;
   const scope={party_id:party,kind:side,sku_id:sku};
   const previous=privateRecord(db.finance.privateItems,scope),current=privateRecord(fresh.finance.privateItems,scope);
@@ -6154,7 +6157,7 @@ export function privateEditError(db,fresh,{party,side,sku}){
 export function savedPrivateItem(db,fresh,data){
   const {party,side,sku,request}=data;
   if(priceAccessError(db,fresh)||!trades.includes(side)||!tradePartyMatches(db,fresh,party,side)||
-      privateBooksError(db,fresh,[party],side)||priceProductError(db,fresh,sku)||
+      privateBookError(db,fresh,party,side)||priceProductError(db,fresh,sku)||
       privateScopeIssue(fresh.finance,party,side,sku))return null;
   const row=privateRecord(fresh.finance.privateItems,{party_id:party,kind:side,sku_id:sku});
   if(!row?.id||!request||row.id.replaceAll("-","")!==request.replaceAll("-","")||
@@ -6172,7 +6175,8 @@ export function privateCopyError(db,fresh,{party,sourceParty,side,sources}){
     return "가져올 거래처와 받는 거래처의 코드·거래 구분을 다시 확인하세요.";
   if(!Array.isArray(sources)||!sources.length||sources.length>50||new Set(sources).size!==sources.length)
     return "중복 없이 1~50건을 선택하세요.";
-  const invalid=privateBooksError(db,fresh,parties,side);
+  const invalid=privateBookError(db,fresh,sourceParty,side,"가져올 ")||
+    privateBookError(db,fresh,party,side,"받는 ");
   if(invalid)return invalid;
   for(const id of sources){
     const item=uniqueRecord(db.finance.privateItems,id),sku=item?.sku_id;
@@ -6305,7 +6309,7 @@ export function privateSlipError(db,fresh,row){
   const {party_id:party,kind:side,sku_id:sku}=row;
   if(!tradePartyMatches(db,fresh,party,side,true))
     return "거래처 코드·상호·거래 구분이 변경되었습니다. 전표를 다시 조회하세요.";
-  const issue=privateBooksError(db,fresh,[party],side)||priceProductError(db,fresh,sku);
+  const issue=privateBookError(db,fresh,party,side)||priceProductError(db,fresh,sku);
   if(issue)return issue;
   for(const {finance} of [db,fresh]){
     const source=uniqueRecord(finance.entries,row.id);

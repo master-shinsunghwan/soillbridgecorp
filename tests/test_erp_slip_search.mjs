@@ -9277,6 +9277,8 @@ import {privateSwitchError} from "../static/erp/ledger.js";
   check((f,d)=>d.permissions.pop(),/권한/);
   check((f,d)=>d.parties[0].code="S2",/거래처/);
   check(f=>delete f.privateBooks,/설정/);
+  check(f=>f.privateBooks.push(null),/설정/);
+  check(f=>f.privateItems.push(null),/사용 상태/);
   check(f=>f.privateBooks.push(setting),/설정/);
   check(f=>f.privateItems.pop(),/사용 상태/);
   check(f=>f.privateItems[1].active=true,/사용 상태/);
@@ -9325,6 +9327,22 @@ import {privateCopyError,privateEditError,privateItemStamp} from "../static/erp/
   check(d=>d.finance.products.push({...d.finance.products[0],id:"second"}),/품목 정보/);
   check(d=>delete d.finance.privateBooks,/전용품목장/);
   check(d=>d.finance.privateBooks.push(null),/전용품목장/);
+  const settingFor=party_id=>({party_id,side:"purchase",enabled:true,revision:2});
+  for(const id of ["src","dest"]){
+    const book=settingFor(id);
+    const role=id==="src"?/가져올 전용품목장/:/받는 전용품목장/;
+    check(d=>d.finance.privateBooks.push(book),role);
+    check(d=>d.finance.privateBooks.push({...book,side:"sale"}),/^$/);
+    check(d=>d.finance.privateBooks.push({...book,party_id:"other"}),/^$/);
+    for(const diff of [{enabled:"false"},{enabled:1},{revision:0},{revision:undefined}])
+      check(d=>d.finance.privateBooks.push({...book,...diff}),role);
+    db.finance.privateBooks=[book];
+    check(()=>{},/^$/);
+    check(d=>d.finance.privateBooks.push(book),role);
+    check(d=>d.finance.privateBooks.pop(),role);
+    check(d=>d.finance.privateBooks[0].revision+=2,role);
+    db.finance.privateBooks=[];
+  }
   check(d=>delete d.finance.privateItems[0].suspended,/원본/);
   for(const party_id of ["src","dest"])
     check(d=>d.finance.privateBooks.push({party_id,side:"purchase",enabled:false}),/중지/);
@@ -9343,6 +9361,8 @@ import {privateCopyError,privateEditError,privateItemStamp} from "../static/erp/
     assert.match(privateEditError(db,fresh,edit),expected);
   };
   verify(()=>{},/^$/);
+  verify(d=>d.finance.privateBooks.push(settingFor("src")),/전용품목장/);
+  verify(d=>d.finance.privateBooks.push(settingFor("dest")),/^$/);
   verify(d=>d.finance.privateItems[0].revision++,/기존 전용품목/);
   verify(d=>delete d.finance.privateItems[0].suspended,/기존 전용품목/);
   verify(d=>d.finance.privateItems.push(null),/전용품목장/);
@@ -9657,6 +9677,7 @@ import {appliedPrivateName,matchingSlipLine,journalLineMatcher,journalMovementLi
   assert.match(check((_,f)=>f.privateBooks=null),/전용품목장/);
   const scope={party_id:"p",side:"purchase",sku_id:"a"};
   assert.match(check((_,f)=>f.privateBooks.push({...scope,enabled:false})),/중지/);
+  assert.match(check((_,f)=>f.privateBooks.push({...scope,enabled:true,revision:2})),/전용품목장/);
   for(const active of [true,false])
     assert.match(check((_,f)=>f.privateItems.push({...scope,active})),/이미 등록/);
   console.log("PASS private registration rechecks the exact posted voucher line and new-only scope");
