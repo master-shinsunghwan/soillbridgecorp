@@ -19889,9 +19889,9 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     // Multi-line statements already use the manual item editor.
     const copyCharge=copying&&!needsBook&&!multiCopy?copiedChargeSummary(r):"";
     const copyReview=copying&&!needsBook&&!multiCopy;
-    const canResetTradeDate=(direct||copyDate)&&!connected&&!needsBook;
     // Movement entry stays a single stock-ledger slip, with the same keyboard protection as manual entry.
     const movementEntry=Boolean(fromMoves)&&op==="add";
+    const canResetTradeDate=(direct||movementEntry||copyDate)&&!connected&&!needsBook;
     const manualAmountsEntry=manual||movementEntry;
     const singleReview=copyReview||movementEntry;
     const reviewTradeLinks=manualAmountsEntry&&!connected&&!needsBook;
@@ -19925,7 +19925,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       const kindField=direct&&op==="add"&&!copying&&db.permissions.includes("erp_finance_view")?
         '<div class="entryBook">'+kindSelect+'<button type="button" data-entry-memo aria-haspopup="dialog">거래 메모</button></div>'+
         '<small data-entry-memo-status role="status" hidden></small>':kindSelect;
-      const dateInput=direct||op==="settle"||copyDate||shipment||recoveries.length?slipDateEntry(date):date;
+      const dateInput=direct||movementEntry||op==="settle"||copyDate||shipment||recoveries.length?slipDateEntry(date):date;
       html=dateInput+(bookFirst?"":kindField);
       if(shipment||op==="credit"||journalDay||lastDay||canResetTradeDate)html+='<div class="movementDate" hidden><small role="status"></small><button type="button"></button></div>';
       html+=needsBook?'<p class="baljuWarning" data-cash-date role="status" hidden></p>':
