@@ -4405,7 +4405,38 @@ import {repeatedCashWarning,repeatedCategoryChange} from "../static/erp/ledger.j
   assert.equal(repeatedCategoryChange({slip_category:memo},active,[]),"대표 거래범주 변경 · 직전 적요범주 · 배송 → 현재 미지정");
   console.log("PASS repeated voucher compares category identities across versions and keeps secondary order irrelevant");
 }
-import {closedDateChoice,copiedTradeDateChoice,tradeDateReview,reversalArchiveReview,lockDraftEditor,nextDraftFocus,previousDraftReview,repeatedCashDraft,repeatedTradeLines,entryHistoryTable,manualLineIssue,dueAmountReview} from "../static/erp/ledger.js";
+import {closedDateChoice,copiedTradeDateChoice,rejectedTradeDay,tradeDateReview,reversalArchiveReview,lockDraftEditor,nextDraftFocus,previousDraftReview,repeatedCashDraft,repeatedTradeLines,entryHistoryTable,manualLineIssue,dueAmountReview} from "../static/erp/ledger.js";
+{
+  const error={status:409,message:"정산 마감 기간입니다. 마감 이력에서 해제 사유를 기록한 뒤 수정하세요."};
+  const draft={op:"draft",party:"P1",date:"2026-12-01",kind:"sale"};
+  for(const kind of ["sale","purchase","sale_return","purchase_return"]){
+    const side=kind.replace(/_return$/,"");
+    const data={...draft,kind};
+    const day=rejectedTradeDay(error,data);
+    assert.deepEqual(day,{party:"P1",side,start:data.date,end:data.date,rejected:true});
+    assert.match(tradeDateReview([day],"P1",kind,data.date).warning,/정산 마감.*2026-12-01.*다시 확인/);
+    assert.equal(tradeDateReview([day],"P1",kind,"2026-12-02").warning,"");
+    assert.equal(tradeDateReview([day],"P2",kind,data.date).warning,"");
+    assert.equal(tradeDateReview([day],"P1",side==="sale"?"purchase":"sale",data.date).warning,"");
+    assert.equal(tradeDateReview([],"P1",kind,data.date).warning,"");
+    assert.deepEqual(rejectedTradeDay({...error,message:"1번째 품목 · "+error.message},data),day);
+  }
+  for(const patch of [{op:"post"},{op:"reverse"},{party:""},{date:"2026-02-30"},{kind:"payment"},{kind:"receipt"}])
+    assert.equal(rejectedTradeDay(error,{...draft,...patch}),undefined);
+  for(const patch of [{status:500},{status:403},{uncertainDraft:true},{message:"품목 마감 여부를 확인하세요."}])
+    assert.equal(rejectedTradeDay({...error,...patch},draft),undefined);
+  const entries=new Map([["orig",{party_id:"P2",kind:"purchase_return"}]]);
+  for(const target of [{entry:"orig"},{manualGroup:"orig"}]){
+    const reversal={op:"reverse",date:draft.date,...target};
+    const period=rejectedTradeDay(error,reversal,entries);
+    assert.equal(period.side,"purchase");
+    assert.equal(period.party,"P2");
+    assert.match(tradeDateReview([period],"P2","purchase_return",draft.date,"",true).warning,/취소되지 않았습니다/);
+    assert.equal(rejectedTradeDay(error,reversal,new Map()),undefined);
+    assert.equal(rejectedTradeDay({...error,uncertainDecision:"reverse"},reversal,entries),undefined);
+  }
+  console.log("PASS settlement rejection binds only the reported entry or reversal day, side and party until rechecked");
+}
 {
   const line={kind:"purchase",party_id:"P",trade_date:"2026-12-23",state:"draft",sku_id:"X",quantity:2,price:500,tax:0};
   const fields={party:{value:"P"},date:{value:line.trade_date},kind:{value:"purchase"}};

@@ -1244,6 +1244,18 @@ export function needsSlipDateReview(name,fields,reviewMemo=false,wholeSettlement
     trades.includes(fields.kind?.value)&&!date.validity.valid;
 }
 
+// A settlement conflict confirms only the submitted day. Keep this evidence
+// local to the open form until the next validated period read.
+export function rejectedTradeDay(error,data,entries){
+  if(error?.status!==409||error.uncertainDraft||error.uncertainDecision||
+      !/^(?:\d+번째 품목 · )?정산 마감 기간입니다\./.test(error.message))return;
+  const row=data.op==="reverse"?entries?.get(data.entry||data.manualGroup):null;
+  const party=row?row.party_id:data.op==="draft"?data.party:null;
+  const side=(row?row.kind:data.kind)?.replace(/_return$/,"");
+  if(trades.includes(side)&&party&&tradeWeekday(data.date))
+    return {party,side,start:data.date,end:data.date,rejected:true};
+}
+
 export function tradeDateReview(periods,party,kind,day,min,reversal=false){
   if(min&&tradeWeekday(day)&&day<min){
     const label=reversal?"취소일은 원전표 거래일 ":kind?.endsWith("_return")?
@@ -1251,6 +1263,8 @@ export function tradeDateReview(periods,party,kind,day,min,reversal=false){
     return {warning:label+min+" 당일 또는 이후로 선택하세요."};
   }
   const period=closedTradePeriod(periods,party,kind,day);
+  if(period?.rejected)return {period,warning:(period.side==="sale"?"매출":"매입")+" 정산 마감으로 "+day+
+    (reversal?" 거래가 취소되지 않았습니다.":" 거래가 저장되지 않았습니다.")+" 마감 상태를 다시 확인하세요."};
   const warning=period?(period.side==="sale"?"매출":"매입")+" 정산 마감 ("+
     period.start+" ~ "+period.end+")으로 "+(reversal?"취소":"저장")+"할 수 없습니다.":"";
   return {period,warning};
@@ -16620,6 +16634,12 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
   }
   let protectEntry=false,manualClose=false,checkTotal=null;
   const dateResume=new WeakMap();
+  const rejectedDays=new WeakMap();
+  function entryPeriods(){
+    const periods=db.finance.closedPeriods;
+    const prior=rejectedDays.get(form.elements.date);
+    return prior&&prior.base===periods?prior.periods:periods;
+  }
   const uncertainPlans=new WeakMap();
   function rememberDateField(date,target){
     if(target===date||target.form!==form||!target.matches("input,select,textarea"))return;
@@ -16639,7 +16659,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     digits.onclick=()=>{
       if(writing||!dialog.open||!form.contains(digits))return;
       // Read the live minimum after a book, carry target or settlement changes.
-      editSlipDate(f.date,day=>blocked||tradeDateReview(db.finance.closedPeriods,
+      editSlipDate(f.date,day=>blocked||tradeDateReview(entryPeriods(),
         reversal?.party_id??payload.party??f.party?.value,reversal?.kind??f.kind?.value??payload.kind,
         day,f.date.min,!!reversal).warning,reversal?"취소일":"거래일");
     };
@@ -18912,7 +18932,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     f.date.setAttribute("aria-describedby",[f.date.getAttribute("aria-describedby"),periodHint.id].filter(Boolean).join(" "));
     const updatePeriod=()=>{
       if(reversal)syncSlipWeekday(f.date);
-      const review=tradeDateReview(db.finance.closedPeriods,
+      const review=tradeDateReview(entryPeriods(),
         reversal?.party_id??payload.party??f.party?.value,reversal?.kind??f.kind?.value,
         f.date.value,f.date.min,!!reversal);
       const {period}=review;
@@ -19449,6 +19469,9 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     const needsBook=op==="settle"||op==="add"&&isCash();
     const {historyDb,priceEntries,error:historyError}=tradeOpeningHistory(db,entries,!needsBook&&entrySnapshot);
     if(historyError)return missingSource(historyError);
+    // Date shortcuts, the numeric editor and native validity all read the
+    // register's periods. Adopt the validated copy/F9 check, including reopen.
+    if(historyDb!==db)db.finance.closedPeriods=historyDb.finance.closedPeriods;
     const allowStock=draft&&!needsBook&&!source&&!shipment&&canMove()&&
       (!connected||r.sku_id&&!r.movement_id&&!r.balju_line&&!r.balju_link);
     const initial=choices.includes(preset)?preset:choices[0];
@@ -20954,27 +20977,27 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     const dateChoice=()=>{
       const f=form.elements;
       if(canResetTradeDate){
-        const choice=closedDateChoice(db.finance.closedPeriods,f.party.value,f.kind.value,f.date.value,kstDate());
-        if(copyDate&&!choice)return copiedTradeDateChoice(db.finance.closedPeriods,r,f.party.value,f.kind.value,f.date.value,kstDate());
+        const choice=closedDateChoice(entryPeriods(),f.party.value,f.kind.value,f.date.value,kstDate());
+        if(copyDate&&!choice)return copiedTradeDateChoice(entryPeriods(),r,f.party.value,f.kind.value,f.date.value,kstDate());
         if(choice!==undefined)return choice;
       }
       if(lastDay)return carried&&f.date.value===lastDay?
         {text:"이 장부의 직전 입력일입니다.",label:"오늘로 변경",value:kstDate()}:null;
       if(creditDateLimit){
         if(!f.date.validity.rangeUnderflow||latestActivity>kstDate()||
-            closedTradePeriod(db.finance.closedPeriods,r.party_id,f.kind.value,latestActivity))return null;
+            closedTradePeriod(entryPeriods(),r.party_id,f.kind.value,latestActivity))return null;
         return {text:"실제 반품일이 "+latestActivity+"인 경우에만 변경하세요.",label:"마지막 연결 거래일로 변경",value:latestActivity};
       }
       if(op==="credit"&&(journalDay||!recoveries.length)){
         const carriedDay=journalDay&&f.date.value===journalDay;
         if(carriedDay||f.date.validity.rangeUnderflow)
-          return journalReturnDateChoice(db.finance.closedPeriods,payload.party,f.kind.value,f.date.value,f.date.min,kstDate(),r.trade_date);
+          return journalReturnDateChoice(entryPeriods(),payload.party,f.kind.value,f.date.value,f.date.min,kstDate(),r.trade_date);
       }
       if(journalDay)return f.date.value===journalDay?
         {text:"일일 거래내역에서 선택한 날짜입니다.",label:"오늘로 변경",value:kstDate()}:null;
       const move=shipment||recoveries.find(m=>m.action_id===f.movement.value);
       return movementDateChoice(move,f.date.value,f.date.min,f.date.max,
-        db.finance.closedPeriods,payload.party??f.party?.value,f.kind.value);
+        entryPeriods(),payload.party??f.party?.value,f.kind.value);
     };
     if(dateHint)dateHint.querySelector("button").onclick=()=>{
       const choice=dateChoice();
@@ -22750,7 +22773,17 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         const reload=form.querySelector("[data-return-reload]");
         if(returnRechecks.has(reload))recheckReturn={reload,message:err.message};
       }
-      const line=!categoryConflict&&data.extraItems&&/^(\d+)번째 품목 · /.exec(err.message);
+      const rejected=rejectedTradeDay(err,data,entries);
+      if(rejected&&dialog.open&&form.querySelector("[data-closed-period]")){
+        const date=form.elements.date;
+        rejectedDays.set(date,{base:db.finance.closedPeriods,periods:[...(entryPeriods()||[]),rejected]});
+        form.oninput();
+        if(form.querySelector("[data-closed-period]:not([hidden])")){
+          $("moneyError").textContent="";
+          date.focus();
+        }
+      }
+      const line=!rejected&&!categoryConflict&&data.extraItems&&/^(\d+)번째 품목 · /.exec(err.message);
       if(line&&Number(line[1])>=1&&Number(line[1])<=data.extraItems.length+1)
         failedLine={index:Number(line[1])-1,message:err.message};
       // Disabling Save can drop keyboard focus outside the open draft.
