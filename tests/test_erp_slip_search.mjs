@@ -6807,6 +6807,12 @@ import {slipButtonStep} from "../static/erp/ledger.js";
     const charge={...goods,costType:{value:"fee"},sku:{disabled:true}};
     assert.equal(directSlipStep(key,"party",goods),"sku");
     assert.equal(quickSlipStep(key,"sku",goods),"memo");
+    const movement={...picked,kind:{value,dataset:{movementEntry:"true"}},party:{value:"P"},manualStock:{value:""}};
+    for(const [from,to] of [["kind","party"],["party","sku"],["slipCategory","manualStock"],["manualStock","reference"]])
+      assert.equal(directSlipStep(key,from,movement),to);
+    assert.equal(directSlipStep(key,"slipCategory",{...movement,manualStock:{disabled:true}}),"reference");
+    assert.equal(directSlipStep(key,"party",{...movement,party:{value:""}}),undefined);
+    assert.equal(directSlipStep(key,"memo",{...movement,slipCategory:null,paymentMethod:null}),"manualStock");
     const locked={...goods,memo:{value:"고정 적요",readOnly:true}};
     assert.equal(quickSlipStep(key,"sku",locked),"qty");
     assert.equal(quickSlipStep(key,"date",{...locked,party:{value:"P",disabled:true}}),"qty");

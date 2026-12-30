@@ -2951,8 +2951,15 @@ export function quickSlipStep(e,name,fields,linked=false){
 // these inputs must never trigger the browser's implicit form submission.
 export function directSlipStep(e,name,fields){
   if(e.key!=="Enter"||!plainEntryKey(e))return;
-  // Esc from the book returns to the trade selector. Resume the same
-  // path as Enter on the book, without accepting an empty selection.
+  // Movement entry starts with the trade side. Enter reviews the party again
+  // after Esc, even when the stock ledger already supplied a party.
+  const movement=fields.kind?.dataset?.movementEntry==="true";
+  if(movement){
+    if(name==="kind"&&fields.party&&!fields.party.disabled)return "party";
+    if(name==="party"&&!fields.costType&&fields.party?.value&&fields.sku&&!fields.sku.disabled)return "sku";
+    if(name==="slipCategory")return fields.manualStock&&!fields.manualStock.disabled&&!fields.manualStock.hidden?"manualStock":"reference";
+    if(name==="manualStock"&&fields.manualStock&&!fields.manualStock.disabled)return "reference";
+  }
   if(name==="kind"){
     const kind=fields.kind;
     if(!kind||kind.disabled||kind.hidden||!(kind.options?.length>1))return;
@@ -2990,7 +2997,7 @@ export function directSlipStep(e,name,fields){
       if(field&&!field.disabled&&!field.readOnly&&!field.hidden&&field.validity?.valid===false)return key;
     }
   }
-  const order=["qty","price","tax","memo","slipCategory","paymentMethod",...returnReviewFields(fields),"reference"];
+  const order=["qty","price","tax","memo","slipCategory","paymentMethod",...(movement?["manualStock"]:returnReviewFields(fields)),"reference"];
   const index=order.indexOf(name);
   if(index<0||(index>3&&!selectedTradeCategory(name,fields)))return;
   return order.slice(index+1).find(key=>{
@@ -19871,7 +19878,9 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     const copyCharge=copying&&!needsBook&&!multiCopy?copiedChargeSummary(r):"";
     const copyReview=copying&&!needsBook&&!multiCopy;
     const canResetTradeDate=(direct||copyDate)&&!connected&&!needsBook;
-    const protectInput=manual||quickPayment||copyDate||statementCopy||Boolean(shipment||source);
+    // Movement entry stays a single stock-ledger slip, with the same keyboard protection as manual entry.
+    const movementEntry=Boolean(fromMoves)&&op==="add";
+    const protectInput=movementEntry||manual||quickPayment||copyDate||statementCopy||Boolean(shipment||source);
     const journalDay=direct&&view.journalEntry&&!quickDay&&view.journalDay;
     const regular=direct&&!connected&&!view.journalEntry&&!quickDay&&!copying;
     const lastDay=regular&&view.lastManual?.savedOn===kstDate()&&
@@ -19961,7 +19970,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       const total=op==="credit"?"":editable&&!needsBook?
         '<div class="lineAmounts"><small data-line-breakdown hidden></small><p id="gross"></p>'+zeroTax+'<button type="button" id="calculateAmounts" aria-haspopup="dialog" aria-keyshortcuts="F4" title="수량·단가·세액 칸에서 F4로 계산"></button></div>':
         '<p id="gross"></p>';
-      const referenceLast=manual||quickDay||shipment||source||copyDate||statementCopy;
+      const referenceLast=movementEntry||manual||quickDay||shipment||source||copyDate||statementCopy;
       const sourceTotal=source?'<div class="totalCheck" data-source-check><strong></strong><small></small><div role="status"></div></div>':"";
       const memoField=field("memo","품목 · 적요","text",shipment?shipment.line_ref:connected?r.memo:"",160);
       const memo=direct?'<div class="memoEntry">'+memoField+
@@ -20051,8 +20060,8 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       }
       if(copying&&entries.has(r.id))html+=reviewHistoryLink(entries.get(r.id),"복사 원본 이력");
       if(protectInput&&!quickDay)html+='<small class="slipKeys">금액·적요에서 Enter로 다음 칸 이동　·　전표번호에서 Enter로 입력 내용 확인</small>';
-      if(direct)html+='<small class="slipKeys" data-slip-buttons>저장 버튼에서 <span>← 연속 저장 · </span>→ 닫기로 이동</small>';
-      if(!direct&&protectInput)html+='<small class="slipKeys">Ctrl+Enter 초안 저장　·　Shift+Enter 저장 버튼으로 이동</small>';
+      if(direct||movementEntry)html+='<small class="slipKeys" data-slip-buttons>저장 버튼에서 <span>← 연속 저장 · </span>→ 닫기로 이동</small>';
+      if(!direct&&!movementEntry&&protectInput)html+='<small class="slipKeys">Ctrl+Enter 초안 저장　·　Shift+Enter 저장 버튼으로 이동</small>';
       if(quickDay&&direct&&op==="add"&&!needsBook)
         html+='<small class="slipKeys">F6 거래일 입력　·　<span data-quick-item-keys>F7 거래처 찾기</span>　·　거래 구분 칸에서 F8 매입·매출 전환　·　숫자 키패드 + 명세 미리보기</small>';
       if(quickDay)html+='<small class="slipKeys">숫자 칸 전체 선택 시 ← → 칸 이동　·　↑ ↓ 값 유지</small>';
@@ -20928,7 +20937,8 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       qty.closest("label").after(hint,stockHint);
     }
     $("moneySubmit").textContent=action;
-    bindDraftControls(draft,protectInput,bookFirst||op==="settle"||(Boolean(source)&&op==="add"),manual&&op==="add");
+    if(movementEntry)form.elements.kind.dataset.movementEntry="true";
+    bindDraftControls(draft,protectInput,movementEntry||bookFirst||op==="settle"||(Boolean(source)&&op==="add"),movementEntry||(manual&&op==="add"));
     if(form.querySelector("[data-quick-item-keys]")){
       const dateButton=form.querySelector("[data-date-digits]");
       const partyButton=form.elements.party.closest(".entryBook").querySelector("button");
@@ -20960,7 +20970,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         if(resumeAfterDate(f.date))return;
         // On a new batch line the party is locked, but the item still needs selection.
         const pendingItem=pendingSlipItem(f.sku)?f.sku:null;
-        const next=[f.book,f.party,f.movement,pendingItem,f.qty,f.price,f.tax,f.memo].find(field=>
+        const next=[movementEntry?f.kind:null,f.book,f.party,f.movement,pendingItem,f.qty,f.price,f.tax,f.memo].find(field=>
           field&&!field.disabled&&!field.readOnly);
         next?.focus();
       };
