@@ -2869,7 +2869,30 @@ assert.equal(itemDescription("   ","",true,"뚜껑"),null);
   assert.equal(categoryPrefix([budget],"택"),budget);
   console.log("PASS voucher category prefix uses one active memo first, then one budget");
 }
-import {paymentBookOptions,paymentBookIssue,paymentBookReset} from "../static/erp/ledger.js";
+import {paymentBookOptions,paymentBookIssue,paymentBookReset,plannedBookLookup} from "../static/erp/ledger.js";
+{
+  for(const planBook of ["","B1"]){
+    const values={kind:"sale",party:"P1",date:"2026-12-01",paymentMethod:"cash",planBook,memo:"note"};
+    const fields=Object.fromEntries(Object.entries(values).map(([key,value])=>[key,{value}]));
+    fields.date.validity={valid:true};
+    const current=plannedBookLookup(fields);
+    fields.memo.value="changed";
+    assert.equal(current(),true);
+    for(const key of ["kind","party","date","paymentMethod","planBook"]){
+      fields[key].value="other";
+      assert.equal(current(),false,key);
+      fields[key].value=values[key];
+    }
+    for(const key of ["planBook","paymentMethod"]){
+      fields[key].disabled=true;
+      assert.equal(current(),false,key);
+      fields[key].disabled=false;
+    }
+    fields.date.validity.valid=false;
+    assert.equal(current(),false);
+  }
+  console.log("PASS payment selection and clearing require the same trade context and current book");
+}
 {
   const books=[{id:"a",feed:"linked",opening_date:"2026-01-05"},{id:"b",feed:"linked",opening_date:"2026-01-02"}];
   assert.equal(paymentBookIssue([],"credit","2026-01-01"),null);

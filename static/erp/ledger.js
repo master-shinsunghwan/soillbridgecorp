@@ -1452,6 +1452,15 @@ export function plannedBookChoices(books,method,day,current){
   return current?paymentBooks(books,method,"").filter(book=>book.id===current):[];
 }
 
+// F12 results belong to the trade that opened the picker, even when
+// another party or payment method happens to offer the same book IDs.
+export function plannedBookLookup(fields){
+  const keys=["kind","party","date","paymentMethod","planBook"];
+  const values=keys.map(key=>fields[key].value);
+  return ()=>!fields.planBook.disabled&&!fields.paymentMethod.disabled&&
+    fields.date.validity.valid&&keys.every((key,i)=>fields[key].value===values[i]);
+}
+
 // A book's opening date is a limit, never a replacement for the entered date.
 export function paymentBookReset(book,day){
   const reason=cashOpeningHint(day,book?.opening_date);
@@ -15839,10 +15848,17 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         return;
       }
       const current=field.value;
+      const stillCurrent=field.name==="planBook"?plannedBookLookup(form.elements):null;
       findLedgerRow(options,current,cash?"cash":"party",db.actor,(id,{favorite=false}={})=>{
         const clear=field.name==="planBook"&&id===""&&current&&field.value===current;
         if(!field.isConnected||field.disabled||!dialog.open||writing||(!id&&!clear)||
             !Array.from(field.options).some(o=>o.value===id&&!o.disabled))return;
+        if(stillCurrent&&!stillCurrent()){
+          const hint=form.querySelector("[data-payment-hint]");
+          if(hint&&form.elements.party.value&&form.elements.date.validity.valid)
+            hint.textContent="입력 내용이 변경되어 장부 선택을 적용하지 않았습니다. 다시 찾아주세요. (F12)";
+          return;
+        }
         field.value=id;
         field.dispatchEvent(new Event("input",{bubbles:true}));
         field.dispatchEvent(new Event("change",{bubbles:true}));
@@ -17800,7 +17816,11 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       const target=manualPaymentTarget(f,single);
       for(const [field,show] of shortcuts)show(field===target);
       const split=single&&target===single;
-      if(planning&&previousParty!==f.party.value){
+      const changedParty=planning&&previousParty!==f.party.value;
+      const changedMethod=previous&&previous.split("/")[0]!==method.value;
+      const cleared=planning&&book.value&&(changedParty||changedMethod)?
+        (changedParty?"거래처":"결제방법")+" 변경으로 결제장부 선택을 해제했습니다. ":"";
+      if(changedParty){
         previousParty=f.party.value;
         previous="";
         book.value="";
@@ -17823,7 +17843,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         retry.hidden=true;
         if(previous!=="party")book.innerHTML='<option value="">거래처 먼저 선택</option>';
         previous="party";
-        hint.textContent="거래처를 먼저 선택한 뒤 결제장부를 찾으세요.";
+        hint.textContent=cleared+"거래처를 먼저 선택한 뒤 결제장부를 찾으세요.";
         return;
       }
       // An incomplete date is common while typing. Preserve a manual choice
@@ -17835,7 +17855,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         if(!pendingDate&&book.value&&hint.textContent!==readyHint)hint.textContent=readyHint;
         return;
       }
-      const keep=previous&&previous.split("/")[0]!==method.value?"":book.value;
+      const keep=changedMethod?"":book.value;
       previous=key;
       const available=planning?plannedBookChoices(books,method.value,pendingDate?"":f.date.value,keep):
         paymentBooks(books,method.value,f.date.value);
@@ -17849,7 +17869,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         primary.hidden=!preferred||!!book.value;
       }
       if(pendingDate){
-        hint.textContent=(reset?reset+" ":"")+"거래일을 먼저 확인하세요. 결제장부 선택과 예상 잔액 확인은 날짜를 입력한 뒤 가능합니다.";
+        hint.textContent=cleared+(reset?reset+" ":"")+"거래일을 먼저 확인하세요. 결제장부 선택과 예상 잔액 확인은 날짜를 입력한 뒤 가능합니다.";
         retry.hidden=false;
         retry.textContent="거래일 확인";
         retry.onclick=()=>f.date.focus();
@@ -17858,12 +17878,12 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       retry.hidden=available.length>0;
       if(!available.length){
         const issue=paymentBookIssue(books,method.value,f.date.value);
-        hint.textContent=reset?reset+" "+issue.message:issue.message;
+        hint.textContent=cleared+(reset?reset+" ":"")+issue.message;
         retry.textContent=issue.target==="date"?"거래일 확인":"결제방법 다시 선택";
         retry.onclick=()=>f[issue.target].focus();
         return;
       }
-      hint.textContent=reset?reset+" 거래일을 확인하거나 다른 장부를 선택하세요.":readyHint;
+      hint.textContent=cleared+(reset?reset+" 거래일을 확인하거나 다른 장부를 선택하세요.":readyHint);
     };
   }
   function updateCashDate(hint,original,party,label="원거래일",lastUndo){
