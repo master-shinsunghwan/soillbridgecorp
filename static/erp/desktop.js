@@ -3385,7 +3385,7 @@ export function journalReportRows(rows,products,{scope,order,kind,vouchers,itemS
 
 // The activity stream is already in effective date / decision order (newest first).
 // One book at a time: cash, or receivables less payables for a single party code.
-export function inOutRows(records,{cash,book,from="",to="",carry=true}){
+export function inOutRows(records,{cash,book,from="",to="",carry=true,verify=false}){
   const trades=new Map(itemKinds.map(kind=>[kind,{net:0n,tax:0n}]));
   const groups=new Map(),lines=[];
   let opening=carry&&cash&&(!to||book.opening_date<=to)?BigInt(book.opening):0n;
@@ -3393,9 +3393,11 @@ export function inOutRows(records,{cash,book,from="",to="",carry=true}){
   for(let i=records.length-1;i>=0;i--){
     const r=records[i];
     if(r.state!=="posted"||(cash?r.book_id:r.party_id)!==book.id||to&&r.effective_on>to)continue;
+    if(!carry&&from&&r.effective_on<from)continue;
+    if(verify&&!journalSides(r))return null;
     const change=cash?BigInt(r.cash):BigInt(r.ar)-BigInt(r.ap);
     if(from&&r.effective_on<from){
-      if(carry)opening+=change;
+      opening+=change;
       continue;
     }
     const account=accounts[r.kind]||"기타";
@@ -3456,6 +3458,18 @@ export function inOutCell(title,value,trade=false){
   return `<td data-label="${esc(title)}"${attr}>${text}</td>`;
 }
 
+// A group restricts the printed details, never the book's running balance.
+export function inOutDetail(report,group){
+  if(group&&!report.groups.some(g=>g.account===group))return null;
+  const lines=group?report.lines.filter(x=>x.account===group):report.lines;
+  let increase=0n,decrease=0n;
+  for(const line of lines){
+    increase+=line.dr;
+    decrease+=line.cr;
+  }
+  return {lines,increase,decrease};
+}
+
 export function inOutStatus(db,view,source,focused){
   if(!db.finance||document.querySelector("dialog[open]"))return;
   const modal=document.createElement("dialog");
@@ -3466,7 +3480,8 @@ export function inOutStatus(db,view,source,focused){
   const entries=new Map(db.finance.entries.map(r=>[r.id,r]));
   const records=db.finance.activity.map(a=>({...entries.get(a.id),...a}));
   const cash=source==="cash"||source==="journal"&&(focused?.book_id||!parties.length);
-  const initial=source==="journal"?(cash?focused?.book_id:focused?.party_id):view.scope;
+  const remembered={party:focused?.party_id,cash:focused?.book_id};
+  if(source!=="journal")remembered[source]=view.scope;
   modal.innerHTML=`<form class="buttons">
     <label>장부 구분<select name="mode"><option value="party">거래처원장</option><option value="cash">입출금 장부</option></select></label>
     <label>조회 장부<select name="scope"></select></label>
@@ -3474,7 +3489,10 @@ export function inOutStatus(db,view,source,focused){
     <label>시작일<input name="from" type="date" max="${today}" value="${esc(view.from)}"></label>
     <label>종료일<input name="to" type="date" max="${today}" value="${esc(view.to)}"></label>
     <div><button type="button" data-accounting aria-controls="ioResults">회계보기</button>
-      <button type="button" data-close>닫기</button><button class="primary" type="submit">인쇄</button></div>
+      <button type="button" data-close>닫기</button>
+      <select name="printScope" aria-label="인쇄 범위">
+        <option value="all">집계 + 내역</option><option value="summary">집계만</option><option value="detail">거래내역만</option>
+      </select><button class="primary" type="submit">인쇄</button></div>
     </form><section id="ioResults"></section>`;
   document.body.append(modal);
   const form=modal.querySelector("form"),f=form.elements,body=modal.querySelector("section");
@@ -3483,14 +3501,20 @@ export function inOutStatus(db,view,source,focused){
   f.mode.value=cash?"cash":"party";
   f.carry.checked=view.inOutCarry??true;
   let group="",accounting=false;
-  function directory(id){
+  function directory(){
+    const id=remembered[f.mode.value];
     const money=f.mode.value==="cash",items=money?books:parties;
     f.scope.replaceChildren();
     for(const p of items){
       const side=({purchase:"매입처",sale:"매출처"})[p.trade_side]||"미분류";
       f.scope.add(new Option(money?p.name:p.name+" · "+p.code+" · "+side,p.id));
     }
-    if(items.some(p=>p.id===id))f.scope.value=id;
+    if(id!=null){
+      const exists=items.some(p=>p.id===id);
+      if(!exists)f.scope.add(new Option("조회 장부 선택",""));
+      f.scope.value=exists?id:"";
+    }
+    remembered[f.mode.value]=f.scope.value;
   }
   const table=(titles,rows,cls,tradeColumn=-1)=>`<div><table class="${cls}"><thead><tr>${titles.map(h=>"<th>"+h+"</th>").join("")}</tr></thead>
     <tbody>${rows.map(row=>"<tr>"+row.map((v,i)=>inOutCell(titles[i],v,i===tradeColumn)).join("")+"</tr>").join("")}</tbody></table></div>`;
@@ -3498,19 +3522,24 @@ export function inOutStatus(db,view,source,focused){
   function draw(){
     print.disabled=true;
     const cash=f.mode.value==="cash",book=(cash?books:parties).find(p=>p.id===f.scope.value);
-    if(!book){body.textContent="조회할 장부가 없습니다.";return;}
+    if(!book){body.textContent=f.scope.options.length>1?"조회할 장부를 선택하세요.":"조회할 장부가 없습니다.";return;}
     const from=f.from.value,to=f.to.value,carry=f.carry.checked;
     if(!form.checkValidity()||from&&to&&from>to){body.textContent="오늘까지의 조회 기간을 확인하세요.";return;}
     if(cash&&to&&book.opening_date>to){body.textContent="장부 개설일 이전입니다.";return;}
-    const s=inOutRows(records,{cash,book,from,to,carry});
-    const detail=group?s.lines.filter(x=>x.account===group):s.lines;
+    const s=inOutRows(records,{cash,book,from,to,carry,verify:true});
+    if(!s){body.textContent="장부 증감과 전표 금액이 일치하지 않습니다. 선택 기간과 이월 거래를 확인하세요.";return;}
+    const selected=inOutDetail(s,group);
+    if(!selected){body.textContent="선택한 구분을 다시 확인하세요.";return;}
+    const {lines:detail,increase,decrease}=selected;
+    modal.dataset.ioPrint=f.printScope.value;
     const summary=[["전체",s.lines.length,s.debit,s.credit,s.debit-s.credit],
       ...s.groups.map(g=>[inOutGroupName(g,accounting),g.count,g.debit,g.credit,g.debit-g.credit])];
     const groupName=inOutGroupName(s.groups.find(g=>g.account===group),accounting);
     const columns=inOutColumns(cash,accounting);
     const title=f.scope.selectedOptions[0].text;
     body.innerHTML=`<h2>${esc(title)} 입출현황</h2>
-      <p>${esc(from||"처음")} ~ ${esc(to||today)}　·　확정 전체 기준 (검색어·열 필터 제외)　·　원</p>
+      <p>${esc(from||"처음")} ~ ${esc(to||today)}　·　${carry?"이월·기초 포함":"이월·기초 제외"}　·　확정 거래 기준 (검색어·열 필터 제외)　·　원</p>
+      <div class="ioSummaryBlock">
       <div class="ioBalance"><span>${carry?"이월·기초":"이월 제외"}　${amount(s.opening)}</span>
         <span>입금합계　${amount(s.income)}</span><span>출금합계　${amount(s.expense)}</span>
         <b>${carry?(cash?"장부 잔액":"미수 − 미지급"):"기간 증감"}　${amount(s.balance)}</b></div>
@@ -3521,12 +3550,17 @@ export function inOutStatus(db,view,source,focused){
         <p>순매출은 매출에서 반입을, 순매입은 매입에서 반출을 뺀 금액입니다. 환불·이월 정산은 중복 차감하지 않습니다.</p>`}
       <p>${columns.note} 취소는 반대 방향으로 반영합니다.</p>
       ${table([columns.group,"건수",columns.increase,columns.decrease,"증감"],summary,"ioAccounts")}
+      </div>
+      <div class="ioDetailBlock">
       <h3>${esc(groupName)} 거래내역 · ${detail.length}건</h3>
+      <p class="ioDetailSum">내역 합계　${columns.increase} ${amount(increase)}　${columns.decrease} ${amount(decrease)}　증감 ${amount(increase-decrease)}</p>
       ${detail.length?table(["거래일",columns.group,"적요","전표번호",columns.increase,columns.decrease,carry?"장부 잔액":"누적 증감"],
         detail.map(({r,account,dr,cr,balance})=>[r.effective_on,accounting?account:r.kind,
           (r.factor<0?"취소 ":"")+(accounting?kinds[r.kind]+" · ":"")+(r.memo||""),
           r.reference,dr,cr,balance]),"ioDetails",accounting?-1:1):"<p>해당 기간의 확정 거래가 없습니다.</p>"}
-      <p>${columns.group}을 선택하면 해당 내역만 표시합니다. 잔액과 합계는 선택한 장부 전체 기준입니다.</p>`;
+      <p>${carry?"장부 잔액":"누적 증감"}은 선택한 장부 전체 기준입니다. 내역 합계는 위에 표시된 거래만 포함합니다.</p>
+      </div>
+      <p class="ioHelp">${columns.group}을 선택하면 해당 내역만 표시합니다. 집계는 선택한 장부 전체 기준입니다.</p>`;
     body.querySelectorAll(".ioAccounts tbody tr").forEach((tr,i)=>{
       const key=i?s.groups[i-1].account:"";
       const button=document.createElement("button");
@@ -3549,14 +3583,15 @@ export function inOutStatus(db,view,source,focused){
   };
   form.onchange=e=>{
     if(e.target===f.mode)directory();
+    if(e.target===f.scope)remembered[f.mode.value]=f.scope.value;
     if(e.target===f.carry)view.inOutCarry=f.carry.checked;
-    group="";
+    if(e.target!==f.carry&&e.target!==f.printScope)group="";
     draw();
   };
   form.onsubmit=e=>{e.preventDefault();draw();if(!print.disabled)window.print();};
   form.querySelector("[data-close]").onclick=()=>modal.close();
   modal.onclose=()=>modal.remove();
-  directory(initial);
+  directory();
   draw();
   modal.showModal();
 }

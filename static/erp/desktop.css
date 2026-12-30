@@ -1229,6 +1229,9 @@ body:has(#daybook:not([hidden])) #moneyTitle{position:sticky;top:0;z-index:1}
 @media screen and (max-width:760px){
  #tradePreview.periodCash tr td:first-child{font-weight:600}
 }
+#tradePreview.inOutStatus .buttons select[name="printScope"]{width:8em;max-width:100%;margin:0}
+#tradePreview.inOutStatus .ioDetailSum{font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+#tradePreview.inOutStatus .ioDetailSum strong{display:inline-block;white-space:normal}
 #tradePreview.inOutStatus .carry{display:flex;gap:8px;align-items:center;align-self:center}
 #tradePreview.inOutStatus .carry input{width:17px;height:17px;min-height:0}
 #tradePreview.inOutStatus .ioBalance{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px 12px;padding:10px 12px;background:var(--selected);color:var(--green);margin-bottom:8px;overflow-wrap:anywhere}
@@ -1261,6 +1264,10 @@ body:has(#daybook:not([hidden])) #moneyTitle{position:sticky;top:0;z-index:1}
  #tradePreview.inOutStatus .ioDetails :is(td[data-label="적요"],td[data-label="전표번호"]){grid-column:1/-1}
 }
 @media print{
+ #tradePreview.inOutStatus[data-io-print="detail"] .ioSummaryBlock,
+ #tradePreview.inOutStatus[data-io-print="summary"] .ioDetailBlock,
+ #tradePreview.inOutStatus .ioHelp{display:none}
+ #tradePreview.inOutStatus .ioDetailSum{break-after:avoid}
  #tradePreview.inOutStatus :is(h2,.ioBalance,.ioTrades,.ioAccounts button){color:black;background:white}
  #tradePreview.inOutStatus .ioAccounts button{border:none;padding:0;white-space:normal;height:auto;min-height:0}
  #tradePreview.inOutStatus :is(.ioBalance,.ioTrades){font-size:9pt;break-inside:avoid}

@@ -457,7 +457,7 @@ import {slipMemoCell} from "../static/erp/desktop.js";
   assert.equal(slipMemoCell({memo:"<b>"}),"&lt;b&gt;");
   console.log("PASS show full memo from 18 characters without rendering markup");
 }
-import {journalRow, journalOrderRow, journalSides, journalLinks, slipAccountIndex, orderDayRows, matchesColumns, columnRow, setPeriod, tradePeriods, chartValue, tradeChartYears, dayPrintScope} from "../static/erp/desktop.js";
+import {journalRow, journalOrderRow, journalSides, journalLinks, slipAccountIndex, orderDayRows, matchesColumns, columnRow, setPeriod, tradePeriods, chartValue, tradeChartYears, inOutRows, inOutDetail, dayPrintScope} from "../static/erp/desktop.js";
 {
   const entry={id:1,kind:"sale_return",party:"고객",memo:"<img>",reference:"R&1",gross:6514,tax:592,factor:1};
   const html=()=>journalOrderRow({entry,label:"<고객>",line:journalRow(entry)});
@@ -534,6 +534,25 @@ import {journalRow, journalOrderRow, journalSides, journalLinks, slipAccountInde
   assert.equal(chartValue(-26056n,4),"-2.6056");
   assert.equal(chartValue(0n,4),"0");
   console.log("PASS chart date choices include leap days and reject impossible activity dates");
+}
+{
+  const source={groups:[{account:"매출",kinds:new Set(["sale","sale_return"])}],
+    lines:[{account:"매출",dr:32570n,cr:0n,balance:32570n},{account:"외상매출",dr:0n,cr:1000n,balance:31570n},
+      {account:"매출",dr:0n,cr:6514n,balance:25056n}]};
+  const selected=inOutDetail(source,"매출");
+  assert.deepEqual(selected.lines,[source.lines[0],source.lines[2]]);
+  assert.equal(selected.lines.at(-1).balance,25056n);
+  assert.deepEqual([selected.increase,selected.decrease],[32570n,6514n]);
+  assert.equal(inOutDetail(source,"").decrease,7514n);
+  assert.equal(inOutDetail(source,"이전 장부"),null);
+  assert.deepEqual(inOutDetail({groups:[],lines:[]},""),{lines:[],increase:0n,decrease:0n});
+  const opts={cash:false,book:{id:1},from:"2026-03-02",verify:true};
+  const row={state:"posted",party_id:1,kind:"sale",tax:10,credit_amount:0,factor:1,gross:110,ar:110,ap:0,cash:0,effective_on:opts.from};
+  const invalid={...row,ar:111,effective_on:"2026-03-01"};
+  assert.equal(inOutRows([row,invalid],opts),null);
+  assert.equal(inOutRows([row,invalid],{...opts,carry:false}).balance,110n);
+  assert.equal(inOutRows([row,{...invalid,party_id:2}],opts).balance,110n);
+  console.log("PASS selected status subtotals exclude other groups while retaining book-wide running balances");
 }
 
 {
