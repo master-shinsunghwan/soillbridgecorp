@@ -1478,7 +1478,7 @@ import {manualOrderRows,sortManualOrder,manualQuantityReview,manualQuantityParts
   console.log("PASS manual item order keeps original rows, units, stock, quotes, stable ties and missing tax apart from zero");
 }
 
-import {quickHistoryItem,quickItemBreakdown,quickHistoryStock,quickPrivateReview,quickHistoryOrigin,quickHistoryPayment,quickHistoryError,quickHistoryMonth,quickRevisionData,quickRevisionPayment,quickRevisionBalanceError,quickDraftReviewError,revisionDescriptionError,reportRow} from "../static/erp/ledger.js";
+import {quickHistoryItem,quickItemBreakdown,quickHistoryStock,quickPrivateReview,quickHistoryOrigin,quickHistoryPayment,quickHistoryError,quickHistoryMonth,quickHistoryPeriods,quickHistoryShifts,quickRevisionData,quickRevisionPayment,quickRevisionBalanceError,quickDraftReviewError,revisionDescriptionError,reportRow} from "../static/erp/ledger.js";
 {
   const book={id:"b",name:"본사 금고",balance:"10000",opening_date:"2026-01-01"};
   const source={id:"s",quick_entry:true,quick_editable:true,state:"draft",author:5,kind:"sale",trade_date:"2026-12-30",
@@ -1796,6 +1796,52 @@ import {quickHistoryItem,quickItemBreakdown,quickHistoryStock,quickPrivateReview
   for(const bad of ["",null,"2026-02-29","2026-12-31","2027-01-01"])
     assert.equal(quickHistoryMonth(bad,today),null);
   console.log("PASS quick history month uses its start date and stops at today");
+}
+{
+  const periods=(day,prior)=>Object.fromEntries(quickHistoryPeriods(day,prior).map(({key,from,to})=>[key,[from,to]]));
+  assert.deepEqual(periods("2026-02-29"),{});
+  const jan=periods("2026-01-01");
+  assert.deepEqual(jan.yesterday,["2025-12-31","2025-12-31"]);
+  assert.deepEqual(jan.week,["2025-12-28","2026-01-01"]);
+  assert.deepEqual(jan.lastWeek,["2025-12-21","2025-12-27"]);
+  assert.deepEqual(jan.lastMonth,["2025-12-01","2025-12-31"]);
+  assert.deepEqual(jan.lastYear,["2025-01-01","2025-12-31"]);
+  assert.equal(jan.q2,undefined);
+  assert.equal(jan.h2,undefined);
+  const leap=periods("2024-03-03");
+  assert.deepEqual(leap.lastWeek,["2024-02-25","2024-03-02"]);
+  assert.deepEqual(leap.week,["2024-03-03","2024-03-03"]);
+  assert.deepEqual(leap.lastMonth,["2024-02-01","2024-02-29"]);
+  const prior={from:"2025-11-25",to:"2025-12-01"};
+  const ranges=periods("2026-12-30",prior);
+  assert.deepEqual(ranges.previous,[prior.from,prior.to]);
+  assert.deepEqual(ranges.q3,["2026-07-01","2026-09-30"]);
+  assert.deepEqual(ranges.q4,["2026-10-01","2026-12-30"]);
+  assert.deepEqual(ranges.h1,["2026-01-01","2026-06-30"]);
+  assert.deepEqual(ranges.h2,["2026-07-01","2026-12-30"]);
+  assert.deepEqual(ranges.year,["2026-01-01","2026-12-30"]);
+  for(const bad of [null,{from:"",to:""},{...prior,to:"2026-12-31"},{...prior,to:"2024-12-31"}])
+    assert.equal(periods("2026-12-30",bad).previous,undefined);
+  for(const day of ["2024-02-29","2026-01-01","2026-06-30","2026-07-01","2026-12-30"]){
+    for(const [from,to] of Object.values(periods(day)))assert.ok(from<=to&&to<=day);
+  }
+  assert.deepEqual(ranges.p2,["2026-05-01","2026-08-31"]);
+  console.log("PASS quick history periods honor Sunday weeks, year and leap boundaries, and explicit preview recall");
+  const shift=(from,to,limit="2026-12-30")=>Object.fromEntries(quickHistoryShifts(from,to,limit).map(r=>[r.key,[r.from,r.to]]));
+  const mar=shift("2024-03-31","2024-04-05");
+  assert.deepEqual(mar.backDay,["2024-03-30","2024-04-04"]);
+  assert.deepEqual(mar.forwardDay,["2024-04-01","2024-04-06"]);
+  assert.deepEqual(mar.backWeek,["2024-03-24","2024-03-30"]);
+  assert.deepEqual(mar.forwardWeek,["2024-04-07","2024-04-13"]);
+  assert.deepEqual(mar.backMonth,["2024-02-01","2024-02-29"]);
+  assert.deepEqual(mar.forwardYear,["2025-01-01","2025-12-31"]);
+  const dec=shift("2026-12-26","2026-12-30");
+  assert.deepEqual(dec.forwardWeek,["2026-12-27","2026-12-30"]);
+  for(const k of ["forwardDay","forwardMonth","forwardYear"])assert.equal(dec[k],undefined);
+  assert.deepEqual(shift("2026-11-30","2026-11-30").forwardMonth,["2026-12-01","2026-12-30"]);
+  for(const invalid of ["","2024-02-30","2026-12-31"])assert.deepEqual(shift(invalid,"2026-12-30"),{});
+  assert.deepEqual(shift("2026-06-21","2026-06-20"),{});
+  console.log("PASS F9 day shifts preserve spans and calendar shifts use the start period without future entries");
 }
 {
   const permissions=["erp_finance_view","erp_finance_write"];

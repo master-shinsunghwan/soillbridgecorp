@@ -3610,6 +3610,69 @@ export function quickHistoryMonth(start,today){
   return {from,to:end<today?end:today};
 }
 
+// Dates only, scoped to this ERP window. Opening the report always uses the
+// selected transaction day until the user explicitly recalls a print preview.
+let lastQuickPreview;
+
+export function quickHistoryPeriods(today,previous){
+  if(!tradeWeekday(today))return [];
+  const periods=[];
+  function add(key,label,from,to){
+    if(tradeWeekday(from)&&tradeWeekday(to)&&from<=to&&to<=today)periods.push({key,label,from,to});
+  }
+  if(previous)add("previous","직전 인쇄 미리보기 기간",previous.from,previous.to);
+  const date=new Date(today+"T00:00:00Z");
+  const day=offset=>new Date(date.getTime()+offset*86400000).toISOString().slice(0,10);
+  const sunday=-date.getUTCDay();
+  add("yesterday","어제",day(-1),day(-1));
+  add("week","이번 주 (일~오늘)",day(sunday),today);
+  add("lastWeek","지난주 (일~토)",day(sunday-7),day(sunday-1));
+  const month=Number(today.slice(5,7));
+  function months(key,label,start,count,yearOffset=0){
+    const first=new Date(date);
+    first.setUTCFullYear(date.getUTCFullYear()+yearOffset,start-1,1);
+    if(first>date)return;
+    const last=new Date(first);
+    last.setUTCMonth(first.getUTCMonth()+count,0);
+    add(key,label,first.toISOString().slice(0,10),last>date?today:last.toISOString().slice(0,10));
+  }
+  months("month","이번 달",month,1);
+  months("lastMonth","지난달",month-1,1);
+  for(let i=0;i<4;i++)months("q"+(i+1),"올해 "+(i+1)+"분기",i*3+1,3);
+  for(let i=0;i<3;i++)months("p"+(i+1),"올해 "+(i*4+1)+"~"+(i*4+4)+"월",i*4+1,4);
+  months("h1","올해 상반기",1,6);
+  months("h2","올해 하반기",7,6);
+  months("year","올해",1,12);
+  months("lastYear","지난해",1,12,-1);
+  return periods;
+}
+
+export function quickHistoryShifts(from,to,today){
+  if(!tradeWeekday(from)||!tradeWeekday(to)||!tradeWeekday(today)||from>to||to>today)return [];
+  const steps=[];
+  const start=new Date(from+"T00:00:00Z"),end=new Date(to+"T00:00:00Z");
+  function add(key,label,first,last,clip=true){
+    const a=first.toISOString().slice(0,10),b=last.toISOString().slice(0,10);
+    if(!tradeWeekday(a)||!tradeWeekday(b)||a>today||!clip&&b>today)return;
+    steps.push({key,label,from:a,to:b>today?today:b});
+  }
+  const shift=(date,days)=>new Date(date.getTime()+days*86400000);
+  for(const delta of [-1,1]){
+    const key=delta<0?"back":"forward",label=delta<0?"이전":"다음";
+    add(key+"Day",delta<0?"하루 전으로":"하루 후로",shift(start,delta),shift(end,delta),false);
+    const sunday=shift(start,7*delta-start.getUTCDay());
+    add(key+"Week",label+" 주",sunday,shift(sunday,6));
+    const first=new Date(start),last=new Date(start);
+    first.setUTCMonth(start.getUTCMonth()+delta,1);
+    last.setUTCMonth(start.getUTCMonth()+delta+1,0);
+    add(key+"Month",label+" 달",first,last);
+    first.setUTCFullYear(start.getUTCFullYear()+delta,0,1);
+    last.setUTCFullYear(start.getUTCFullYear()+delta,11,31);
+    add(key+"Year",label+" 연도",first,last);
+  }
+  return steps;
+}
+
 function quickSnapshotError(db,fresh){
   if(!Number.isSafeInteger(db.actor)||db.actor<=0||fresh?.actor!==db.actor||
       !Array.isArray(fresh.permissions)||!fresh.permissions.includes("erp_finance_view")||
@@ -4090,6 +4153,7 @@ function quickHistory(db,day,onSaved,api,report,inputDay){
     <label>시작일<input type="date" name="from" value="${day}" max="${today}" required></label>
     <label>종료일<input type="date" name="to" value="${day}" max="${today}" required></label>
     <label>상태<select name="state"><option value="">전체</option>${opts(Object.entries(labels))}</select></label>
+    ${onSaved?'<select data-history-period aria-label="기간 바로 선택" title="한국 날짜 기준, 오늘까지 조회"></select>':""}
     <button type="button" data-history-input-day hidden title="상태를 유지하고 입력 중인 거래일 하루만 조회">입력 거래일 <time></time></button>
     <button type="button" data-history-today title="상태를 유지하고 거래일을 오늘로 설정">오늘 거래</button>
     <button type="button" data-history-month title="시작일이 속한 달의 첫날부터 말일까지 선택합니다. 이번 달은 오늘까지입니다.">시작일 기준 월 선택</button>
@@ -4101,6 +4165,21 @@ function quickHistory(db,day,onSaved,api,report,inputDay){
   const print=form.querySelector("[type=submit]");
   const reload=form.querySelector("[data-history-refresh]"),status=form.querySelector("[data-history-status]");
   const month=form.querySelector("[data-history-month]");
+  const period=form.querySelector("[data-history-period]");
+  const presets=day=>quickHistoryPeriods(day,lastQuickPreview?.actor===db.actor?lastQuickPreview:null);
+  const shifts=day=>quickHistoryShifts(f.from.value,f.to.value,day);
+  let presetKey;
+  function updatePeriods(day){
+    const key=[day,f.from.value,f.to.value].join("/");
+    if(!period||presetKey===key)return;
+    presetKey=key;
+    const group=(name,items)=>items.length?
+      '<optgroup label="'+name+'">'+opts(items.map(r=>[r.key,r.label]))+'</optgroup>':"";
+    const choices=presets(day);
+    period.innerHTML='<option value="">기간 바로 선택</option>'+
+      opts(choices.filter(r=>r.key==="previous").map(r=>[r.key,r.label]))+
+      group("오늘 기준",choices.filter(r=>r.key!=="previous"))+group("조회 기간 이동",shifts(day));
+  }
   const originalDay=form.querySelector("[data-history-input-day]");
   const validInput=!!tradeWeekday(inputDay)&&inputDay<=today;
   if(validInput)originalDay.querySelector("time").textContent=inputDay;
@@ -4108,6 +4187,7 @@ function quickHistory(db,day,onSaved,api,report,inputDay){
   function draw(restore=false){
     refreshFavorites=null;
     const limit=kstDate();
+    updatePeriods(limit);
     f.from.max=f.to.max=limit;
     originalDay.hidden=!validInput||inputDay>=limit;
     const from=f.from.value,to=f.to.value;
@@ -4329,7 +4409,13 @@ function quickHistory(db,day,onSaved,api,report,inputDay){
     // The parent picker handles its own storage events. onSaved covers local writes.
     if(quickFavoriteChanged(db.actor,true,e.key)||quickFavoriteChanged(db.actor,false,e.key))refreshFavorites?.();
   };
-  form.oninput=()=>draw();
+  form.oninput=e=>{if(e.target!==period)draw();};
+  if(period)period.onchange=()=>{
+    const now=kstDate();
+    const range=[...presets(now),...shifts(now)].find(r=>r.key===period.value);
+    period.value="";
+    if(range)setPeriod(range.from,range.to);
+  };
   function setPeriod(from,to=from){
     f.from.value=from;
     f.to.value=to;
@@ -4341,7 +4427,16 @@ function quickHistory(db,day,onSaved,api,report,inputDay){
   };
   originalDay.onclick=()=>{if(validInput)setPeriod(inputDay);};
   form.querySelector("[data-history-today]").onclick=()=>setPeriod(kstDate());
-  form.onsubmit=e=>{e.preventDefault();draw();if(!print.disabled)window.print();};
+  form.onsubmit=e=>{
+    e.preventDefault();
+    draw();
+    if(print.disabled)return;
+    const requested={actor:db.actor,from:f.from.value,to:f.to.value};
+    window.print();
+    lastQuickPreview=requested;
+    presetKey=null;
+    updatePeriods(kstDate());
+  };
   form.querySelector("[data-close]").onclick=()=>modal.close();
   if(onSaved)window.addEventListener("storage",sync);
   else{
