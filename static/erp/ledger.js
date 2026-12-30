@@ -4178,7 +4178,7 @@ export function quickItemBreakdown(row,finance,positions=null,stockLabel=null){
       if(reserved)body+=amount("초안 배정",reserved);
     }
   }
-  const detail="<dl>"+body+"</dl>";
+  const detail="<dl>"+body+"</dl>"+(linked?originalNotes(source):"");
   // Only the original one-voucher input has a combined total. Separate
   // entries saved at the same time, receipts and returns stay on their line.
   if(linked||!row.voucher_ref)return detail;

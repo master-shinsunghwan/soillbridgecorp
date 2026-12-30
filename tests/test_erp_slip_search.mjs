@@ -1760,6 +1760,22 @@ import {returnPostingIssue,quickHistoryItem,quickHistoryItemLabel,quickItemBreak
   console.log("PASS quick linked draft review checks order identity, pending payments, closing and dated return limits");
   const inspect=(entry,entries=[sale,prior,entry],extra={})=>quickItemBreakdown(entry,snapshot(entries,extra).finance);
   const linked=inspect(ret);
+  const noted={...sale,slip_note:"공통",item_note:"별도",item_memos:["","<상차>","","",""]};
+  const sibling={...noted,id:"s2",balju_line:"A-2",item_memos:["다른행","","","",""]};
+  for(const draft of [ret,receipt]){
+    const view=(patch={},entries=[sibling,noted])=>{
+      const selected={...draft,balju_line:"A-1",item_note:"새전표",...patch};
+      return inspect(selected,[...entries,prior,selected]);
+    };
+    const detail=view();
+    assert.match(detail,/data-original-notes data-internal-note[\s\S]*공통[\s\S]*별도[\s\S]*품목 메모 2.*&lt;상차&gt;/);
+    assert.doesNotMatch(detail,/다른행|새전표|<상차>|<input|<textarea|<select/);
+    for(const change of [{target_id:"s2"},{party_id:"other"},{balju_line:"A-2"},{sku_id:"other"}])
+      assert.doesNotMatch(view(change),/data-original-notes|상차|다른행/);
+    for(const rows of [[noted,noted],[sibling],[{...noted,state:"draft"}],[sale]])
+      assert.doesNotMatch(view({},rows),/data-original-notes|상차|다른행/);
+  }
+  console.log("PASS quick payment and return detail reads only the validated target line's internal notes");
   for(const text of ["S-101","A-1","-26,056원","32,571원","품목별 10원 반올림","-1원","가능 0개","초안 배정"])
     assert.ok(linked.includes(text),text);
   assert.match(linked,/잔여 수량 8개 → 0개 · 잔여 세액 2,368원 → 0원/);
