@@ -1967,6 +1967,10 @@ import {returnPostingIssue,quickHistoryItem,quickItemBreakdown,quickHistoryStock
     {from:"2024-02-01",to:"2024-02-29",count:1});
   assert.equal(quickMonthDrafts(entries,0,source,target,today),null);
   console.log("PASS quick month changes review only my saved pending drafts in the month being left");
+  assert.deepEqual(quickMonthDrafts(null,7,source,target,today),{from:"2026-12-01",to:today,count:null});
+  assert.equal(quickMonthDrafts(null,7,source,today,today),null);
+  assert.equal(quickMonthDrafts([],7,source,target,today),null);
+  console.log("PASS an unverified month is never displayed as a known draft count");
 }
 {
   const periods=(day,prior)=>Object.fromEntries(quickHistoryPeriods(day,prior).map(({key,from,to})=>[key,[from,to]]));

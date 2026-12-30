@@ -3837,6 +3837,7 @@ export function quickMonthDrafts(entries,actor,current,next,today){
   if(!tradeWeekday(next)||next>today||current?.slice(0,7)===next.slice(0,7))return null;
   const range=quickHistoryMonth(current,today);
   if(!range)return null;
+  if(!Array.isArray(entries))return {...range,count:null};
   const count=quickHistoryRows(entries,actor,range.from,range.to,"draft").length;
   return count?{...range,count}:null;
 }
@@ -3849,10 +3850,14 @@ function confirmQuickMonth(range,next,asOf,review,proceed){
   dialog.id="quickMonthChange";
   dialog.setAttribute("aria-label","거래월 변경");
   dialog.setAttribute("aria-describedby","quickMonthInfo");
+  const month=range.from.slice(0,4)+"년 "+Number(range.from.slice(5,7))+"월";
+  const message=range.count===null?
+    month+" 초안 수를 확인할 수 없습니다. 초안 확인에서 다시 조회해 주세요.":
+    month+"에 내 빠른전표 초안 "+range.count+"건이 남아 있습니다.";
   dialog.innerHTML=`<h2>거래월 변경</h2>
-    <p id="quickMonthInfo">${range.from.slice(0,4)}년 ${Number(range.from.slice(5,7))}월에 내 빠른전표 초안 ${range.count}건이 남아 있습니다.
+    <p id="quickMonthInfo">${message}
       초안은 그대로 두고 입력일을 ${next}로 변경할까요?
-      <br><small>${validLedgerTimestamp(asOf)?historyTime(asOf)+" 조회 기준":"마지막 조회 기준"}</small></p>
+      ${range.count!==null&&validLedgerTimestamp(asOf)?"<br><small>"+historyTime(asOf)+" 조회 기준</small>":""}</p>
     <div class="buttons"><button type="button" data-stay autofocus>기존 날짜 유지</button>
       <button type="button" data-review-month aria-haspopup="dialog">초안 확인</button>
       <button type="button" data-change-month class="primary">날짜 변경</button></div>`;
@@ -4494,9 +4499,11 @@ function editQuickDraft(db,api,row,done,column){
 }
 
 // Keep the refreshed report across openings without replacing in-progress form data.
-function quickHistoryLauncher(db,api,day,{onSaved,refresh,navigate,inputDay}={}){
-  const report={actor:db.actor,finance:db.finance,parties:db.parties,itemProfiles:db.itemProfiles,asOf:db.asOf,refresh,navigate,
+function quickHistoryReport(db,refresh,navigate){
+  return {actor:db.actor,finance:db.finance,parties:db.parties,itemProfiles:db.itemProfiles,asOf:db.asOf,refresh,navigate,
     stockLabel:quickHistoryStock(db)};
+}
+function quickHistoryLauncher(db,api,day,{onSaved,report=quickHistoryReport(db),inputDay}={}){
   // Capture the parent date once per opening, independently of later report filters.
   function open(drafts){
     const initial=day();
@@ -4505,7 +4512,10 @@ function quickHistoryLauncher(db,api,day,{onSaved,refresh,navigate,inputDay}={})
   }
   const launch=()=>open();
   launch.confirmMonth=(current,next,today,proceed)=>{
-    const range=quickMonthDrafts(report.finance.entries,report.actor,current,next,today);
+    if(current.slice(0,7)===next.slice(0,7))return false;
+    report.error??=quickHistoryError(db,db);
+    const entries=report.error||report.printIssue?null:report.finance.entries;
+    const range=quickMonthDrafts(entries,report.actor,current,next,today);
     if(!range)return false;
     confirmQuickMonth(range,next,report.asOf,open,proceed);
     return true;
@@ -4938,7 +4948,7 @@ export function copiedCashLabel(books,scope,source,target){
   return parts.join(" / ");
 }
 
-function quickTrade(db,cash,source,choose,startNew,products,{switchBook,date,dateNotice,scopeId,api,refresh,navigate}={}){
+function quickTrade(db,cash,source,choose,startNew,products,{switchBook,date,dateNotice,scopeId,api,historyReport}={}){
   if(document.querySelector("dialog[open]"))return;
   const actor=db.actor,unavailable=new Set();
   const sources=uniqueRowsById(db.finance.entries);
@@ -4981,7 +4991,7 @@ function quickTrade(db,cash,source,choose,startNew,products,{switchBook,date,dat
       ${cash&&!source?'<button type="button" data-fast-toggle aria-pressed="false">번개입력</button>':""}
       <button type="button" data-close>닫기</button></div>`;
   const form=modal.querySelector("form"),input=form.elements.slot;
-  const history=source?null:quickHistoryLauncher(db,api,()=>day(),{onSaved:syncFavorites,refresh,navigate});
+  const history=source?null:quickHistoryLauncher(db,api,()=>day(),{onSaved:syncFavorites,report:historyReport});
   const day=source?null:bindQuickDate(modal.querySelector(".quickDate"),date,dateNotice,history.confirmMonth);
   const changeBook=modal.querySelector("[data-quick-switch]");
   if(changeBook)changeBook.onclick=()=>{
@@ -5009,7 +5019,7 @@ function quickTrade(db,cash,source,choose,startNew,products,{switchBook,date,dat
         if(editingAmount)input.focus();
         status.textContent="목록이 변경되었습니다. 다시 선택하세요.";
       }else if(fast)previewAmount();
-      else status.textContent=preview.label;
+      else menuPreview();
     }catch{clearPreview();fail();}
   }
   const buttons=modal.querySelectorAll("[data-quick-kind]");
@@ -5096,10 +5106,18 @@ function quickTrade(db,cash,source,choose,startNew,products,{switchBook,date,dat
       else (preferred||buttons[0]).focus();
     };
   }
-  function clearPreview(){
+  function clearPreview(keepAmount=false){
     preview=null;
     if(menu){menu.hidden=true;menu.querySelector(".pickerList").replaceChildren();}
-    if(amount){amount.value="";amount.setCustomValidity("");amount.inputMode="numeric";amount.disabled=true;memoButton.disabled=true;}
+    if(amount){
+      if(!keepAmount){amount.value="";amount.setCustomValidity("");}
+      amount.inputMode="numeric";
+      amount.disabled=memoButton.disabled=true;
+    }
+  }
+  function menuPreview(){
+    status.textContent=preview.label+(amount?.value?
+      " · 번개입력 값을 임시로 보관 중입니다. 불러오기는 원전표 기준입니다.":"");
   }
   function prepareDescriptions(kind){
     const rows=matchingDescriptions(descriptions||[],kind,"");
@@ -5130,7 +5148,7 @@ function quickTrade(db,cash,source,choose,startNew,products,{switchBook,date,dat
     menu.hidden=!withMemo||extra!==undefined||!preview.descriptions.length||!quickCashAmount(raw);
     memoButton.disabled=withMemo||!next.price;
     amount.inputMode=withMemo?"text":"numeric";
-    const message=!amount.value?"새 금액을 입력하세요.":
+    const message=amount.validity.customError?amount.validationMessage:!amount.value?"새 금액을 입력하세요.":
       !menu.hidden&&!memo.trim()?
       "적요 내용을 입력하거나 아래에서 선택하세요.":next.error||
       "새 금액 "+money(next.price)+"원"+(next.memo?" · 새 적요 "+next.memo:"");
@@ -5147,27 +5165,27 @@ function quickTrade(db,cash,source,choose,startNew,products,{switchBook,date,dat
       modal.scrollTop+=Math.min(room,Math.max(0,overlap));
     }
   }
-  function previewSlot(advance){
-    if(input.validity.customError){status.textContent=input.validationMessage;return;}
+  function previewSlot(advance,switching=false){
+    if(!switching&&input.validity.customError){status.textContent=input.validationMessage;return;}
     const slot=quickFavoriteSlot(input.value);
-    // Replacing the number with the same shortcut (e.g. 1 → 01) is not a new draft.
-    const previous=fast&&preview?.slot===slot?{id:preview.id,value:amount.value}:null;
-    clearPreview();
     const k=key(slot);
     try{
-      if(!k){status.textContent="1~999 사이의 번호를 입력하세요.";return;}
+      if(!k){clearPreview();status.textContent="1~999 사이의 번호를 입력하세요.";return;}
       if(source){
         status.textContent=quickFavoriteIssue(localStorage,actor,cash,input.value)?.error||"등록할 수 있는 번호입니다.";
         return;
       }
       const id=localStorage.getItem(k);
+      const row=id&&lookup(id);
+      const usable=!!id&&copyableSlip(row,cash);
+      // Switching menus or 1 → 01 keeps the draft only for this exact shortcut and source.
+      // The hidden amount stays disabled, including any pending paste validation.
+      clearPreview(usable&&preview?.slot===slot&&preview.id===id);
       if(!id){status.textContent="등록되지 않은 번호입니다.";return;}
-      const row=lookup(id);
-      if(!copyableSlip(row,cash)){status.textContent="사용 불가 · 원전표를 확인하세요.";return;}
+      if(!usable){status.textContent="사용 불가 · 원전표를 확인하세요.";return;}
       preview={slot,id,label:slot+"번 · 원전표 "+label(row)};
-      if(!fast){status.textContent=preview.label;return;}
+      if(!fast){menuPreview();return;}
       amount.disabled=false;
-      if(previous?.id===id)amount.value=previous.value;
       prepareDescriptions(row.kind);
       previewAmount();
       // Keep 12 editable when e.g. 123 is also a registered favorite.
@@ -5175,7 +5193,7 @@ function quickTrade(db,cash,source,choose,startNew,products,{switchBook,date,dat
         Array.from({length:10},(_,i)=>slot+i).some(n=>localStorage.getItem(key(n))!==null);
       if(longer)status.textContent+=" · 이 번호는 Enter로 선택하고, 세 자리 번호는 계속 입력하세요.";
       else if(advance&&input.value.length>=2)amount.focus();
-    }catch{fail();}
+    }catch{clearPreview();fail();}
   }
   bindFavoriteNumber(input,status,()=>previewSlot(document.activeElement===input));
   form.onkeydown=e=>{
@@ -5225,7 +5243,8 @@ function quickTrade(db,cash,source,choose,startNew,products,{switchBook,date,dat
       memoButton.hidden=!fast;
       form.querySelector("[type=submit]").textContent=fast?"전표 검토":"불러오기";
       form.classList.toggle("quickCash",fast);
-      previewSlot(false);
+      previewSlot(false,true);
+      if(input.validity.customError)status.textContent=input.validationMessage;
       input.focus();
       input.select();
     };
@@ -5339,7 +5358,7 @@ function quickTrade(db,cash,source,choose,startNew,products,{switchBook,date,dat
       input.setCustomValidity("");
       if(preview?.slot!==slot||preview.id!==id)previewSlot(false);
       else if(fast)previewAmount();
-      else status.textContent=preview.label;
+      else menuPreview();
       (fast&&preview?amount:input).focus();
     }catch{fail();}
   }
@@ -5356,7 +5375,7 @@ function quickTrade(db,cash,source,choose,startNew,products,{switchBook,date,dat
       }
       if(preview){
         if(fast)previewAmount();
-        else status.textContent=preview.label;
+        else menuPreview();
       }
     }
     return result;
@@ -18889,7 +18908,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         target.focus({preventScroll:true});
     };
   }
-  function openForm(op,{shipment,shipmentDay,source,favorite,original,copyReturns,copyBooks,selection,recoveryId,fromMoves,quickDay,quickPicker,dateNotice,fastEntry,statementCopy,previousDraft,continuedAuto}) {
+  function openForm(op,{shipment,shipmentDay,source,favorite,original,copyReturns,copyBooks,selection,recoveryId,fromMoves,quickDay,quickPicker,dateNotice,historyReport,fastEntry,statementCopy,previousDraft,continuedAuto}) {
     if(op==="voucherSettle")return openVoucherSettlement();
     if(selected&&(op==="post"||op==="manualPost")){
       const group=selected.settlement_group?settlementRows(selected):
@@ -18971,13 +18990,15 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     if(op==="quickTrade"||op==="favorite"){
       if(op==="favorite"&&!copyableSlip(selected,isCash()))return;
       // Only the journal uses a temporary, unfiltered view. Never change a ledger tab's scope.
+      // Keep verified history and any failed review within this F9 session.
+      if(op==="quickTrade")historyReport??=quickHistoryReport(db,refresh,navigate);
       const switchBook=view.journalEntry&&op==="quickTrade"?(day,notice)=>{
         mode=isCash()?"ledger":"cash";
-        openForm("quickTrade",{quickDay:day,dateNotice:notice});
+        openForm("quickTrade",{quickDay:day,dateNotice:notice,historyReport});
       }:null;
       return quickTrade(db,isCash(),op==="favorite"?selected:null,
         (row,quickDay,fastEntry,review)=>openForm("copySlip",{favorite:row,quickDay,fastEntry,...review}),
-        (kind,quickDay,quickPicker)=>openForm(kind,{quickDay,quickPicker}),products,{api,refresh,navigate,switchBook,date:quickDay||view.journalDay,dateNotice,
+        (kind,quickDay,quickPicker)=>openForm(kind,{quickDay,quickPicker}),products,{api,switchBook,date:quickDay||view.journalDay,dateNotice,historyReport,
           scopeId:view.journalEntry?null:view.scope});
     }
     if(op==="useCredit")return useCredit(selected);
