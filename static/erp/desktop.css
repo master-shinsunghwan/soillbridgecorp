@@ -1113,10 +1113,17 @@ body:has(#daybook:not([hidden])) #moneyTitle{position:sticky;top:0;z-index:1}
 #tradePreview.tradeChart .chartLine>:first-child{text-align:left}
 .tradeChart .chartHead{color:var(--paper);background:var(--ink)}
 .tradeChart .chartSum{font-weight:650;background:var(--soft)}
-.tradeChart .chartRow:hover{background:var(--hover)}
+#tradePreview.tradeChart button.chartLine{width:100%;white-space:normal;border:0;border-bottom:1px solid var(--line);border-radius:0;color:var(--ink);box-shadow:none}
+#tradePreview.tradeChart .chartLine [data-amount]{min-width:0;white-space:normal;overflow-wrap:anywhere}
+#tradePreview.tradeChart .chartExact{display:none;grid-column:1/-1}
+@media screen{
+ #tradePreview.tradeChart button.chartLine:is(:hover,[aria-expanded=true]){background:var(--hover)}
+ #tradePreview.tradeChart button.chartLine:focus-visible{outline:2px solid var(--leaf);outline-offset:-2px}
+ #tradePreview.tradeChart [aria-expanded=true] .chartExact{display:block}
+}
 .tradeChart .chartRow i{display:block;position:relative;height:6px;margin:3px 0;background:var(--soft);overflow:hidden}
 .tradeChart .chartRow i::after{content:"";position:absolute;left:var(--offset);width:var(--length);top:0;bottom:0;background:var(--leaf)}
-.tradeChart .chartRow span:last-child i::after{background:var(--clay)}
+.tradeChart .chartRow span:nth-child(3) i::after{background:var(--clay)}
 .tradeChart .chartRow i::before{content:"";position:absolute;left:var(--zero);top:0;bottom:0;border-left:1px solid var(--muted)}
 @media screen and (max-width:900px){
  #tradePreview.ioReport.tradeChart .buttons{grid-template-columns:repeat(2,minmax(0,1fr))}
@@ -1126,6 +1133,7 @@ body:has(#daybook:not([hidden])) #moneyTitle{position:sticky;top:0;z-index:1}
 @media print{
  #tradePreview.tradeChart .chartLine{print-color-adjust:exact;padding:3px 6px;font-size:10pt}
  #tradePreview.tradeChart .chartHead{color:black;background:var(--soft)}
+ #tradePreview.tradeChart .chartHelp{display:none}
 }
 @media screen and (max-width:760px){
  #tradePreview.ioReport[open]{width:100vw;max-width:100vw;height:100dvh;max-height:100dvh;border:0;border-radius:0}

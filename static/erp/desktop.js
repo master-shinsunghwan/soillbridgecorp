@@ -5392,19 +5392,33 @@ export function chartValue(amount,digits){
   return (amount<0n?"-":"")+fmt(abs/unit)+(tail?"."+tail:"");
 }
 
+export function tradeChartYears(activity,current,day){
+  const years=new Set();
+  for(const date of [current,day,...activity.map(r=>r.effective_on)]){
+    if(typeof date!=="string"||!/^\d{4}-\d{2}-\d{2}$/.test(date))return null;
+    const when=new Date(date+"T00:00:00Z");
+    if(!Number.isFinite(when.getTime())||when.toISOString().slice(0,10)!==date)return null;
+    years.add(date.slice(0,4));
+  }
+  return [...years].sort().reverse();
+}
+
 function tradeChart(db,v){
   if(!db.finance||document.querySelector("dialog[open]"))return;
   const modal=document.createElement("dialog");
   const current=db.asOf.slice(0,10),day=v.from||current;
-  const years=new Set([day.slice(0,4),current.slice(0,4)]);
-  for(const r of db.finance.activity)years.add(r.effective_on.slice(0,4));
+  const years=tradeChartYears(db.finance.activity,current,day);
+  if(!years){
+    window.alert("집계 기준일 또는 전표 처리일이 올바르지 않아 매입·매출 집계를 열 수 없습니다.");
+    return;
+  }
   modal.id="tradePreview";
   modal.className="ioReport tradeChart";
   modal.setAttribute("aria-label","매입 매출 집계");
   modal.innerHTML=`<form class="buttons">
     <label>집계유형<select name="pair"><option value="trade">매입 · 매출</option><option value="buy">매입 · 매입결제</option><option value="sell">매출 · 매출수금</option></select></label>
     <label>집계기간<select name="period"><option value="month">월별 (연간)</option><option value="week">주별 (연간)</option><option value="day">일자별 (월간)</option></select></label>
-    <label>연도<select name="year">${[...years].sort().reverse().map(y=>`<option value="${esc(y)}">${esc(y)}년</option>`).join("")}</select></label>
+    <label>연도<select name="year">${years.map(y=>`<option value="${esc(y)}">${esc(y)}년</option>`).join("")}</select></label>
     <label>월<select name="month">${Array.from({length:12},(_,i)=>`<option value="${i+1}">${i+1}월</option>`).join("")}</select></label>
     <label>단위<select name="digits"><option value="0">원</option><option value="3">천 원</option><option value="4">만 원</option></select></label>
     <div><button type="button" data-close>닫기</button><button type="submit" class="primary">인쇄</button></div>
@@ -5414,6 +5428,7 @@ function tradeChart(db,v){
   f.month.value=Number(day.slice(5,7));
   const labels={purchase:"매입",sale:"매출",payment:"매입결제",receipt:"매출수금"};
   const pairs={trade:["purchase","sale"],buy:["purchase","payment"],sell:["sale","receipt"]};
+  let active=0,expanded=false;
   function draw(){
     const pair=pairs[f.pair.value],period=f.period.value,digits=Number(f.digits.value);
     f.month.disabled=period!=="day";
@@ -5425,17 +5440,59 @@ function tradeChart(db,v){
       if(row[key]<min)min=row[key];
     }
     const pct=n=>Number(n*10000n/(max-min||1n))/100;
-    const cell=(key,n,bar)=>`<span title="${fmt(n)}원">${chartValue(n,digits)}${bar?
+    const cell=(n,bar)=>`<span data-amount="${amountTone(n)}" title="${fmt(n)}원">${chartValue(n,digits)}${bar?
       `<i aria-hidden="true" style="--zero:${pct(-min)}%;--offset:${pct((n<0n?n:0n)-min)}%;--length:${pct(n<0n?-n:n)}%"></i>`:""}</span>`;
+    const totals={label:"합계"};
+    for(const key of pair)totals[key]=rows.reduce((s,r)=>s+r[key],0n);
+    const line=(row,i)=>{
+      const label=pair.map(k=>labels[k]+" "+fmt(row[k])+"원").join(", ");
+      return `<button type="button" class="chartLine ${i?"chartRow":"chartSum"}" tabindex="${i===active?0:-1}"
+        aria-expanded="${i===active&&expanded}" aria-label="${esc(title)} ${row.label}, ${label}">
+        <span>${row.label}</span>${pair.map(k=>cell(row[k],i!==0)).join("")}
+        <span class="chartExact">${pair.map(k=>labels[k]+" "+amountHTML(row[k],true)).join(" · ")}</span></button>`;
+    };
     body.innerHTML=`<h2>${esc(title)}　${pair.map(k=>labels[k]).join(" · ")}</h2>
       <p>전체 확정 전표 기준 · 세액 포함 · 단위 ${f.digits.selectedOptions[0].textContent}${period==="week"?" · 일요일 시작, 1월 1일부터 1주":""}</p>
       <p>매입은 반출을, 매출은 반입을 뺀 금액입니다. 취소는 취소일에 반영합니다.${f.pair.value==="trade"?"":" 결제·수금은 지급·수금 전표만 포함하며 이월·환불은 제외합니다."}</p>
+      <p class="chartHelp">합계나 기간을 선택하면 원 단위 금액이 표시됩니다. ↑↓ 이동 · Enter 열기/닫기</p>
       <div class="chartLine chartHead"><strong>기간</strong>${pair.map(k=>`<strong>${labels[k]}</strong>`).join("")}</div>
-      <div class="chartLine chartSum"><strong>합계</strong>${pair.map(k=>cell(k,rows.reduce((s,r)=>s+r[k],0n),false)).join("")}</div>
-      ${rows.map(r=>`<div class="chartLine chartRow"><span>${r.label}</span>${pair.map(k=>cell(k,r[k],true)).join("")}</div>`).join("")}`;
+      ${[totals,...rows].map(line).join("")}`;
     modal.scrollTop=0;
   }
-  form.onchange=draw;
+  function selectRow(button,open){
+    const previous=body.querySelector("button[tabindex='0']");
+    previous.tabIndex=-1;
+    previous.setAttribute("aria-expanded","false");
+    active=Array.prototype.indexOf.call(body.querySelectorAll("button"),button);
+    expanded=open;
+    button.tabIndex=0;
+    button.setAttribute("aria-expanded",String(open));
+    button.focus({preventScroll:true});
+    button.scrollIntoView({block:"nearest"});
+    const overlap=form.getBoundingClientRect().bottom-button.getBoundingClientRect().top;
+    if(overlap>0)modal.scrollTop-=overlap;
+  }
+  body.onclick=e=>{
+    const button=e.target.closest("button.chartLine");
+    if(button)selectRow(button,button.getAttribute("aria-expanded")!=="true");
+  };
+  body.onkeydown=e=>{
+    if(e.altKey||e.ctrlKey||e.metaKey||e.shiftKey)return;
+    const buttons=body.querySelectorAll("button"),last=buttons.length-1;
+    const index={ArrowUp:Math.max(active-1,0),ArrowDown:Math.min(active+1,last),Home:0,End:last}[e.key];
+    if(index===undefined)return;
+    e.preventDefault();
+    selectRow(buttons[index],expanded);
+  };
+  modal.oncancel=e=>{
+    if(!expanded)return;
+    e.preventDefault();
+    selectRow(body.querySelector("button[tabindex='0']"),false);
+  };
+  form.onchange=e=>{
+    if(["year","period","month"].includes(e.target.name)){active=0;expanded=false;}
+    draw();
+  };
   form.querySelector("[data-close]").onclick=()=>modal.close();
   form.onsubmit=e=>{e.preventDefault();window.print();};
   modal.onclose=()=>modal.remove();

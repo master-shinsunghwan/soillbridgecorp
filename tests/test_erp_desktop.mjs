@@ -457,7 +457,7 @@ import {slipMemoCell} from "../static/erp/desktop.js";
   assert.equal(slipMemoCell({memo:"<b>"}),"&lt;b&gt;");
   console.log("PASS show full memo from 18 characters without rendering markup");
 }
-import {journalRow, journalOrderRow, journalSides, slipAccountIndex, orderDayRows, matchesColumns, columnRow, setPeriod, tradePeriods, chartValue, dayPrintScope} from "../static/erp/desktop.js";
+import {journalRow, journalOrderRow, journalSides, slipAccountIndex, orderDayRows, matchesColumns, columnRow, setPeriod, tradePeriods, chartValue, tradeChartYears, dayPrintScope} from "../static/erp/desktop.js";
 {
   const entry={id:1,kind:"sale_return",party:"고객",memo:"<img>",reference:"R&1",gross:6514,tax:592,factor:1};
   const html=()=>journalOrderRow({entry,label:"<고객>",line:journalRow(entry)});
@@ -526,6 +526,14 @@ import {journalRow, journalOrderRow, journalSides, slipAccountIndex, orderDayRow
   assert.equal(chartValue(12345678901234567891n,3),"12,345,678,901,234,567.891");
   assert.equal(chartValue(10000n,4),"1");
   console.log("PASS gross trades net returns and separate cash settlements by calendar period");
+  const chartDays=[{effective_on:"2024-02-29"},{effective_on:"2023-12-31"},{effective_on:"2024-03-01"}];
+  assert.deepEqual(tradeChartYears(chartDays,"2026-01-01","2024-12-31"),["2026","2024","2023"]);
+  for(const effective_on of ["2024-02-30","2023-02-29","2026-13-01","2024-04-31","2024-2-03",null]){
+    assert.equal(tradeChartYears([...chartDays,{effective_on}],"2026-01-01","2024-12-31"),null);
+  }
+  assert.equal(chartValue(-26056n,4),"-2.6056");
+  assert.equal(chartValue(0n,4),"0");
+  console.log("PASS chart date choices include leap days and reject impossible activity dates");
 }
 
 {
