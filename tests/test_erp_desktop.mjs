@@ -457,7 +457,7 @@ import {slipMemoCell} from "../static/erp/desktop.js";
   assert.equal(slipMemoCell({memo:"<b>"}),"&lt;b&gt;");
   console.log("PASS show full memo from 18 characters without rendering markup");
 }
-import {journalRow, journalOrderRow, journalSides, orderDayRows, matchesColumns, columnRow, setPeriod, tradePeriods, chartValue, dayPrintScope} from "../static/erp/desktop.js";
+import {journalRow, journalOrderRow, journalSides, slipAccountIndex, orderDayRows, matchesColumns, columnRow, setPeriod, tradePeriods, chartValue, dayPrintScope} from "../static/erp/desktop.js";
 {
   const entry={id:1,kind:"sale_return",party:"고객",memo:"<img>",reference:"R&1",gross:6514,tax:592,factor:1};
   const html=()=>journalOrderRow({entry,label:"<고객>",line:journalRow(entry)});
@@ -576,6 +576,32 @@ import {journalRow, journalOrderRow, journalSides, orderDayRows, matchesColumns,
   }
   assert.equal(journalSides({...sale,ar:"999999999999999999",gross:"999999999999999999"}).total,999999999999999999n);
   console.log("PASS journal preview uses signed ledger movements, splits returns and reverses once");
+}
+{
+  const base={state:"posted",factor:1,gross:3260,credit_amount:0,tax:299,ar:3260,ap:0,cash:0};
+  const sale={...base,kind:"sale"};
+  const reverse={...sale,factor:-1,ar:-3260};
+  const paid={...base,kind:"receipt",tax:0,ar:-3260,cash:3260,book:"외상매출",book_id:"b"};
+  const zero={...sale,tax:0};
+  const back={...base,kind:"sale_return",ar:-2260,credit_amount:1000,return_mode:"carry"};
+  const expense={...base,kind:"expense",tax:0,ar:0,cash:-3260,book:"외상매출",book_id:"c"};
+  const rows=[sale,reverse,paid,zero,back,expense];
+  const links=slipAccountIndex(rows);
+  assert.deepEqual(links.match(rows,"account:외상매출"),[sale,reverse,paid,zero,back]);
+  assert.deepEqual(links.match(rows,"account:매출 세액"),[sale,reverse]);
+  assert.deepEqual(links.match(rows,"account:반입 세액"),[back]);
+  assert.deepEqual(links.match(rows,"account:반품 이월"),[back]);
+  assert.deepEqual(links.match(rows,"book:b"),[paid]);
+  assert.deepEqual(links.match(rows,"book:c"),[expense]);
+  assert.deepEqual(links.match([paid],"account:매출 공급가액"),[]);
+  assert.deepEqual(links.match(rows,"account:매출"),[]);
+  assert.equal(links.match(rows,""),rows);
+  for(const bad of [{...paid,book_id:null},{...paid,cash:3290},{...sale,ar:0},{...sale,state:"draft"}]){
+    const index=slipAccountIndex([sale,bad]);
+    assert.equal(index.match([sale,bad],"account:외상매출"),null);
+    assert.deepEqual(index.match([sale],"account:외상매출"),[sale]);
+  }
+  console.log("PASS linked account lookup uses verified nonzero lines and separates cash books from accounts");
 }
 
 const base={gross:132000,effective_on:"2026-12-23",memo:"출고",party:"가상 거래처",book:"테스트 장부"};
