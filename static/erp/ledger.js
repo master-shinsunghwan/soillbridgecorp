@@ -3143,6 +3143,31 @@ export function releaseQuickFavorite(storage,actor,cash,{slot,id},confirmRelease
   return "removed";
 }
 
+const favoriteActions=["slot","change","release"];
+// Keep the same action on vertical moves. An unusable voucher can only be
+// unlinked, so never turn a selection or renumbering step into a release.
+export function quickFavoriteStep(e,rows,action,slot){
+  if(!plainEntryKey(e))return;
+  if(action==="search"){
+    const first=rows.find(r=>r.usable);
+    if(e.key==="ArrowDown"&&first)return {action:"slot",slot:first.slot};
+    return;
+  }
+  const column=favoriteActions.indexOf(action);
+  if(column<0)return;
+  const list=action==="release"?rows:rows.filter(r=>r.usable);
+  const index=list.findIndex(r=>r.slot===slot);
+  if(index<0)return;
+  if(e.key==="ArrowLeft"||e.key==="ArrowRight"){
+    const next=favoriteActions[column+(e.key==="ArrowLeft"?-1:1)];
+    if(next&&list[index].usable)return {action:next,slot};
+    return;
+  }
+  if(e.key==="ArrowUp"&&index===0)return {action:"search"};
+  const next=journalRowStep(e,index,list.length);
+  if(next!==undefined)return {action,slot:list[next].slot};
+}
+
 function reviewFavorites(readFavorites,actor,cash,products,select,move,onRelease){
   const modal=document.createElement("dialog");
   modal.id="quickFavoriteReview";
@@ -3158,13 +3183,13 @@ function reviewFavorites(readFavorites,actor,cash,products,select,move,onRelease
     <div class="favoriteTable"><table aria-label="원전표 목록"><thead><tr><th>번호</th>
       ${columns.map(([field,title])=>`<th class="${numeric(field)?"num":""}">${title}</th>`).join("")}
     </tr></thead><tbody></tbody></table></div>
-    <div class="buttons"><small>번호 클릭 · 행 더블클릭 · ↑↓ 이동 후 Enter로 선택</small><button type="button" data-close>닫기</button></div>`;
+    <div class="buttons"><small>번호 클릭 · 행 더블클릭 · ↑↓ 행 이동 · ←→ 동작 선택 · Enter 실행</small><button type="button" data-close>닫기</button></div>`;
   const query=modal.querySelector("input"),body=modal.querySelector("tbody"),status=modal.querySelector("[role=status]");
   const table=modal.querySelector(".favoriteTable");
-  let rows=[],saved=readFavorites();
+  let rows=[],saved=readFavorites(),filter="";
   const releaseButton=slot=>`<button type="button" data-release="${slot}" aria-label="${slot}번 즐겨찾기 해제" aria-keyshortcuts="Delete" title="즐겨찾기 해제 (Delete)">해제</button>`;
   function render(){
-    rows=quickFavoriteRows(saved,query.value,cash,products);
+    rows=quickFavoriteRows(saved,filter,cash,products);
     status.textContent=rows.length?`원전표 ${rows.length}건 · 금액 단위 원`:
       saved.length?"검색 결과가 없습니다.":"등록된 즐겨찾기가 없습니다.";
     body.innerHTML=rows.map(r=>r.usable?
@@ -3205,7 +3230,16 @@ function reviewFavorites(readFavorites,actor,cash,products,select,move,onRelease
       query.focus();
     }catch{status.textContent="즐겨찾기 목록을 다시 열어 번호를 확인하세요.";}
   }
-  bindLookupSteps(query,body,"button[data-slot]",()=>!modal.open);
+  const actionOf=button=>favoriteActions.find(name=>button?.hasAttribute("data-"+name));
+  const findButton=(action,slot)=>body.querySelector(`button[data-${action}="${slot}"]`);
+  query.onkeydown=body.onkeydown=e=>{
+    if(!modal.open||(e.target===query&&filter!==query.value))return;
+    const action=e.target===query?"search":actionOf(e.target);
+    const next=quickFavoriteStep(e,rows,action,e.target.dataset[action]);
+    if(!next)return;
+    e.preventDefault();
+    (next.action==="search"?query:findButton(next.action,next.slot)).focus();
+  };
   body.addEventListener("keydown",e=>{
     if(quickFavoriteEnter(e,false)==="block")e.preventDefault();
     if(e.key!=="Delete"||!plainEntryKey(e,true)||!e.target.matches("button"))return;
@@ -3228,7 +3262,7 @@ function reviewFavorites(readFavorites,actor,cash,products,select,move,onRelease
       if(result.error)return result;
       const {next}=result;
       saved=readFavorites();
-      query.value="";
+      filter=query.value="";
       render();
       status.textContent=number+"번을 "+next+"번으로 변경했습니다.";
       movedTo=next;
@@ -3236,16 +3270,19 @@ function reviewFavorites(readFavorites,actor,cash,products,select,move,onRelease
     // A storage event may have rebuilt the table while the editor was open.
     // Never return keyboard focus to a different voucher reusing its number.
     editor.addEventListener("close",()=>{
-      if(!modal.open)return;
+      if(!modal.open||modal.contains(document.activeElement))return;
       const slot=movedTo||number;
       const match=rows.some(r=>r.slot===slot&&r.id===row.id&&r.usable);
-      const button=match&&body.querySelector(`[data-${movedTo?"slot":"change"}="${slot}"]`);
+      const button=match&&findButton(movedTo?"slot":"change",slot);
       (button||query).focus();
     });
   };
   watchFavoriteChanges(modal,actor,cash,()=>{
     // Keep the filter and any open number editor. Its submit rechecks the original ID.
-    const inList=body.contains(document.activeElement);
+    const active=document.activeElement;
+    const action=body.contains(active)&&actionOf(active);
+    const slot=action&&active.dataset[action];
+    const source=action&&saved.find(r=>r.slot===slot);
     try{
       saved=readFavorites();
       render();
@@ -3255,11 +3292,15 @@ function reviewFavorites(readFavorites,actor,cash,products,select,move,onRelease
       render();
       status.textContent="즐겨찾기 목록을 다시 열어 번호를 확인하세요.";
     }
-    if(inList)query.focus();
+    if(action){
+      const same=source&&saved.some(r=>r.slot===slot&&r.id===source.id);
+      (same&&findButton(action,slot)||query).focus();
+    }
   });
-  query.oninput=render;
+  // Refresh other windows' changes against the last completed Korean input.
+  bindSearchInput(query,()=>{filter=query.value;render();});
   query.addEventListener("keydown",e=>{
-    if(e.key==="Enter"&&plainEntryKey(e)&&rows.length===1){
+    if(e.key==="Enter"&&plainEntryKey(e)&&filter===query.value&&rows.length===1){
       e.preventDefault();
       choose(rows[0]);
     }

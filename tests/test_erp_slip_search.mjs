@@ -5590,7 +5590,7 @@ import {statementEmailCheck,revisionSummary,revisionBlock} from "../static/erp/d
   console.log("PASS statement email preflight separates initial recipient alternatives from primary-only resend");
 }
 import {slipIndex,findSlips,itemSlipTotals,renderItemSlipTotals,itemReportGroups,averageUnitPrice,journalReportRows,partyBalances,productAliases,productAliasIndex,productPrintMatch} from "../static/erp/desktop.js";
-import {historyFavoriteIssue,copyableSlip,bookReportRows,labelPages,labelLayout,partyLedgerGroups,ledgerPrintPhones,ledgerPrintAddresses,ledgerDescription,ledgerRollup,ledgerSubtotals,ledgerVoucherCount,recentPrices,priceSourceError,privateQuote,renewalCandidates,favoriteKey,activePrivateParties,quickTradeDate,quickFavoriteSlot,quickFavoritePaste,quickFavoriteIssue,releaseQuickFavorite,quickFavoriteChanged,quickDescriptionChanged,descriptionChanged,checkDescriptions,quickCashAmount,quickFavoriteRows,moveFavoriteSlot} from "../static/erp/ledger.js";
+import {historyFavoriteIssue,copyableSlip,bookReportRows,labelPages,labelLayout,partyLedgerGroups,ledgerPrintPhones,ledgerPrintAddresses,ledgerDescription,ledgerRollup,ledgerSubtotals,ledgerVoucherCount,recentPrices,priceSourceError,privateQuote,renewalCandidates,favoriteKey,activePrivateParties,quickTradeDate,quickFavoriteSlot,quickFavoritePaste,quickFavoriteIssue,releaseQuickFavorite,quickFavoriteChanged,quickDescriptionChanged,descriptionChanged,checkDescriptions,quickCashAmount,quickFavoriteRows,quickFavoriteStep,moveFavoriteSlot} from "../static/erp/ledger.js";
 {
   const key=n=>favoriteKey(3,true,n);
   const data=new Map([[key("7"),"original"],[key("1"),"occupied"],[favoriteKey(3,false,"2"),"trade"],[favoriteKey(4,true,"2"),"other"]]);
@@ -5668,6 +5668,29 @@ import {historyFavoriteIssue,copyableSlip,bookReportRows,labelPages,labelLayout,
   assert.equal(search("현금검증 10800",true)[0].total,"10,800");
   assert.equal(search("가방 10,800",true)[0].slot,"7");
   console.log("PASS favorite review matches exact slots and only indexes reusable manual vouchers in the current book");
+}
+{
+  const rows=[{slot:"7",usable:true},{slot:"8",usable:false},{slot:"9",usable:true}];
+  const step=(key,action="slot",slot="7",extra={})=>quickFavoriteStep({key,...extra},rows,action,slot);
+  assert.deepEqual(step("ArrowDown","search"),{action:"slot",slot:"7"});
+  assert.equal(step("End","search"),undefined);
+  assert.deepEqual(step("ArrowRight"),{action:"change",slot:"7"});
+  assert.deepEqual(step("ArrowRight","change"),{action:"release",slot:"7"});
+  assert.deepEqual(step("ArrowLeft","release"),{action:"change",slot:"7"});
+  assert.deepEqual(step("ArrowDown","change"),{action:"change",slot:"9"});
+  assert.deepEqual(step("ArrowDown","release"),{action:"release",slot:"8"});
+  assert.equal(step("ArrowLeft","release","8"),undefined);
+  assert.equal(step("ArrowRight","slot","8"),undefined);
+  assert.deepEqual(step("ArrowUp","slot","9"),{action:"slot",slot:"7"});
+  assert.deepEqual(step("ArrowUp","release"),{action:"search"});
+  assert.deepEqual(step("End","release"),{action:"release",slot:"9"});
+  assert.equal(step("Home","change","99"),undefined);
+  assert.equal(quickFavoriteStep({key:"ArrowDown"},[rows[1]],"search"),undefined);
+  for(const key of ["Delete","Enter","Escape","Tab"])assert.equal(step(key),undefined);
+  for(const guard of ["isComposing","altKey","ctrlKey","metaKey","shiftKey","repeat","defaultPrevented"])
+    assert.equal(step("ArrowRight","slot","7",{[guard]:true}),undefined);
+  assert.equal(step("ArrowDown","release","7",{keyCode:229}),undefined);
+  console.log("PASS favorite arrows keep action columns and skip unusable sources without invoking release");
 }
 {
   for(const [key,expected] of [["01","1"],["9","9"],["09","9"],["17","17"],["999","999"]])
