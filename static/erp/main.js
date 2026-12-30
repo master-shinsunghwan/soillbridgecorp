@@ -3,7 +3,7 @@ import * as lucide from "/lucide/dist/esm/lucide.js";
 import {orderInputLimit,checkedInventoryHolds,ledgerUI,setParentVouchers,ledgerEntryShortcut,copySelectedSlips,journalCopyBook,partyInfo,showEntryHistory,discardedPreview,movementTradeDefaults,slipMemos,privateSlipAction,warehouseKitCapacity,voucherStockLabels} from "./ledger.js";
 import {alignLedgerSelection,menus,tree,daybook,journalActionKey,focusJournalTree,setPeriod,bindSearchInput,bindColumns,columnRow,matchesColumns,slipSearch,productPrint,productTypeMatch,itemReport,checkedPartyBalances,productAliasIndex,productAliases,productBrandMatch,productCatalogMatch,openBookFavorites,ledgerMatcher,bindLookupSteps} from "./desktop.js";
 import {componentPreview,componentFulfilment,orderVouchers,voucherReview,journalVoucherReview,sortVoucherReview,voucherAmounts,shippingState,orderMatches,orderRowSearch,transferRowSearch,orderStatus,orderStateMarkup,orderReturnLimit,reviewedOrderReturn,sortOrderRows,copyOrder,
-  movementPreferences,movementScope,movementPrintRows,movementFields,movementField,movementMeasure} from "./stock.js";
+  movementPostingTone,movementPreferences,movementScope,movementPrintRows,movementFields,movementField,movementMeasure} from "./stock.js";
 import {rankPreview,gradeSettingsDialog,suggestedGrades,movementColumnOrder,bindMovementColumns} from "./desktop.js";
 import {stockReport,journalReceipt,journalStatements,compareStatements} from "./reports.js";
 import {orderImport} from "./order-import.js";
@@ -270,6 +270,10 @@ function go(key, query, movementScope="allMoves",productSearch="both",selectedSt
   $("tools").querySelectorAll("button").forEach(b=>b.classList.toggle("active",b.dataset.tab===active));
   if (db) drawFilteredList();
 }
+function movementPostingLabel(row,text){
+  const tone=movementPostingTone(row);
+  return tone?'<span data-move-tone="'+tone+'">'+escapeHTML(text)+'</span>':escapeHTML(text);
+}
 function table(headers, rows, withSelection=false, order=null) {
   const arrange=cells=>order?order.map(id=>cells[id]):cells;
   const titles=arrange(headers);
@@ -280,6 +284,7 @@ function table(headers, rows, withSelection=false, order=null) {
       const color = titles[j]===">판매가능" ? (v>0?"good":"low") :
         titles[j]==="상태" && ["판매 불가","보충 필요","만료 임박"].includes(v)?"low":"";
       const content=active==="orders"&&titles[j]==="처리 상태"?orderStateMarkup(v,escapeHTML):
+        withSelection&&active==="moves"&&titles[j]==="처리"?movementPostingLabel(records[i],v):
         escapeHTML(typeof v==="number"?fmt(v):v);
       return `<td class="${titles[j].startsWith(">")?"num":""} ${color}">${content}</td>`;
     }).join("")+"</tr>";
@@ -382,6 +387,7 @@ function remainingHoldText(r,unit){
 }
 function card(r,i,fields,measure) {
   const s = item(r);
+  const posting=active==="moves"&&movementPostingTone(r);
   let title = nameOf(r), sub = "", value = "";
   if (stockView()) {
     sub = `${r.code} · ${r.warehouse} · 실물 ${fmt(r.actual)} · 홀딩 ${fmt(r.held)}`;
@@ -431,7 +437,9 @@ function card(r,i,fields,measure) {
     if(view().transfers&&r.unlinked_transfer_in)sub=stamp(r.created_at)+" · 출고 미연결 → "+s.warehouse;
     if(!view().transfers&&!view().losses){
       const field=movementField(view().moveField);
-      sub+=" · "+field.label+" "+(field.read(r,s,profileOf(s))||"—");
+      if(posting&&field.key==="note"){
+        if(r.line_ref)sub+=" · "+r.line_ref;
+      }else sub+=" · "+field.label+" "+(field.read(r,s,profileOf(s))||"—");
       if(measure){
         const amount=measure.read(r,s);
         sub+=" · "+measure.label+" "+(amount===""?"—":fmt(amount));
@@ -440,9 +448,11 @@ function card(r,i,fields,measure) {
   }
   const order=active==="orders";
   const state=order?orderStateMarkup(orderStatus(r),escapeHTML):"";
+  const amount=posting?
+    movementPostingLabel(r,r.note)+" "+escapeHTML(r.quantity+s.unit):escapeHTML(value);
   return `<button data-row="${i}" class="${selected===r?"active":""} ${r.level==="empty"?"shortage":""}"><span>${escapeHTML(title)}
     <small>${escapeHTML(sub)}</small>${order&&r.remaining?`<small>${state}</small>`:""}</span>
-    <b>${order&&!r.remaining?state:escapeHTML(value)}</b></button>`;
+    <b>${order&&!r.remaining?state:amount}</b></button>`;
 }
 function detail(r) {
   const s=item(r), info=t=>"<p>"+escapeHTML(t)+"</p>";
@@ -542,7 +552,7 @@ function detail(r) {
       }
     }
   } else {
-    desc=info(`${operations[r.operation]}　·　담당자 #${r.actor}　·　${r.note||"별도 메모 없음"}`);
+    desc="<p>"+escapeHTML(`${operations[r.operation]}　·　담당자 #${r.actor}　·　`)+movementPostingLabel(r,r.note||"별도 메모 없음")+"</p>";
     if(["loss","dispose"].includes(r.operation))desc+=info(`${r.blocked_delta?"검수 대기":"판매가능"} 차감　·　실재고 ${fmt(r.delta)}${s.unit}　·　검수 ${fmt(r.blocked_delta)}${s.unit}`);
     const destination=transferDestination(r);
     actions=button(destination?"기존창고 재고":"품목 재고",'data-jump="stock"');

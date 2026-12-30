@@ -4,6 +4,16 @@ export const levelLabel={empty:"판매 불가",low:"보충 필요",ok:"정상"};
 export const holdLabel=(r,states)=>r.autoReleased?"자동 해제":r.soon?"만료 임박":states[r.status];
 export const signalMatch=(r,key)=>!key||(["soon","recent"].includes(key)?r[key]:r.level===key);
 
+// Only ledger-generated stock movements have fixed posting notes. A warehouse memo can contain the same words.
+export function movementPostingTone(row){
+  const suffix=row.operation==="post"?" 확정":row.operation==="reverse"?" 취소":"";
+  if(!suffix)return "";
+  if(row.note==="매출"+suffix)return "sale";
+  if(row.note==="매입"+suffix)return "purchase";
+  if(row.note==="반입"+suffix||row.note==="반출"+suffix)return "return";
+  return "";
+}
+
 export const movementFields=[
   {key:"note",label:"비고",read:row=>row.note||""},
   {key:"specification",label:"품목 규격",read:(_row,_stock,profile)=>profile?.specification||""},

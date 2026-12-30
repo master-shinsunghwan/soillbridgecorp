@@ -42,7 +42,7 @@ import {orderReturnLimit,reviewedOrderReturn} from "../static/erp/stock.js";
   assert.equal(orderReturnLimit({...row,shipped:0,returned:0}),0);
   console.log("PASS returns use the order line shipment less prior returns, independent of stock and open reservations");
 }
-import {candidateStock,setBalance,reviewedSetBalance,setEntries,orderVouchers,voucherReview,journalVoucherReview,sortVoucherReview,voucherAmounts,shippingState,orderMatches,orderStatus,orderStateMarkup,sortOrderRows,copyOrderPlan} from "../static/erp/stock.js";
+import {candidateStock,setBalance,reviewedSetBalance,setEntries,orderVouchers,voucherReview,journalVoucherReview,sortVoucherReview,voucherAmounts,shippingState,orderMatches,movementPostingTone,orderStatus,orderStateMarkup,sortOrderRows,copyOrderPlan} from "../static/erp/stock.js";
 
 {
   const order={id:"o",party_id:"S",line_ref:"L",balju_order:"SO"};
@@ -343,6 +343,13 @@ import {saleOrderRows} from "../static/erp/stock.js";
   const row={quantity:7,remaining:2,shipped:4,returned:1,ship_by:"2027-02-01"};
   const filters=["open","received","partial","shipped","returned","cancelled","today","late"];
   assert.deepEqual(filters.filter(f=>orderMatches(row,f,"2027-02-01")),["open","partial","returned","cancelled","today"]);
+  for(const [operation,end] of [["post","확정"],["reverse","취소"]]){
+    for(const [type,tone] of [["매출","sale"],["매입","purchase"],["반입","return"],["반출","return"]]){
+      assert.equal(movementPostingTone({operation,note:type+" "+end}),tone);
+    }
+  }
+  assert.equal(movementPostingTone({operation:"receive",note:"매출 확정"}),"");
+  assert.equal(movementPostingTone({operation:"post",note:"매입 취소"}),"");
   assert.equal(orderStatus(row),"부분 출고 · 취소 포함 · 반품 포함");
   assert.equal(orderStatus({...row,shipped:0,remaining:0,returned:0}),"취소");
   const markup=orderStateMarkup(orderStatus(row),String);
