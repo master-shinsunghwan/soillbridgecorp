@@ -5022,8 +5022,7 @@ export function findLedgerRow(options,scope,type,actor,choose,db=null,field=null
         control.focus();
         return;
       }
-      if(verifyCatalog&&lines.some(line=>line.catalogTerms)&&
-          !await verifyCatalog(register,lines,modal.querySelector("[role=status]")))return;
+      if(verifyCatalog&&!await verifyCatalog(register,lines,modal.querySelector("[role=status]")))return;
       select(lines);
     };
   }

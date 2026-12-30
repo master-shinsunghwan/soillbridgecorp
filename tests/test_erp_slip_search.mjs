@@ -1395,7 +1395,18 @@ import {voucherTaxComparison,lineTaxComparison,blankTradeTaxes,adjustedLineTaxes
   assert.deepEqual(voucherTaxComparison(1004n,101n),{truncate:100n,round:100n,vsTruncate:1n,vsRound:1n});
   assert.equal(voucherTaxComparison(999999999995n,0n).vsRound,-100000000000n);
 }
-import {manualOrderRows,sortManualOrder,manualQuantityReview,manualQuantityParts,manualWarehouseSplits,manualStockProjections,manualLineHoldHints} from "../static/erp/ledger.js";
+import {manualLineBreakdown,manualOrderRows,sortManualOrder,manualQuantityReview,manualQuantityParts,manualWarehouseSplits,manualStockProjections,manualLineHoldHints} from "../static/erp/ledger.js";
+{
+  const show=(patch,ready=false)=>manualLineBreakdown(manualOrderRows([
+    {sku:"p",memo:"팬",qty:"6",price:"2345",tax:"",...patch}
+  ],new Map())[0],ready).replace(/<[^>]*>/g,"");
+  assert.equal(show({}),"6 × 2,345원 · 세액 입력 필요");
+  assert.equal(show({price:""}),"6 · 단가 입력 필요");
+  assert.equal(show({tax:"0"},true),"6 × 2,345원 + 세액 0원");
+  for(const change of [{qty:""},{price:"<b>"},{sku:""},{tax:"-1"},{price:"999999999999"}])
+    assert.equal(show(change),"");
+  console.log("PASS pending batch rows show the entered quantity and price without assuming zero tax");
+}
 {
   const catalog=new Map([["a",{code:"A",unit:"개"}],["b",{code:"B",unit:"통"}]]);
   const stocks=new Map([["one",{warehouse:"본창고"}],["two",{warehouse:"제2창고"}]]);
@@ -7897,7 +7908,7 @@ import {manualKitAvailability,warehouseKitCapacity,manualKitRequirements,manualS
   assert.equal(manualKitAvailability(stocks,parts,"4"),null);
   console.log("PASS manual kit capacity uses only available units by component warehouse");
 }
-import {orderInputLimit,checkedInventoryHolds,gradeReference,manualItemReference,manualPriceError,batchItemReference,batchCatalogError,draftStockError,manualDecisionStockError,manualStockPreview,manualStockWarnings,manualHoldHint,returnStockLimit,returnQuantityOptions} from "../static/erp/ledger.js";
+import {orderInputLimit,checkedInventoryHolds,gradeReference,manualItemReference,manualPriceError,batchItemReference,batchCatalogError,batchSelectionError,draftStockError,manualDecisionStockError,manualStockPreview,manualStockWarnings,manualHoldHint,returnStockLimit,returnQuantityOptions} from "../static/erp/ledger.js";
 {
   const stock={id:"W",actual:23,held:6,reserved:8,blocked:1,safety:1,available:7};
   const hold={id:"H",stock_id:"W",status:"approved",quantity:6,remaining:4};
@@ -8328,6 +8339,30 @@ import {batchReferenceValues,batchPriceOnly,batchAdjustmentTotals,normalizePrice
   assert.match(check(finance({products:[item,{...item,unit:"다른 단위"}]})),/품목 정보/);
   assert.match(check({...db,itemProfiles:[profile,{...profile,price:1}]}),/품목 정보/);
   console.log("PASS batch registration rechecks item identity, grade, private eligibility and user scope");
+}
+{
+  const lid={id:"l",code:"LID",name:"뚜껑",unit:"개"},pan={id:"p",code:"PAN",name:"팬",unit:"개"};
+  const profile={code:"PAN",purchase_price:3000,quantity:3};
+  const party={id:"A",trade_side:"purchase",code:"B1",name:"매입처"};
+  const db={actor:7,permissions:["erp_view","erp_finance_view","erp_finance_write"],parties:[party],
+    finance:{products:[pan,lid],privateItems:[]},itemProfiles:[profile]};
+  const basis={sku:"p",qty:"5",price:"3000",catalogTerms:{price:"3000"}};
+  const manual={sku:"l",qty:"6",price:"2345",itemNote:"비고"};
+  const check=(fields,lines=[basis,manual])=>batchSelectionError(db,{...db,...fields},"A","purchase",lines);
+  const changed=items=>({finance:{...db.finance,products:items}});
+  for(const lines of [[basis,manual],[manual]]){
+    const prefix=lines.length+"번째 품목 · LID";
+    for(const items of [[pan],[pan,lid,lid],[pan,{...lid,unit:"박스"}],[pan,{...lid,code:"LID2"}]])
+      assert.ok(check(changed(items),lines).startsWith(prefix));
+    assert.match(check({itemProfiles:[profile,{code:"LID",tax_free:true}]},lines),/과세/);
+    assert.match(check({parties:[{...party,trade_side:"sale"}]},lines),/거래처/);
+    assert.match(check({actor:8},lines),/사용자/);
+    assert.equal(check({itemProfiles:[{...profile,quantity:9},{code:"LID",purchase_price:4500,quantity:3}]},lines),"");
+  }
+  assert.match(check({},[manual,manual]),/중복/);
+  assert.match(check({itemProfiles:[{...profile,purchase_price:3200}]}),/기준 단가/);
+  assert.equal(check({itemProfiles:[{...profile,purchase_price:3200}]},[manual]),"");
+  console.log("PASS typed and mixed bulk selections retain manual values but recheck identity, tax and units");
 }
 {
   const item={id:"p",code:"P",unit:"개",name:"팬"};

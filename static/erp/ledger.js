@@ -6404,6 +6404,25 @@ export function batchCatalogError(db,fresh,party,kind,lines){
   return "";
 }
 
+// Typing both values detaches a line from catalogue prices, but the identity,
+// unit and tax treatment of the chosen product still have to match.
+export function batchSelectionError(db,fresh,party,kind,lines){
+  if(!lines?.length||!uniqueEntryIds(lines,"sku"))return "품목이 누락되거나 중복되었습니다. 선택목록을 확인하세요.";
+  const error=batchCatalogError(db,fresh,party,kind,lines);
+  if(error)return error;
+  if(!fresh.finance||!tradePartyMatches(db,fresh,party,kind))
+    return "거래처 코드·상호·거래 구분을 다시 확인하세요.";
+  for(const [index,line] of lines.entries()){
+    if(line.catalogTerms)continue;
+    const issue=priceProductError(db,fresh,line.sku);
+    if(issue){
+      const code=uniqueRecord(db.finance.products,line.sku)?.code||"미확인";
+      return (index+1)+"번째 품목 · "+code+" · "+issue;
+    }
+  }
+  return "";
+}
+
 export function privateItemSort(brand,inventory){
   const columns=[["code","품목코드"],["name","품목명"],["alias","전용 별칭"],
     ...(brand?[["brand","브랜드명"]]:[]),["unit","단위"],["quantity","기준수량",true],["price","기준단가",true],
@@ -14215,6 +14234,17 @@ export function manualOrderRows(lines,catalog,taxFreeItems=new Set(),specs){
   });
 }
 
+// A batch pick can have a verified quantity and price before tax is entered.
+// Keep those inputs visible without treating a blank tax as zero.
+export function manualLineBreakdown({line,qty,price,tax,amount},ready){
+  if(!line.sku||qty==null)return "";
+  if(ready)return money(qty)+" × "+amountHTML(price,true)+" + 세액 "+amountHTML(tax,true);
+  if(line.price==="")return money(qty)+" · 단가 입력 필요";
+  if(line.tax===""&&amount!=null&&amount<1000000000000n)
+    return money(qty)+" × "+amountHTML(price,true)+" · 세액 입력 필요";
+  return "";
+}
+
 function manualSpecLabel(spec,index){
   if(!spec)return "";
   const id=index==null?"":` id="manualSpec${index}"`;
@@ -15251,7 +15281,7 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,{l
         initialQuery,fromPrivate,stockSide:kind,historyPartyId:party,batchLimit:Math.min(room.limit,options.length),
         batchReference:sku_id=>issue(sku_id)?null:batchItemReference(db,{party_id:party,kind,sku_id}),
         verifyCatalog:(button,lines,status)=>verifyPrice(button,
-          fresh=>batchCatalogError(db,fresh,party,kind,lines),status),
+          fresh=>batchSelectionError(db,fresh,party,kind,lines),status),
         privateNotice:(id,line)=>{
           if(issue(id))return privateEntryWarning;
           const quote=privateBySku.get(id);
@@ -15583,7 +15613,7 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,{l
           ${quantityReminder(row)?`<small class="lineConflict">${esc(quantityReminder(row))}</small>`:""}
           ${reviewPrice(row)?`<small class="lineConflict">${esc(priceReminder(row))}</small>`:""}
           ${taxLabel?`<small data-line-tax class="${lineTax>0n?"lineConflict":"priceNote"}">${esc(taxLabel)}</small>`:""}
-          <span>${ready?money(row.qty)+" × "+amountHTML(row.price,true)+" + 세액 "+amountHTML(row.tax,true):""}</span>
+          <span>${manualLineBreakdown(item,ready)}</span>
           ${adjustment?`<small data-line-adjustment data-internal-note>${highlightWon(esc(adjustment))}</small>`:""}
           <small${row.warehouseReset?' class="lineConflict"':""}>${esc(row.warehouse||"장부만")}</small>
           ${stockWarnings[i]?`<small class="lineConflict" data-line-stock-warning>${esc(stockWarnings[i].split("\n")[0])}</small>`:""}
