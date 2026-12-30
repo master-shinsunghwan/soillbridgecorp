@@ -7340,6 +7340,12 @@ import {slipButtonStep} from "../static/erp/ledger.js";
   for(const key of ["5","6","7","0","ㄱ"])assert.equal(manualKindKey({key},trade),"choose");
   console.log("PASS quick voucher editor digits only select available directions, never switch into a linked return");
   for(const value of trade){
+    const target={name:"kind",value,dataset:{movementEntry:"true"}},blank={value:""};
+    assert.equal(manualKindKey({key:"Enter",target},trade,blank),undefined);
+    assert.equal(directSlipStep({key:"Enter",target},"kind",{kind:target,party:blank}),"party");
+    assert.equal(manualKindKey({key:"F8",target},trade,blank),undefined);
+    assert.equal(manualKindKey({key:"3",target},trade,blank),"purchase");
+    assert.equal(manualKindKey({key:"4",target},trade,blank),"sale");
     const event={key:"F8",target:{name:"kind",value}};
     assert.equal(manualKindKey(event,trade,null,true),value==="sale"?"purchase":"sale");
     assert.equal(manualKindKey(event,trade),undefined);
@@ -7350,6 +7356,7 @@ import {slipButtonStep} from "../static/erp/ledger.js";
     for(const flag of ["defaultPrevented","isComposing","ctrlKey","altKey","metaKey","shiftKey","repeat"])
       assert.equal(manualKindKey({...event,[flag]:true},trade,null,true),undefined);
   }
+  console.log("PASS stock trade direction uses digits while Enter reviews even a blank partner");
   console.log("PASS only F9 product direction accepts F8 toggling between available sale and purchase");
 }
 {

@@ -2604,7 +2604,9 @@ export function manualKindKey(e,quickChoices=[],book,quickProduct=false){
   // Only the direction selector switches sides. F8 on an item still opens its history.
   if(quickProduct&&e.key==="F8"&&e.target?.name==="kind"&&trades.includes(e.target.value)&&
       trades.every(k=>quickChoices.includes(k)))return e.target.value==="sale"?"purchase":"sale";
-  if(e.key==="Enter"&&book&&!book.value&&!book.disabled&&!book.hidden)return "lookup";
+  // In the stock ledger, Enter moves to the party field even when it is empty.
+  if(e.key==="Enter"&&e.target?.dataset?.movementEntry!=="true"&&
+      book&&!book.value&&!book.disabled&&!book.hidden)return "lookup";
   if(e.key==="Delete")return "keep";
   const kind=tradeNumberKey(e);
   if(kind&&quickChoices.includes(kind))return kind;
@@ -19855,9 +19857,9 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     const multiCopy=statementCopy?.length>1;
     const manual=draft&&!source&&!shipment&&!fromMoves&&(!copying||multiCopy)&&op!=="settle";
     const bookFirst=quickPayment||(manual&&op==="add");
-    // Use the same numbers in direct ledger entry and the daybook. Linked
-    // returns and settlements retain the single kind fixed by their source.
-    const quickChoices=bookFirst&&choices.length>1?
+    const movementEntry=Boolean(fromMoves)&&op==="add";
+    // Number stock ledger choices too, without moving the party ahead of the direction.
+    const quickChoices=(bookFirst||movementEntry)&&choices.length>1?
       [...choices].sort((a,b)=>tradeNumber(a)-tradeNumber(b)):[];
     const direct=manual&&(!connected||!r.movement_id&&!r.balju_line&&!r.balju_link);
     const needsBook=op==="settle"||op==="add"&&isCash();
@@ -19901,8 +19903,6 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     // Multi-line statements already use the manual item editor.
     const copyCharge=copying&&!needsBook&&!multiCopy?copiedChargeSummary(r):"";
     const copyReview=copying&&!needsBook&&!multiCopy;
-    // Movement entry stays a single stock-ledger slip, with the same keyboard protection as manual entry.
-    const movementEntry=Boolean(fromMoves)&&op==="add";
     const manualFields=direct||movementEntry;
     const canResetTradeDate=(manualFields||copyDate)&&!connected&&!needsBook;
     const manualAmountsEntry=manual||movementEntry;
@@ -21003,17 +21003,15 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         next?.focus();
       };
     }
-    if(bookFirst&&choices.length>1){
+    if(quickChoices.length){
       const kind=form.elements.kind;
       const quickProduct=!!form.querySelector("[data-quick-item-keys]");
-      if(quickChoices.length){
-        kind.setAttribute("aria-keyshortcuts",quickChoices.map(tradeNumber).join(" ")+(quickProduct?" F8":""));
-        kind.title=quickChoices.map(k=>tradeNumber(k)+"번 "+kinds[k]).join(" · ");
-        if(quickProduct)kind.title+=" · F8 매입·매출 전환";
-        if(manual){
-          if(quickDay)(form.elements.book||form.elements.party).title+=" · 선택 후 Enter로 거래 구분 이동";
-          kind.title+=" · Enter로 다음 칸 이동 (장부 미선택 시 찾기) · Space로 목록 열기";
-        }
+      kind.setAttribute("aria-keyshortcuts",quickChoices.map(tradeNumber).join(" ")+(quickProduct?" F8":""));
+      kind.title=quickChoices.map(k=>tradeNumber(k)+"번 "+kinds[k]).join(" · ");
+      if(quickProduct)kind.title+=" · F8 매입·매출 전환";
+      if(manual){
+        if(quickDay)(form.elements.book||form.elements.party).title+=" · 선택 후 Enter로 거래 구분 이동";
+        kind.title+=" · Enter로 다음 칸 이동 (장부 미선택 시 찾기) · Space로 목록 열기";
       }
       kind.onkeydown=e=>{
         // Ignore held text keys before the browser can match a different option.
