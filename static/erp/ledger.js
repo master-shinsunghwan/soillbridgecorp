@@ -13578,6 +13578,14 @@ export function slipDifferenceLabel(total,vat){
   return (result===total?"총액 ":"세액 ")+money(diff<0n?-diff:diff)+"원 "+(diff<0n?"부족":"초과");
 }
 
+export function originalRoundingNote({total,vat,items,first,conflict,referenceGap},change){
+  // Explain a verified single-line difference without accepting it as a match.
+  if(!change||change.error||items.length!==1||first>=0||conflict||referenceGap||
+      total.state!=="mismatch"||total.expected!==BigInt(change.before)||total.actual!==BigInt(change.gross))return "";
+  if(vat.state!=="idle"&&(vat.actual!==BigInt(change.tax)||vat.difference!==total.difference))return "";
+  return "원본 총액은 반올림 전 금액과 같습니다. "+itemRoundingText(change);
+}
+
 function totalCheckText(result){
   if(result.state==="invalid")return "원본 합계는 1원 이상, 13자리 이내로 입력하세요.";
   if(result.state==="incomplete")return "모든 품목의 수량·단가·세액을 확인하세요.";
@@ -13714,7 +13722,7 @@ export function calculatedAmountReview(rows,active,amounts,total,vat){
   return text?"적용 시 원본 대조 · "+text:"";
 }
 
-function bindTotalCheck(form,batch,focusSlipField,taxFreeItems){
+function bindTotalCheck(form,batch,focusSlipField,taxFreeItems,terms){
   const panel=form.querySelector("details.totalCheck");
   if(!panel)return null;
   const field=panel.querySelector("[data-slip-review]"),status=panel.querySelector("[role=status]");
@@ -13746,16 +13754,16 @@ function bindTotalCheck(form,batch,focusSlipField,taxFreeItems){
     if(bad)return bad.reportValidity();
     check(true,e.currentTarget===entry);
   };
-  let scope="",cleared=false,copySku="";
+  let scope="",cleared=false,singleSku="";
   return check;
   function check(focusIssue=false,focusEntry=false){
     const key=[f.kind.value,f.party.value,f.costType.value].join("/");
     if(!batch){
-      // A copied line starts a new trade. Never use the old voucher as its control amount.
+      // Single-line drafts have no batch editor to clear the previous item's reference supply.
       supply.disabled=!f.party.value||!f.sku.value||!!f.costType.value;
       supply.parentElement.hidden=supply.disabled;
-      if(supply.disabled||scope!==key||copySku!==f.sku.value)supply.value="";
-      copySku=f.sku.value;
+      if(supply.disabled||scope!==key||singleSku!==f.sku.value)supply.value="";
+      singleSku=f.sku.value;
     }
     if(scope&&scope!==key&&(field.value||vatField.value)){
       field.value=vatField.value="";
@@ -13766,7 +13774,11 @@ function bindTotalCheck(form,batch,focusSlipField,taxFreeItems){
     if(field.value||vatField.value)cleared=false;
     const rows=batch?batch.reviewRows():[previewTradeRow({sku:f.sku.value,qty:f.qty.value,price:f.price.value,
       tax:f.tax.value,supplyReview:supply.value},f.costType.value?null:taxFreeItems,true)];
-    const {total:result,vat,supply:net,items,first,matched,state,target,entryField,reviewLines,conflict,referenceGap}=compareDraftAmounts(field.value,rows,vatField.value);
+    const review=compareDraftAmounts(field.value,rows,vatField.value);
+    const {total:result,vat,supply:net,items,first,matched,state,target,entryField,reviewLines,conflict,referenceGap}=review;
+    const roundingNote=rows.length===1&&result.state==="mismatch"&&!f.costType.value?
+      originalRoundingNote(review,manualLineAdjustment({sku:f.sku.value,qty:f.qty.value,price:f.price.value,
+        tax:f.tax.value,roundingBasis:terms.roundingBasis},f.party.value,f.kind.value,taxFreeItems)):"";
     // Only a single item can be compared to the entire voucher's net amount.
     const netHint=items.length===1&&items[0].state==="idle"&&net?.difference&&!supply.disabled&&f.sku.value?
       supplyAlternatives({state:"mismatch",expected:net.expected},rows[0]):"";
@@ -13776,7 +13788,7 @@ function bindTotalCheck(form,batch,focusSlipField,taxFreeItems){
     vatHint.dataset.review=conflict?"invalid":referenceGap||net?.difference?"mismatch":vat.state;
     const text=cleared?"거래처 또는 거래 구분이 바뀌어 원본 총액과 세액을 비웠습니다.":
       field.disabled?"거래처를 먼저 선택하세요.":totalCheckText(result);
-    setReviewText(status,text);
+    setReviewText(status,roundingNote?text+" · "+roundingNote:text);
     status.dataset.gross=result.state;
     const active=batch?.currentIndex()??0;
     const line=items[active],label=panel.querySelector("[data-supply-label]");
@@ -19881,6 +19893,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     // Movement entry stays a single stock-ledger slip, with the same keyboard protection as manual entry.
     const movementEntry=Boolean(fromMoves)&&op==="add";
     const manualAmountsEntry=manual||movementEntry;
+    const singleReview=copyReview||movementEntry;
     const reviewTradeLinks=manualAmountsEntry&&!connected&&!needsBook;
     const protectInput=movementEntry||manual||quickPayment||copyDate||statementCopy||Boolean(shipment||source);
     const journalDay=direct&&view.journalEntry&&!quickDay&&view.journalDay;
@@ -20023,7 +20036,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       if(allowStock&&manualAmountsEntry&&op==="add")html+='<details class="priceNote" data-kit-requirements hidden><summary>세트 구성품별 소요량 · 현재 품목</summary><div class="stockPreview"></div></details>';
       if(!allowStock&&!needsBook)html+="<p>장부만 반영합니다. 재고는 물류에서 관리합니다.</p>";
       if(!quickDay)html+=total;
-      if((manual||copyReview)&&op==="add"&&!needsBook)html+='<details class="totalCheck">'+
+      if((manual||singleReview)&&op==="add"&&!needsBook)html+='<details class="totalCheck">'+
         '<summary>'+(copyReview?"새 거래 원본 합계 대조":"원본 합계 대조")+' <span>선택</span></summary>'+
         '<label>세액 포함 총액<input data-slip-review inputmode="numeric" placeholder="원본 금액 (원)" autocomplete="off" aria-describedby="totalCheckHelp"></label>'+
         '<small id="totalCheckHelp">총액, 세액 합계, 품목별 공급가를 따로 대조합니다. 빈칸은 건너뛰며 원본 금액은 저장하지 않습니다.</small>'+
@@ -21171,8 +21184,8 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     }
     if($("addManualItem"))batch=manualItemEditor(form,products,payload,historyDb,terms,taxFreeItems,priceEntries,{inspectHistory,linkData,linkedReturnNote,priceContext,entryOffers},focusSlipField,
       multiCopy?statementCopy.slice(1):[],refreshInput,verifyPrice,verifyTax,finishAmount);
-    if(batch||copyReview)checkTotal=bindTotalCheck(form,batch,focusSlipField,taxFreeItems);
-    const updateSingleQuantity=(copyReview||movementEntry)?bindQuantityReview(form,terms,
+    if(batch||singleReview)checkTotal=bindTotalCheck(form,batch,focusSlipField,taxFreeItems,terms);
+    const updateSingleQuantity=singleReview?bindQuantityReview(form,terms,
       sku=>db.finance.products.find(p=>p.id===sku)?.unit,focusSlipField,copyReview):null;
     if(batch&&form.elements.slipNote)form.elements.slipNote.title="품목을 선택하기 전에는 F12로 품목 찾기";
     const reviewCandidates=source&&bindFileCandidates(form,source,payload);

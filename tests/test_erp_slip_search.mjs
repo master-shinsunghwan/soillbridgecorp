@@ -5457,7 +5457,7 @@ import {supplyAlternatives} from "../static/erp/ledger.js";
   assert.equal(hint(0n,"0","0","invalid"),"");
   console.log("PASS exact supply comparison alternatives respect both input limits");
 }
-import {calculatedAmountReview,compareDraftAmounts,slipDifferenceLabel,slipSaveKeys,manualAmountsHTML,reviewMoneyHTML,previewReferenceCheck} from "../static/erp/ledger.js";
+import {originalRoundingNote,calculatedAmountReview,compareDraftAmounts,slipDifferenceLabel,slipSaveKeys,manualAmountsHTML,reviewMoneyHTML,previewReferenceCheck} from "../static/erp/ledger.js";
 {
   const a={qty:"1",price:"2961",tax:"299"},b={qty:"3",price:"1001",tax:"297"};
   assert.equal(previewReferenceCheck([a,b],"",""),null);
@@ -5527,6 +5527,22 @@ import {calculatedAmountReview,compareDraftAmounts,slipDifferenceLabel,slipSaveK
   assert.ok(!compareDraftAmounts("221",[row,{...row,supplyReview:"101"}]).reviewLines);
   assert.ok(!compareDraftAmounts("221",rows,"222").reviewLines);
   console.log("PASS review the list for unattributed multi-line total or tax differences");
+}
+{
+  const row={qty:"1",price:"2961",tax:"299",supplyReview:"2961"};
+  for(const [gross,tax,delta] of [["3257","296","+3"],["3262","301","-2"]]){
+    const change=roundItemGross(1,2961,Number(tax));
+    const check=compareDraftAmounts(gross,[row],tax);
+    assert.ok(originalRoundingNote(check,change).includes("세액 "+delta+"원"));
+    assert.equal(check.state,"mismatch");
+    assert.equal(check.target,"total");
+    assert.ok(originalRoundingNote(compareDraftAmounts(gross,[row]),change));
+    for(const invalid of [compareDraftAmounts("3260",[row],tax),compareDraftAmounts(gross,[row],"298"),
+      compareDraftAmounts(gross,[{...row,supplyReview:"2960"}],tax),compareDraftAmounts(gross,[row,row]),
+      compareDraftAmounts(gross,[row],"bad")])assert.equal(originalRoundingNote(invalid,change),"");
+    for(const lost of [null,{error:"금액 확인"},{...change,before:3259}])assert.equal(originalRoundingNote(check,lost),"");
+  }
+  console.log("PASS only explain verified pre-rounding references without accepting a mismatched draft");
 }
 {
   for(const [label,more] of [["초안 저장",{disabled:false}],["전체 초안 저장",{disabled:true}],["반입 초안 저장",null]]){
