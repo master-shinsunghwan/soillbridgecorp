@@ -1445,6 +1445,13 @@ export function paymentBooks(books,method,date){
     (!date||b.opening_date<=date)&&(method==="bank"||method==="cash"&&!b.feed));
 }
 
+// A blank or invalid trade day cannot establish eligibility. Keep an existing
+// selection while the operator edits the day, without offering new choices.
+export function plannedBookChoices(books,method,day,current){
+  if(tradeWeekday(day))return paymentBooks(books,method,day);
+  return current?paymentBooks(books,method,"").filter(book=>book.id===current):[];
+}
+
 // A book's opening date is a limit, never a replacement for the entered date.
 export function paymentBookReset(book,day){
   const reason=cashOpeningHint(day,book?.opening_date);
@@ -15205,11 +15212,34 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     wrapper.append(label,button);
     const availableBooks=()=>Array.from(field.options).filter(o=>o.value&&!o.disabled).map(o=>[o.value,o.text]);
     let asked=false;
-    const lookup=(favoritesOnly=false,initialQuery="")=>{
+    const lookup=(favoritesOnly=false,initialQuery="",advance=false)=>{
       if(!field.isConnected||!dialog.open||writing||field.disabled)return;
-      if(field.name==="planBook"&&!form.elements.party.value){
-        form.elements.party.focus();
-        return;
+      if(field.name==="planBook"){
+        const fields=form.elements;
+        if(!fields.party.value){
+          fields.party.focus();
+          return;
+        }
+        if(needsSlipDateReview(field.name,fields)){
+          rememberDateField(fields.date,field);
+          fields.date.focus();
+          fields.date.reportValidity();
+          return;
+        }
+        // Explicit searches may precede amount entry. Only Enter advances the slip.
+        if(advance){
+          if(needsSlipItemReview(field.name,fields)){
+            fields.sku.focus();
+            fields.sku.reportValidity();
+            return;
+          }
+          const missing=payload?.quickEntry&&quickBookAmountReview(fields);
+          if(missing){
+            focusSlipField(fields[missing]);
+            fields[missing].reportValidity();
+            return;
+          }
+        }
       }
       if(!field.value)asked=true;
       // The current selector already enforces the party side, including imported drafts.
@@ -15236,6 +15266,16 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       },cashPickerSources.get(field)||db,field,null,{favoritesOnly,initialQuery,reviewCurrent:cash||(typed&&protectEntry)});
     };
     button.onclick=()=>lookup();
+    if(field.name==="planBook"){
+      const method=form.elements.paymentMethod;
+      method.title+=" · 현금·은행 선택 후 F12로 결제장부 찾기";
+      method.setAttribute("aria-keyshortcuts","F12");
+      method.addEventListener("keydown",e=>{
+        if(e.key!=="F12"||!plainEntryKey(e,true)||method.disabled||field.disabled)return;
+        e.preventDefault();
+        if(!e.repeat)lookup();
+      });
+    }
     // Touch equivalent of Ctrl+Z, restricted to the current book side.
     {
       const favorite=document.createElement("button");
@@ -15273,28 +15313,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       if(!action)return;
       e.preventDefault();
       if(e.repeat||writing)return;
-      // Enter on a blank planned book opens the picker before the dialog's Enter handler.
-      if(e.key==="Enter"&&field.name==="planBook"&&form.elements.party?.value){
-        const fields=form.elements;
-        if(needsSlipDateReview(field.name,fields)){
-          rememberDateField(fields.date,field);
-          fields.date.focus();
-          fields.date.reportValidity();
-          return;
-        }
-        if(needsSlipItemReview(field.name,fields)){
-          fields.sku.focus();
-          fields.sku.reportValidity();
-          return;
-        }
-        const missing=payload?.quickEntry&&quickBookAmountReview(fields);
-        if(missing){
-          focusSlipField(fields[missing]);
-          fields[missing].reportValidity();
-          return;
-        }
-      }
-      lookup(action==="favorites",action==="typeSearch"?e.key:"");
+      lookup(action==="favorites",action==="typeSearch"?e.key:"",e.key==="Enter");
     };
     field.oninvalid=e=>{
       if(!field.validity.valueMissing||form.querySelector(":invalid")!==field)return;
@@ -17179,7 +17198,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     const single=planning&&$("manualVoucher");
     const shortcuts=single?[single,method,book].map(field=>[field,optionalShortcut(field,"F11","결제 설정으로 이동")]):[];
     const warning=verifiedPaymentBooks(books).length===books.length?"":"중복되거나 정보가 불완전한 장부는 제외했습니다. ";
-    const readyHint=warning+(planning?"결제장부에서 번호·영문 입력 또는 F12로 찾기 · "+
+    const readyHint=warning+(planning?"결제방법·결제장부에서 F12로 찾기 · 결제장부에서 번호·영문 입력 · "+
       (payload.quickEntry?"Enter로 수량·단가·세액 확인 후 빈칸이면 찾기, 선택했으면 다음 칸 이동.":
         "빈칸에서 Enter로 찾기 · 선택 후 Enter로 다음 칸 이동.")+" 거래 확정 후 결제 내역을 검토합니다. 실제 이체는 없습니다.":
       "실제 입출금과 장부를 확인하세요. 이체는 실행되지 않습니다.");
@@ -17226,7 +17245,8 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       }
       const keep=previous&&previous.split("/")[0]!==method.value?"":book.value;
       previous=key;
-      const available=paymentBooks(books,method.value,f.date.value);
+      const available=planning?plannedBookChoices(books,method.value,pendingDate?"":f.date.value,keep):
+        paymentBooks(books,method.value,f.date.value);
       const party=pendingDate?null:planning?f.party.value:settlementParty;
       book.innerHTML='<option value="">선택</option>'+opts(paymentBookOptions(available,db.finance.partyPrimaryBooks,party),keep);
       const reset=keep&&!book.value?paymentBookReset(books.find(b=>b.id===keep),f.date.value):"";
@@ -17237,7 +17257,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         primary.hidden=!preferred||!!book.value;
       }
       if(pendingDate){
-        hint.textContent=(reset?reset+" ":"")+"거래일을 확인하면 주결제 장부와 결제 후 예상 잔액을 다시 확인할 수 있습니다.";
+        hint.textContent=(reset?reset+" ":"")+"거래일을 먼저 확인하세요. 결제장부 선택과 예상 잔액 확인은 날짜를 입력한 뒤 가능합니다.";
         retry.hidden=false;
         retry.textContent="거래일 확인";
         retry.onclick=()=>f.date.focus();

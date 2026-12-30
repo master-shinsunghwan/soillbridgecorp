@@ -2278,7 +2278,7 @@ import {amountShortcut,changedTaxBasis,manualTaxBasis,enteredTaxBasis,reviewTaxD
     assert.equal(entered(patch),null);
   console.log("PASS explicit VAT entered before the trade fields are complete");
 }
-import {calculatorAmount,calculatorKey,categoryPrefix,categoryPickerRevision,categoryRevisionPlan,checkCategories,saveCategory,itemDescription,manualAmounts,slipNumberPaste,manualBatchRoom,matchingDescriptions,linkedDescriptionKind,numberedDescription,paymentBooks,firstPaymentDay,bookCategoryVersion,descriptionSearchTerm} from "../static/erp/ledger.js";
+import {calculatorAmount,calculatorKey,categoryPrefix,categoryPickerRevision,categoryRevisionPlan,checkCategories,saveCategory,itemDescription,manualAmounts,slipNumberPaste,manualBatchRoom,matchingDescriptions,linkedDescriptionKind,numberedDescription,paymentBooks,plannedBookChoices,firstPaymentDay,bookCategoryVersion,descriptionSearchTerm} from "../static/erp/ledger.js";
 {
   assert.equal(descriptionSearchTerm(" ? ",true,true,false),"?");
   assert.equal(descriptionSearchTerm("? 택배 ",false,false,false),"택배");
@@ -2748,6 +2748,18 @@ import {paymentBookOptions,paymentBookIssue,paymentBookReset} from "../static/er
   assert.deepEqual(paymentBooks(books,"cash","2026-01-01"),[plain]);
   assert.deepEqual(paymentBooks(books,"bank","2026-01-01"),[plain,bank]);
   assert.deepEqual(paymentBooks(books,"bank","2025-12-31"),[]);
+  for(const day of ["","2026-02-30","2026-0","invalid"]){
+    assert.deepEqual(plannedBookChoices(books,"bank",day,""),[]);
+    assert.deepEqual(plannedBookChoices(books,"bank",day,plain.id),[plain]);
+  }
+  assert.deepEqual(plannedBookChoices(books,"bank","",bank.id),[bank]);
+  assert.deepEqual(plannedBookChoices(books,"bank","","unknown"),[]);
+  assert.deepEqual(plannedBookChoices(books,"cash","",bank.id),[]);
+  assert.deepEqual(plannedBookChoices([...books,plain],"bank","",plain.id),[]);
+  assert.deepEqual(plannedBookChoices(books,"bank","2025-12-31",bank.id),[]);
+  assert.deepEqual(plannedBookChoices(books,"bank","2026-01-01",bank.id),[plain,bank]);
+  assert.deepEqual(plannedBookChoices(books,"bank","2026-01-02",bank.id),books);
+  console.log("PASS planned book lookup preserves only the selected eligible identity during date entry");
   const earlier={...bank,id:"earlier",opening_date:"2025-12-01"};
   assert.equal(firstPaymentDay([...books,earlier],"bank"),"2025-12-01");
   assert.equal(firstPaymentDay([earlier,...books],"cash"),"2026-01-01");
