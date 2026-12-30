@@ -3329,26 +3329,55 @@ export function internalMarks(r){
   return priorityMark(r)+(proofText(r)?'<span class="entryProof">증빙없음</span>':"");
 }
 
-export function slipMemoCell(r,value=r.memo){
-  const mark=internalMarks(r);
-  if(!r.memo||r.memo.length<18)return mark+esc(value);
-  return mark+`<button type="button" data-slip-memo title="적요 전체 보기" aria-haspopup="dialog">${esc(value)}</button>`;
+// displayLines has already been validated by voucherListRows. Keep each
+// original reference even if the listing shows a common voucher number.
+export function slipMemoLines(r,selected){
+  return rowLines(r).map(line=>({
+    reference:line.reference,memo:line.memo||"",sku:line.sku_id,
+    current:!!selected&&line.id===selected.id&&line.factor===selected.factor
+  }));
 }
 
-export function showSlipMemo(r){
-  if(!r?.memo||r.memo.length<18||document.querySelector("dialog[open]"))return;
+export function slipMemoCell(r,value=r.memo){
+  const mark=internalMarks(r);
+  if(!r.displayLines&&!(r.memo?.length>=18))return mark+esc(value);
+  return mark+`<button type="button" data-slip-memo title="적요 전체 보기" aria-haspopup="dialog">${esc(value||"전체 적요")}</button>`;
+}
+
+export function showSlipMemo(r,selected,products=[]){
+  if(!(r?.displayLines||r?.memo?.length>=18)||document.querySelector("dialog[open]"))return;
   const modal=document.createElement("dialog");
   modal.id="slipMemo";
   modal.className="ledgerPicker";
   modal.setAttribute("aria-label","적요 전체 보기");
   modal.innerHTML=`<h2>적요 전체 보기</h2>
-    <p>${[r.effective_on||r.trade_date,r.reference,r.party||r.book,r.party_code].filter(Boolean).map(esc).join(" · ")}</p>
+    <p>${[r.effective_on||r.trade_date,r.factor===-1?"취소":"",r.reference,r.party||r.book,r.party_code].filter(Boolean).map(esc).join(" · ")}</p>
     <div class="memoText"></div><div class="buttons"><button type="button" autofocus>닫기</button></div>`;
-  modal.querySelector(".memoText").textContent=r.memo;
+  const body=modal.querySelector(".memoText");
+  if(r.displayLines){
+    const catalog=new Map(products.map(p=>[p.id,p]));
+    const label=r.settlement_group?"배정":"품목";
+    body.classList.add("groupMemos");
+    body.innerHTML=slipMemoLines(r,selected).map((line,i)=>{
+      const product=catalog.get(line.sku);
+      const heading=[label+" "+(i+1),line.reference,product?.code,product?.name].filter(Boolean).join(" · ");
+      return `<div data-memo-line${line.current?' aria-current="true"':""}>
+        <strong>${line.current?"선택 행 · ":""}${esc(heading)}</strong><span>${esc(line.memo||"—")}</span></div>`;
+    }).join("");
+  }else{
+    body.textContent=r.memo;
+    const order=orderDetail({order:r.balju_order,line:r.balju_line});
+    if(order){
+      const source=document.createElement("p");
+      source.textContent=order;
+      body.before(source);
+    }
+  }
   modal.querySelector("button").onclick=()=>modal.close();
   modal.onclose=()=>modal.remove();
   document.body.append(modal);
   modal.showModal();
+  body.querySelector("[aria-current]")?.scrollIntoView({block:"nearest"});
 }
 
 export function dayPrintScope(rows,current,checked){
@@ -6739,7 +6768,7 @@ export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,
     if(menu)return openRowMenu(menu);
     const index=Number(tr.dataset.day);
     choose(index,rowContains(listRows[index],v.id,v.factor)?v.id:null);
-    if(e.target.closest("[data-slip-memo]"))showSlipMemo(listMemo(listRows[index]));
+    if(e.target.closest("[data-slip-memo]"))showSlipMemo(listMemo(listRows[index]),v,db.finance.products);
   };
   list.onchange=e=>{
     if(e.target.matches("[data-check-page]")){

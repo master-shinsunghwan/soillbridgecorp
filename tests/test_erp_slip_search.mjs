@@ -2914,6 +2914,15 @@ import {slipLineTable,slipQuantities,slipColumns,slipPrintTitle,singlePrintItem,
   assert.deepEqual([row.gross,row.tax,row.ar,row.ar_balance],[5610,510,5610,"6610"]);
   assert.equal(voucherNumber(row),"S-10");
   assert.match(listMemo(row).memo,/팬\n2\. 뚜껑/);
+  const selectedMemo=slipMemoLines(listMemo(row),b);
+  assert.deepEqual(selectedMemo.map(e=>[e.reference,e.memo,e.current]),[["S-10","팬",false],["S-10-02","뚜껑",true]]);
+  assert.ok(slipMemoLines(listMemo(row),{...b,factor:-1}).every(e=>!e.current));
+  assert.match(slipMemoCell(listMemo(row),row.memo),/data-slip-memo/);
+  assert.equal(slipMemoCell(b),"뚜껑");
+  const payment={...row,settlement_group:"a",displayLines:[{...a,memo:"수금"},{...b,memo:"수금 2"}]};
+  assert.deepEqual(slipMemoLines(listMemo(payment),b).map(e=>e.memo),["수금","수금 2"]);
+  assert.match(slipMemoCell(listMemo(payment),""),/전체 적요/);
+  console.log("PASS grouped voucher memos keep original references and highlight only the selected signed line");
   assert.ok(rowContains(row,"b",1)&&!rowContains(row,"b",-1));
   assert.deepEqual(grouped.flatMap(rowLines),[a,b,other]);
   assert.equal(source[0],b);
@@ -3251,7 +3260,7 @@ import {proofSelection} from "../static/erp/ledger.js";
   assert.match(internalMarks({no_proof:true,slip_priority:"very_important"}),/매우중요.*증빙없음/);
   console.log("PASS proof flags reset by book and kind without overwriting user decisions or implying issuance");
 }
-import {priorityMark,priorityText,slipMemoCell} from "../static/erp/desktop.js";
+import {priorityMark,priorityText,slipMemoCell,slipMemoLines} from "../static/erp/desktop.js";
 {
   const normal={memo:"검산",slip_priority:"normal"};
   assert.equal(slipMemoCell(normal),"검산");

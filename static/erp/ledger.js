@@ -16573,9 +16573,9 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     if(target)actions+='<button type="button" data-trade-target>'+esc(target.label)+'</button>';
     if(otherBook)actions+='<button type="button" data-other-book>'+(isCash()?"거래처원장":"입출금 장부")+'</button>';
     if(r.memo?.length>=18)actions+=btn("viewMemo","적요 보기");
-    const combinedMemo=display.displayLines&&!display.settlement_group&&listMemo(display);
-    if(combinedMemo?.memo?.length>=18)
-      actions+='<button type="button" data-voucher-memo aria-haspopup="dialog">전체 품목 적요</button>';
+    const combinedMemo=display.displayLines&&listMemo(display);
+    if(combinedMemo)
+      actions+='<button type="button" data-voucher-memo aria-haspopup="dialog">'+(display.settlement_group?"전체 배정 적요":"전체 품목 적요")+'</button>';
     actions+=btn("history","전표 이력");
     const historySide=!isCash()&&product&&ledgerHistorySide(r);
     if(historySide&&navigate&&db.permissions.includes("erp_view")&&db.stock.some(row=>row.code===product.code))
@@ -16629,7 +16629,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     if(target)out.querySelector("[data-trade-target]").onclick=()=>visitEntry(r,target,"[data-trade-target]");
     if(origin)out.querySelector("[data-return-source]").onclick=()=>visitEntry(r,origin,"[data-return-source]");
     const memoButton=out.querySelector("[data-voucher-memo]");
-    if(memoButton)memoButton.onclick=()=>showSlipMemo(combinedMemo);
+    if(memoButton)memoButton.onclick=()=>showSlipMemo(combinedMemo,r,db.finance.products);
     for(const button of out.querySelectorAll("[data-dispatch-link]")){
       const i=Number(button.dataset.dispatchLink);
       button.onclick=()=>visitEntry(r,dispatch.links[i],'[data-dispatch-link="'+i+'"]');
@@ -21901,8 +21901,13 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     const node=e.target.closest("[data-record],[data-fin]");
     if(!node)return;
     if(node.dataset.record!==undefined){
-      choose(Number(node.dataset.record));
-      if(e.target.closest("[data-slip-memo]"))return showSlipMemo(listMemo(listRows[Number(node.dataset.record)]));
+      const index=Number(node.dataset.record),display=listRows[index];
+      if(!display)return;
+      // Reopening a grouped row must not replace a later manual selection
+      // with the original search hit.
+      const keep=selected&&rowContains(display,selected.id,selected.factor);
+      choose(index,keep?selected.id:undefined);
+      if(e.target.closest("[data-slip-memo]"))return showSlipMemo(listMemo(display),selected,db.finance.products);
       if(matchMedia("(max-width:760px)").matches)$("finDetail").scrollIntoView({block:"nearest"});
       return;
     }

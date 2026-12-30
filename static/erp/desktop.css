@@ -94,7 +94,13 @@ body:has(#daybook:not([hidden])) #moneyTitle{position:sticky;top:0;z-index:1}
 }
 @media print{#dayRowMenu,#dayDescription,#dayList [data-row-menu]{display:none}}
 :is(#dayList,#finList) button[data-slip-memo]{display:block;max-width:22em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font:inherit;text-align:left;color:inherit;background:transparent;border:0;text-decoration:underline;text-underline-offset:3px;padding:2px 0}
-#slipMemo{width:min(500px,96vw);height:auto;overflow-wrap:anywhere}
+#slipMemo{width:min(500px,96vw);height:auto;overflow-wrap:anywhere;scroll-padding-bottom:70px}
+#slipMemo .buttons{position:sticky;bottom:0;background:var(--soft)}
+#slipMemo .memoText.groupMemos{padding:0;white-space:normal;background:transparent}
+#slipMemo [data-memo-line]{padding:9px 12px;border-left:3px solid transparent;border-bottom:1px solid var(--line)}
+#slipMemo [data-memo-line][aria-current]{border-left-color:var(--leaf);background:var(--selected)}
+#slipMemo [data-memo-line] strong{display:block;color:var(--green);font-size:13px}
+#slipMemo [data-memo-line] span{display:block;white-space:pre-wrap}
 #slipMemo .memoText{margin:10px;padding:14px;line-height:1.65;white-space:pre-wrap;user-select:text;background:var(--soft)}
 @media screen and (max-width:760px){
  #dayList td:has([data-slip-memo]){min-width:0}
