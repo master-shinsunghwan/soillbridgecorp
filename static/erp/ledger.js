@@ -3146,26 +3146,55 @@ export function releaseQuickFavorite(storage,actor,cash,{slot,id},confirmRelease
 const favoriteActions=["slot","change","release"];
 // Keep the same action on vertical moves. An unusable voucher can only be
 // unlinked, so never turn a selection or renumbering step into a release.
-export function quickFavoriteStep(e,rows,action,slot){
+export function quickFavoriteStep(e,rows,action,slot,actions=favoriteActions){
   if(!plainEntryKey(e))return;
   if(action==="search"){
     const first=rows.find(r=>r.usable);
     if(e.key==="ArrowDown"&&first)return {action:"slot",slot:first.slot};
     return;
   }
-  const column=favoriteActions.indexOf(action);
+  const column=actions.indexOf(action);
   if(column<0)return;
   const list=action==="release"?rows:rows.filter(r=>r.usable);
   const index=list.findIndex(r=>r.slot===slot);
   if(index<0)return;
   if(e.key==="ArrowLeft"||e.key==="ArrowRight"){
-    const next=favoriteActions[column+(e.key==="ArrowLeft"?-1:1)];
+    const next=actions[column+(e.key==="ArrowLeft"?-1:1)];
     if(next&&list[index].usable)return {action:next,slot};
     return;
   }
   if(e.key==="ArrowUp"&&index===0)return {action:"search"};
   const next=journalRowStep(e,index,list.length);
   if(next!==undefined)return {action,slot:list[next].slot};
+}
+
+// Both the compact F9 list and the review table use the same slot identity.
+// A refresh may reuse the number for a different voucher in another tab.
+function bindFavoriteSteps(query,body,readRows,blocked,actions=favoriteActions){
+  const actionOf=button=>actions.find(name=>button?.hasAttribute("data-"+name));
+  const findButton=(action,slot)=>body.querySelector(`button[data-${action}="${slot}"]:enabled`);
+  function move(e){
+    if(blocked(e))return;
+    const action=e.target===query?"search":actionOf(e.target);
+    const next=quickFavoriteStep(e,readRows(),action,e.target.dataset[action],actions);
+    if(!next)return;
+    e.preventDefault();
+    (next.action==="search"?query:findButton(next.action,next.slot))?.focus();
+  }
+  query.addEventListener("keydown",move);
+  body.addEventListener("keydown",move);
+  function rememberFocus(saved){
+    const active=document.activeElement;
+    const action=body.contains(active)&&actionOf(active);
+    const slot=action&&active.dataset[action];
+    const source=action&&saved.find(r=>r.slot===slot);
+    return current=>{
+      if(!action)return;
+      const same=source&&current.some(r=>r.slot===slot&&r.id===source.id);
+      (same&&findButton(action,slot)||query).focus();
+    };
+  }
+  return {findButton,rememberFocus};
 }
 
 function reviewFavorites(readFavorites,actor,cash,products,select,move,onRelease){
@@ -3230,16 +3259,8 @@ function reviewFavorites(readFavorites,actor,cash,products,select,move,onRelease
       query.focus();
     }catch{status.textContent="즐겨찾기 목록을 다시 열어 번호를 확인하세요.";}
   }
-  const actionOf=button=>favoriteActions.find(name=>button?.hasAttribute("data-"+name));
-  const findButton=(action,slot)=>body.querySelector(`button[data-${action}="${slot}"]`);
-  query.onkeydown=body.onkeydown=e=>{
-    if(!modal.open||(e.target===query&&filter!==query.value))return;
-    const action=e.target===query?"search":actionOf(e.target);
-    const next=quickFavoriteStep(e,rows,action,e.target.dataset[action]);
-    if(!next)return;
-    e.preventDefault();
-    (next.action==="search"?query:findButton(next.action,next.slot)).focus();
-  };
+  const {findButton,rememberFocus}=bindFavoriteSteps(query,body,()=>rows,
+    e=>!modal.open||(e.target===query&&filter!==query.value));
   body.addEventListener("keydown",e=>{
     if(quickFavoriteEnter(e,false)==="block")e.preventDefault();
     if(e.key!=="Delete"||!plainEntryKey(e,true)||!e.target.matches("button"))return;
@@ -3279,10 +3300,7 @@ function reviewFavorites(readFavorites,actor,cash,products,select,move,onRelease
   };
   watchFavoriteChanges(modal,actor,cash,()=>{
     // Keep the filter and any open number editor. Its submit rechecks the original ID.
-    const active=document.activeElement;
-    const action=body.contains(active)&&actionOf(active);
-    const slot=action&&active.dataset[action];
-    const source=action&&saved.find(r=>r.slot===slot);
+    const restore=rememberFocus(saved);
     try{
       saved=readFavorites();
       render();
@@ -3292,10 +3310,7 @@ function reviewFavorites(readFavorites,actor,cash,products,select,move,onRelease
       render();
       status.textContent="즐겨찾기 목록을 다시 열어 번호를 확인하세요.";
     }
-    if(action){
-      const same=source&&saved.some(r=>r.slot===slot&&r.id===source.id);
-      (same&&findButton(action,slot)||query).focus();
-    }
+    restore(saved);
   });
   // Refresh other windows' changes against the last completed Korean input.
   bindSearchInput(query,()=>{filter=query.value;render();});
@@ -4867,9 +4882,11 @@ function quickTrade(db,cash,source,choose,startNew,products,{switchBook,date,dat
   if(!source)modal.querySelector("[data-quick-report]").onclick=quickHistoryLauncher(db,api,day,{onSaved:syncFavorites,refresh,navigate});
   function syncFavorites(book){
     if(book!==cash)return;
-    const inList=list.contains(document.activeElement);
+    const restore=rememberFocus(saved);
+    const editingAmount=amount&&(document.activeElement===amount||document.activeElement===memoButton||
+      menu.contains(document.activeElement));
     render();
-    if(inList)input.focus();
+    restore(saved);
     if(source){
       if(input.value)previewSlot(false);
       return;
@@ -4878,6 +4895,7 @@ function quickTrade(db,cash,source,choose,startNew,products,{switchBook,date,dat
     try{
       if(localStorage.getItem(key(preview.slot))!==preview.id){
         clearPreview();
+        if(editingAmount)input.focus();
         status.textContent="목록이 변경되었습니다. 다시 선택하세요.";
       }else if(fast)previewAmount();
       else status.textContent=preview.label;
@@ -5235,15 +5253,23 @@ function quickTrade(db,cash,source,choose,startNew,products,{switchBook,date,dat
   if(!source)modal.querySelector("[data-favorite-review]").onclick=()=>{
     try{reviewFavorites(readFavorites,actor,cash,products,selectFavorite,moveFavorite,()=>syncFavorites(cash));}catch{fail();}
   };
+  let saved=[];
+  const {rememberFocus}=bindFavoriteSteps(input,list,()=>saved,
+    ()=>!modal.open||checking,["slot","release"]);
   function render(){
     list.replaceChildren();
+    saved=[];
     try{
-      const saved=readFavorites();
+      saved=readFavorites().map(item=>({...item,usable:!source&&copyableSlip(item.row,cash)}));
       status.textContent=saved.length?"즐겨찾기 "+saved.length+"건":"등록된 즐겨찾기가 없습니다.";
-      for(const {slot,id,row:r} of saved){
+      for(const {slot,id,row:r,usable} of saved){
         const row=document.createElement("div"),use=document.createElement("button"),remove=document.createElement("button");
         use.textContent=slot+"번　"+(copyableSlip(r,cash)?label(r):"사용 불가 · 원전표 확인");
-        use.disabled=!!source||!copyableSlip(r,cash);
+        use.disabled=!usable;
+        use.dataset.slot=slot;
+        remove.dataset.release=slot;
+        remove.setAttribute("aria-keyshortcuts","Delete");
+        remove.title="즐겨찾기 해제 (Delete)";
         use.onclick=()=>{
           if(fast)return selectFavorite({slot,id});
           try{pick(slot,id);}catch{fail();}
@@ -5251,18 +5277,20 @@ function quickTrade(db,cash,source,choose,startNew,products,{switchBook,date,dat
         remove.textContent="해제";
         remove.setAttribute("aria-label",slot+"번 즐겨찾기 해제");
         row.onkeydown=e=>{
+          if(quickFavoriteEnter(e,false)==="block")e.preventDefault();
           if(e.key!=="Delete"||!plainEntryKey(e,true))return;
           e.preventDefault();
           e.stopPropagation();
-          if(!e.repeat&&window.confirm(slot+"번 즐겨찾기를 해제할까요? 원전표는 그대로 유지됩니다."))remove.click();
+          if(!e.repeat)remove.click();
         };
         remove.onclick=()=>{
+          if(!modal.open||checking)return;
           try{
-            const changed=localStorage.getItem(key(slot))!==id;
-            if(!changed)localStorage.removeItem(key(slot));
+            const result=releaseQuickFavorite(localStorage,actor,cash,{slot,id},message=>window.confirm(message));
+            if(result==="cancelled")return;
             if(preview?.slot===slot)clearPreview();
             render();
-            if(changed)status.textContent="목록이 변경되었습니다. 다시 선택하세요.";
+            if(result==="stale")status.textContent="목록이 변경되었습니다. 다시 선택하세요.";
             else if(preview&&fast)previewAmount();
             else status.textContent=slot+"번 즐겨찾기를 해제했습니다. 원전표는 유지됩니다.";
             input.focus();

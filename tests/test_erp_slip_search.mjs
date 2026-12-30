@@ -5693,6 +5693,23 @@ import {historyFavoriteIssue,copyableSlip,bookReportRows,labelPages,labelLayout,
   console.log("PASS favorite arrows keep action columns and skip unusable sources without invoking release");
 }
 {
+  const rows=[{slot:"1",usable:false},{slot:"2",usable:true},{slot:"3",usable:false},{slot:"4",usable:true}];
+  const step=(key,action,slot,list=rows)=>quickFavoriteStep({key},list,action,slot,["slot","release"]);
+  assert.deepEqual(step("ArrowDown","search"),{action:"slot",slot:"2"});
+  assert.deepEqual(step("ArrowRight","slot","2"),{action:"release",slot:"2"});
+  assert.deepEqual(step("ArrowLeft","release","4"),{action:"slot",slot:"4"});
+  assert.equal(step("ArrowLeft","release","3"),undefined);
+  assert.equal(step("ArrowRight","change","4"),undefined);
+  assert.deepEqual(step("ArrowUp","slot","4"),{action:"slot",slot:"2"});
+  assert.deepEqual(step("ArrowUp","release","4"),{action:"release",slot:"3"});
+  assert.deepEqual(step("ArrowUp","slot","2"),{action:"search"});
+  const registration=rows.map(row=>({...row,usable:false}));
+  assert.equal(step("ArrowDown","search",null,registration),undefined);
+  assert.equal(step("ArrowLeft","release","2",registration),undefined);
+  assert.deepEqual(step("End","release","2",registration),{action:"release",slot:"4"});
+  console.log("PASS compact favorite steps skip disabled selections and never target a hidden action");
+}
+{
   for(const [key,expected] of [["01","1"],["9","9"],["09","9"],["17","17"],["999","999"]])
     assert.equal(quickFavoriteSlot(key),expected);
   for(const key of ["","0","000","001","00","0a","1000","1.2"," 1"])assert.equal(quickFavoriteSlot(key),"");
