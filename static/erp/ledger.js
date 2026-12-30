@@ -4396,27 +4396,10 @@ function editQuickDraft(db,api,row,done,column){
   const find=form.querySelector("[data-revision-description]");
   const preview=form.querySelector("[data-revision-number]");
   const ready=()=>!busy&&!checking&&!pickerBlocked(modal);
-  const numbers=bindMemoNumber(f.memo,preview,db,api,{
+  bindExistingMemo(f.memo,find,preview,modal,db,api,{
     getKind:()=>row.kind,ready,
-    apply:source=>{selectedMemo=source;review();},
-    lookup:()=>find.click()
+    select:source=>{selectedMemo=source;if(source)review();}
   });
-  f.memo.onblur=e=>{if(e.relatedTarget!==preview)numbers.clearNumber();};
-  find.onpointerdown=e=>{if(numbers.choice?.alternatives)e.preventDefault();};
-  find.onclick=()=>{
-    if(!ready())return;
-    const previous=f.memo.value;
-    const term=numbers.choice?.alternatives?previous.trim():"";
-    numbers.clearNumber();
-    f.memo.focus();
-    descriptionBook(db,api,row.kind,(body,source)=>{
-      if(!modal.open||busy||f.memo.value!==previous)return;
-      selectedMemo=source;
-      f.memo.value=body;
-      review();
-      f.memo.focus();
-    },term,true,false,previous.trim(),row.kind,modal);
-  };
   const details=form.querySelector("[data-slip-book-info]");
   const bookId=row.payment_plan?.book||row.book_id;
   details.hidden=reload.hidden=!bookId;
@@ -4500,7 +4483,6 @@ function editQuickDraft(db,api,row,done,column){
       if(e.target===f.qty||price!==previousPrice)f.tax.value="";
       previousPrice=price;
     }
-    if(e.target===f.memo){selectedMemo=null;numbers.previewNumber();}
     review();
   };
   form.onkeydown=e=>{
@@ -5374,7 +5356,7 @@ function quickTrade(db,cash,source,choose,startNew,products,{switchBook,date,dat
       const fresh=await api();
       if(!modal.open||!current())return;
       const error=copySourceError(fresh,db,r,cash)||copyReviewError(db,fresh,[r])||
-        entryListError(db.finance,fresh.finance,{numbered:!!fastEntry});
+        entryListError(db.finance,fresh.finance,{numbered:true});
       if(error){
         if(fresh?.actor===actor&&Array.isArray(fresh.finance?.entries)&&!copyableSlip(uniqueRecord(fresh.finance.entries,id),cash)){
           if(preview?.id===id)clearPreview();
@@ -5387,7 +5369,8 @@ function quickTrade(db,cash,source,choose,startNew,products,{switchBook,date,dat
       copySnapshot=fresh;
       if(fastEntry){
         descriptions=fresh.finance.slipDescriptions||[];
-        if(quickDescriptionChanged(amount.value,preview.descriptions,matchingDescriptions(descriptions,r.kind,""))){
+        const latest=matchingDescriptions(descriptions,r.kind,"");
+        if(quickDescriptionChanged(amount.value,preview.descriptions,latest)){
           amount.value=amount.value.split("/")[0]+"/";
           prepareDescriptions(r.kind);
           previewAmount();
@@ -5395,6 +5378,8 @@ function quickTrade(db,cash,source,choose,startNew,products,{switchBook,date,dat
           restore=amount;
           return;
         }
+        const phrase=descriptionAtNumber(amount.value.split("/")[1]||"",latest);
+        if(phrase)fastEntry={...fastEntry,phrase};
       }
     }catch{
       if(modal.open&&current())status.textContent="원전표 조회에 실패했습니다. 입력을 유지했습니다. 다시 시도하세요.";
@@ -9378,7 +9363,7 @@ export async function checkDescriptions(db,api,viewOnly=false){
   return {error:"적요를 확인하지 못했습니다. 다시 시도하세요."};
 }
 
-export async function revisionDescriptionError(db,api,source,retry=null){
+export async function revisionDescriptionError(db,api,source,retry=null,quick=true){
   let entries;
   const {rows,error}=await checkDescriptions(db,async()=>{
     const fresh=await api();
@@ -9387,10 +9372,12 @@ export async function revisionDescriptionError(db,api,source,retry=null){
   });
   if(error)return error;
   db.finance.slipDescriptions=rows;
-  // No acknowledgement can mean the request never reached the server. Only an
-  // existing replacement from this author can bypass a later template change.
-  if(retry&&Array.isArray(entries)&&entries.some(entry=>entry?.author===db.actor&&entry.quick_entry&&
-      typeof entry.id==="string"&&entry.id.replaceAll("-","")===retry.replaceAll("-","")))return "";
+  // A lost acknowledgement permits retry only for the same saved request,
+  // author and entry path. A changed phrase must still block an unsaved copy.
+  if(retry&&Array.isArray(entries)){
+    const saved=entries.filter(entry=>typeof entry?.id==="string"&&entry.id.replaceAll("-","")===retry.replaceAll("-",""));
+    if(saved.length===1&&saved[0].author===db.actor&&saved[0].quick_entry===quick)return "";
+  }
   const matches=rows.filter(r=>r.template===source.template);
   return matches.length===1&&!descriptionChanged(source,matches[0])?"":
     "공유 적요가 변경되었습니다. 적요 찾기(F12)에서 다시 선택하거나 직접 입력하세요.";
@@ -9844,6 +9831,30 @@ function bindMemoNumber(memo,preview,db,api,{getKind,ready,apply,lookup}){
     preview.onblur=e=>{if(e.relatedTarget!==memo)clearNumber();};
   }
   return {clearNumber,previewNumber,get choice(){return choice;}};
+}
+
+// Copies and revisions start with literal text. Only typing a number or
+// explicitly picking a phrase should replace an inherited memo.
+function bindExistingMemo(memo,find,preview,modal,db,api,{getKind,ready,select}){
+  const numbers=bindMemoNumber(memo,preview,db,api,{
+    getKind,ready,apply:select,lookup:()=>find.click()
+  });
+  memo.oninput=()=>{select(null);numbers.previewNumber();};
+  memo.onblur=e=>{if(!preview||e.relatedTarget!==preview)numbers.clearNumber();};
+  find.onpointerdown=e=>{if(numbers.choice?.alternatives)e.preventDefault();};
+  find.onclick=()=>{
+    if(!ready())return;
+    const previous=memo.value,kind=getKind();
+    const term=numbers.choice?.alternatives?previous.trim():"";
+    numbers.clearNumber();
+    memo.focus();
+    descriptionBook(db,api,kind,(body,source)=>{
+      if(!modal.open||!memo.isConnected||memo.disabled||getKind()!==kind||memo.value!==previous)return;
+      memo.value=body;
+      select(source);
+      memo.focus();
+    },term,!!preview,false,previous.trim(),kind,modal);
+  };
 }
 
 function bindDescription(form,db,api,terms,reviewSide){
@@ -16676,7 +16687,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     const prior=rejectedDays.get(form.elements.date);
     return prior&&prior.base===periods?prior.periods:periods;
   }
-  const uncertainPlans=new WeakMap();
+  const uncertainDrafts=new WeakMap(),copiedMemos=new WeakMap();
   function rememberDateField(date,target){
     if(target===date||target.form!==form||!target.matches("input,select,textarea"))return;
     dateResume.set(date,target);
@@ -19320,7 +19331,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       writing||document.querySelector("dialog[open]"))return;
     if(held&&document.activeElement===document.body)button.focus({preventScroll:true});
     const error=fresh?copySourceError(fresh,snapshot,original,cash)||copyReviewError(snapshot,fresh,[original])||
-      entryListError(snapshot.finance,fresh.finance):
+      entryListError(snapshot.finance,fresh.finance,{numbered:true}):
       "원전표를 확인하지 못했습니다. 다시 시도하세요.";
     if(error){
       missingSource(error);
@@ -19430,7 +19441,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     if(op==="register"&&!isCash())return statementRegister(db,view,api,refresh,null,null,{
       prepare:sales=>canWrite()&&!isCash()&&statementCopySource(db,sales),
       verify:(before,fresh,lines)=>statementCopyError(before,fresh,lines)||
-        entryListError(before.finance,fresh.finance,{automatic:lines.length>1,numbered:lines.length>1}),
+        entryListError(before.finance,fresh.finance,{automatic:lines.length>1,numbered:true}),
       open:(lines,copySnapshot)=>openForm("copySlip",{original:lines[0],statementCopy:lines,copySnapshot})
     });
     if(op==="documents")return documents(db,view,api);
@@ -19642,9 +19653,11 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       const memoField=field("memo","품목 · 적요","text",shipment?shipment.line_ref:connected?r.memo:"",160);
       const memo=direct?'<div class="memoEntry">'+memoField+
         '<button type="button" tabindex="-1" id="findDescription" title="적요 찾기 (F12)" aria-label="적요 찾기">찾기</button>'+
-        '<button type="button" tabindex="-1" id="lockDescription" title="적요 고정·해제 (Alt+L)" aria-label="적요 고정">고정</button></div>':memoField;
+        '<button type="button" tabindex="-1" id="lockDescription" title="적요 고정·해제 (Alt+L)" aria-label="적요 고정">고정</button></div>':
+        copying?'<div class="memoEntry">'+memoField+
+        '<button type="button" tabindex="-1" id="findCopyDescription" title="적요 찾기 (F12)" aria-label="적요 찾기">찾기</button></div>':memoField;
       // The quick grid places the description before the amounts, unlike the full slip.
-      const memoNumber=quickDay&&direct?'<button type="button" id="memoNumber" data-memo-number aria-live="polite" tabindex="-1" hidden></button>':"";
+      const memoNumber=quickDay&&(direct||copying)?'<button type="button" id="memoNumber" data-memo-number aria-live="polite" tabindex="-1" hidden></button>':"";
       html+=quickDay?memo+memoNumber+amounts+total:(referenceLast?amounts+sourceTotal:reference)+memo;
       if(!source&&!shipment){
         const groups=(entryFinance.slipCategories||[]).filter(c=>!c.retired);
@@ -21117,6 +21130,30 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     const planBalance=form.querySelector("[data-plan-balance]");
     const updateDue=batch&&$("setDuePlan")?bindDueDraft(form,payload,batch,db):null;
     const updateDescription=$("findDescription")?bindDescription(form,historyDb,api,terms,reviewSide):null;
+    if(copying&&!multiCopy){
+      const memo=form.elements.memo,find=$("findCopyDescription");
+      const memoDb=entrySnapshot||db;
+      if(fastEntry?.phrase)copiedMemos.set(memo,{db:memoDb,source:fastEntry.phrase});
+      memo.setAttribute("aria-keyshortcuts","F12");
+      memo.placeholder=quickDay?"번호 + Enter · F12":"적요 찾기 (F12)";
+      memo.onkeydown=e=>{
+        if(e.key!=="F12"||!plainEntryKey(e,true))return;
+        e.preventDefault();
+        e.stopPropagation();
+        if(!e.repeat)find.click();
+      };
+      bindExistingMemo(memo,find,$("memoNumber"),dialog,memoDb,api,{
+        getKind:()=>form.elements.kind.value,
+        ready:()=>!writing&&!$("moneySubmit").disabled&&!pickerBlocked(dialog),
+        select:source=>{
+          const prior=copiedMemos.get(memo);
+          if(prior?.error&&$("moneyError").textContent===prior.error)$("moneyError").textContent="";
+          if(!source){copiedMemos.delete(memo);return;}
+          copiedMemos.set(memo,{db:memoDb,source});
+          form.oninput();
+        }
+      });
+    }
     const proof=form.elements.noProof;
     let proofState=null;
     if(proof)proof.oninput=()=>{proofState.checked=proof.checked;};
@@ -22682,7 +22719,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       $("moneyError").textContent=expiredPlanNotice;
       return;
     }
-    if(data.duePlan&&expiredDraftPlan(data,kstDate(),uncertainPlans.get(payload))){
+    if(data.duePlan&&expiredDraftPlan(data,kstDate(),uncertainDrafts.get(payload))){
       $("setDuePlan").click();
       return;
     }
@@ -22701,12 +22738,26 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     const rememberDay=data.op==="draft"&&form.elements.date?.hasAttribute("data-manual-day");
     const follow=data.op==="post"&&form.querySelector("[data-follow-payment]")?.checked;
     let followEntry=null,failedLine=null,duplicateReference=false,recheckSource=null,recheckReturn=null,recheckFile=false;
+    const copied=copiedMemos.get(form.elements.memo);
     if(repeat)repeat.disabled=true;
     const isDraft=["draft","voucher_settlement"].includes(data.op);
     writing=$("moneySubmit").disabled=$("moneyClose").disabled=true;
     const unlock=isDraft||decisionLabels[data.op]?lockDraftEditor($("moneyFields"),$("moneySubmit"),$("moneyContinue")):null;
     try{
       try{
+        if(copied){
+          copied.error="";
+          const retry=uncertainDrafts.get(payload)===JSON.stringify(data)?data.request:null;
+          const {source}=copied;
+          const issue=data.kind!==source.kind||data.memo!==source.body?
+            "거래 구분과 적요를 다시 확인하세요. F12로 선택하거나 직접 입력하세요.":
+            await revisionDescriptionError(copied.db,api,source,retry,!!data.quickEntry);
+          if(issue){
+            copied.error=issue;
+            $("moneyError").textContent=issue;
+            return;
+          }
+        }
         const result=await submitLedgerAction(api,data,savedSelection);
         if(data.op==="voucher_settlement"&&result.duplicate){
           $("moneyError").textContent="이미 처리한 결제 요청입니다. 장부에서 현재 전표 상태를 확인하세요.";
@@ -22715,6 +22766,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         }
       }finally{
         unlock?.();
+        if(copied?.error&&dialog.open&&$("moneyError").textContent===copied.error)form.elements.memo.focus();
       }
       dialog.close();
       const next=data.dueDecision==="register"?"거래 확정 및 일정 등록 완료 · 실제 입출금은 별도로 처리하세요.":
@@ -22785,12 +22837,10 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       }
     }catch(err){
       $("moneyError").textContent=err.message;
-      if(data.duePlan){
-        if(err.uncertainDraft)uncertainPlans.set(payload,JSON.stringify(data));
-        else if(err.message?.includes("오늘 이후의 예정일")){
-          uncertainPlans.delete(payload);
-          $("setDuePlan")?.focus();
-        }
+      if(err.uncertainDraft&&(data.duePlan||copied))uncertainDrafts.set(payload,JSON.stringify(data));
+      else if(data.duePlan&&err.message?.includes("오늘 이후의 예정일")){
+        uncertainDrafts.delete(payload);
+        $("setDuePlan")?.focus();
       }
       const categoryConflict=data.op==="draft"&&data.slipCategory&&err.status===409&&staleCategoryMessage(err.message);
       if(categoryConflict){

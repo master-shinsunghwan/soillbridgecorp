@@ -1913,6 +1913,13 @@ import {returnPostingIssue,quickHistoryItem,quickItemBreakdown,quickHistoryStock
   for(const rows of [[],[{...saved,id:"other"}],[{...saved,author:2}],[{...saved,quick_entry:false}]])
     assert.match(await retry(rows),/다시 선택/);
   console.log("PASS quick revision checks the selected memo identity and content independently of its search keywords");
+  const ordinary={...saved,quick_entry:false};
+  const copied=entries=>revisionDescriptionError(db,async()=>({...db,finance:{entries,slipDescriptions:[]}}),source,"ab-cd",false);
+  assert.equal(await copied([ordinary]),"");
+  for(const rows of [[],[saved],[ordinary,ordinary],[{...ordinary,author:7}],[{...ordinary,id:"other"}]])
+    assert.match(await copied(rows),/다시 선택/);
+  assert.match(await retry([saved,saved]),/다시 선택/);
+  console.log("PASS copied memo retries require one matching saved draft from the same author and entry path");
 }
 {
   const row={id:"first",author:3,quick_editable:true,quick_entry:true,state:"draft",kind:"purchase",
