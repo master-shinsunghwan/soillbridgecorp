@@ -270,6 +270,16 @@ function go(key, query, movementScope="allMoves",productSearch="both",selectedSt
   $("tools").querySelectorAll("button").forEach(b=>b.classList.toggle("active",b.dataset.tab===active));
   if (db) drawFilteredList();
 }
+const orderTones=new Map([
+  ["접수","received"],["부분 출고","partial"],["출고 종료","closed"],
+  ["취소","cancelled"],["취소 포함","cancelled"],["반품 포함","returned"]
+]);
+function orderStateMarkup(status){
+  return status.split(" · ").map(label=>{
+    const tone=orderTones.get(label);
+    return tone?`<span data-order-tone="${tone}">${escapeHTML(label)}</span>`:escapeHTML(label);
+  }).join(" · ");
+}
 function table(headers, rows, withSelection=false, order=null) {
   const arrange=cells=>order?order.map(id=>cells[id]):cells;
   const titles=arrange(headers);
@@ -279,7 +289,9 @@ function table(headers, rows, withSelection=false, order=null) {
     return `<tr ${tr}>`+arrange(r).map((v,j)=>{
       const color = titles[j]===">판매가능" ? (v>0?"good":"low") :
         titles[j]==="상태" && ["판매 불가","보충 필요","만료 임박"].includes(v)?"low":"";
-      return `<td class="${titles[j].startsWith(">")?"num":""} ${color}">${escapeHTML(typeof v==="number"?fmt(v):v)}</td>`;
+      const content=active==="orders"&&titles[j]==="처리 상태"?orderStateMarkup(v):
+        escapeHTML(typeof v==="number"?fmt(v):v);
+      return `<td class="${titles[j].startsWith(">")?"num":""} ${color}">${content}</td>`;
     }).join("")+"</tr>";
   }).join("");
   return `<table><thead><tr>${th}</tr>${withSelection?columnRow(titles,view().filters,order):""}</thead><tbody>${body}</tbody></table>`;
@@ -436,8 +448,11 @@ function card(r,i,fields,measure) {
       }
     }
   }
+  const order=active==="orders";
+  const state=order?orderStateMarkup(orderStatus(r)):"";
   return `<button data-row="${i}" class="${selected===r?"active":""} ${r.level==="empty"?"shortage":""}"><span>${escapeHTML(title)}
-    <small>${escapeHTML(sub)}</small></span><b>${escapeHTML(value)}</b></button>`;
+    <small>${escapeHTML(sub)}</small>${order&&r.remaining?`<small>${state}</small>`:""}</span>
+    <b>${order&&!r.remaining?state:escapeHTML(value)}</b></button>`;
 }
 function detail(r) {
   const s=item(r), info=t=>"<p>"+escapeHTML(t)+"</p>";
@@ -506,7 +521,8 @@ function detail(r) {
     const qty=n=>fmt(n)+(s.unit||"");
     desc+=info([r.component_note|| (r.hold_id?"홀딩에서 전환":"일반 예약"),
       "최초 예약 "+qty(r.quantity),"미출고 "+qty(r.remaining),"반품 가능 "+qty(orderReturnLimit(r))].join(" · "));
-    desc+=info("출고요망일 "+(r.ship_by||"미지정")+" · "+shippingLabel(r)+" · "+orderStatus(r));
+    desc+="<p>"+escapeHTML("출고요망일 "+(r.ship_by||"미지정")+" · "+shippingLabel(r))+" · "+
+      orderStateMarkup(orderStatus(r))+"</p>";
     actions+=button("처리 이력","data-order-history")+button("수주서 인쇄","data-order-slip");
     if(can("reserve"))actions+=button("자료복사","data-copy-order");
     if(r.remaining)actions+=command("order_due");

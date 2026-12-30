@@ -2354,3 +2354,23 @@ body:has(#moneyDialog[open] #moneyClose[aria-keyshortcuts],#slipMemos[open] form
 @media screen and (max-width:760px){
  #dayList tbody tr td[data-trade-tone]{padding:3px 8px;justify-self:end;border-radius:3px;align-self:center}
 }
+
+@media screen {
+ [data-order-tone]{
+   display:inline-block;padding:1px 5px;border-radius:3px;font-weight:650;
+   line-height:1.45;white-space:nowrap;vertical-align:baseline
+ }
+ [data-order-tone="received"]{color:#263c23;background:#dcebd3}
+ [data-order-tone="partial"]{color:#604316;background:#f5e7ca}
+ [data-order-tone="closed"]{color:white;background:#174581}
+ [data-order-tone="cancelled"]{color:white;background:#952735}
+ [data-order-tone="returned"]{color:#55260e;background:#f5c7a5}
+ #list tr.selected [data-order-tone]{outline:1px solid var(--surface)}
+}
+@media screen and (max-width:760px){
+ #list .cards button>b:has([data-order-tone]){max-width:46%;text-align:right}
+ #list .cards [data-order-tone]{font-size:12px;margin-block:1px}
+}
+@media (forced-colors:active){
+ [data-order-tone]{border:1px solid currentColor}
+}
