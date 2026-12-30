@@ -19880,6 +19880,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     const canResetTradeDate=(direct||copyDate)&&!connected&&!needsBook;
     // Movement entry stays a single stock-ledger slip, with the same keyboard protection as manual entry.
     const movementEntry=Boolean(fromMoves)&&op==="add";
+    const manualAmountsEntry=manual||movementEntry;
     const protectInput=movementEntry||manual||quickPayment||copyDate||statementCopy||Boolean(shipment||source);
     const journalDay=direct&&view.journalEntry&&!quickDay&&view.journalDay;
     const regular=direct&&!connected&&!view.journalEntry&&!quickDay&&!copying;
@@ -19957,7 +19958,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         '<label class="priceCheck autoReference"><input type="checkbox" data-auto-reference>빈칸이면 전표번호 자동 부여</label>':"");
       const priceField=needsBook?field("price","금액 (원)","number",connected?r.remaining:""):
         field("price","단가 (세별도)","number",connected?r.price:"");
-      const editable=(manual||copyReview||(copying&&needsBook))&&op==="add"&&!connected;
+      const editable=(manualAmountsEntry||copyReview||(copying&&needsBook))&&op==="add"&&!connected;
       const amountField=editable?'<div class="priceEntry">'+priceField+
         '<button type="button" id="pricePad" aria-haspopup="dialog" tabindex="-1">계산기</button></div>':priceField;
       const amounts=needsBook?amountField:field("qty",'<span data-qty-label>수량</span>',"number",shipment?.quantity||initialRecovery?.free||1)+
@@ -21038,7 +21039,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       terms.priceHint.hidden=true;
       terms.priceMessage=document.createElement("span");
       terms.priceHint.append(terms.priceMessage);
-      if((manual||copyReview)&&op==="add"){
+      if((manualAmountsEntry||copyReview)&&op==="add"){
         const keep=document.createElement("button");
         keep.type="button";
         keep.dataset.keepPrice="";
@@ -21535,7 +21536,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       const f=form.elements;
       const cashBook=needsBook&&!connected&&f.date.validity.valid&&!form.querySelector("[data-refresh-cash-balance]:disabled")?
         balanceDb.finance.books.find(b=>b.id===f.book.value&&b.opening_date<=f.date.value):null;
-      openPriceCalculator(form,!source&&!shipment&&!connected&&!f.costType?.value&&f.kind?.value==="sale",cashBook,taxFreeItems.has(f.sku?.value),terms.roundingBasis,manual?terms:null);
+      openPriceCalculator(form,!source&&!shipment&&!connected&&!f.costType?.value&&f.kind?.value==="sale",cashBook,taxFreeItems.has(f.sku?.value),terms.roundingBasis,manualAmountsEntry?terms:null);
     };
     const repeatCash=form.querySelector("[data-repeat-cash]");
     const repeatTrade=form.querySelector("[data-repeat-trade]");
@@ -21645,7 +21646,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       }
       const row={party:f.party?.value,kind:f.kind.value,sku:f.sku?.value,
         qty:f.qty.value,price:f.price.value,tax:f.tax.value};
-      if(manual)terms.roundingBasis=retainedRoundingBasis(row,terms.roundingBasis);
+      if(manualAmountsEntry)terms.roundingBasis=retainedRoundingBasis(row,terms.roundingBasis);
       if(f.tax.disabled){
         terms.roundingBasis=lineRoundingBasis(row,terms.roundingBasis);
         return null;
@@ -21686,7 +21687,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       form.elements.tax.dataset.roundTrade="";
     }
     let pasteWarning;
-    if(manual&&op==="add"&&!copying){
+    if(manualAmountsEntry&&op==="add"&&!copying){
       const f=form.elements;
       for(const field of [f.qty,f.price,f.tax]){
         if(field?.type!=="number")continue;
