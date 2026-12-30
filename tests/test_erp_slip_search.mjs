@@ -7897,7 +7897,7 @@ import {manualKitAvailability,warehouseKitCapacity,manualKitRequirements,manualS
   assert.equal(manualKitAvailability(stocks,parts,"4"),null);
   console.log("PASS manual kit capacity uses only available units by component warehouse");
 }
-import {gradeReference,manualItemReference,manualPriceError,batchItemReference,batchCatalogError,draftStockError,manualStockPreview,manualStockWarnings,manualHoldHint,returnStockLimit,returnQuantityOptions} from "../static/erp/ledger.js";
+import {gradeReference,manualItemReference,manualPriceError,batchItemReference,batchCatalogError,draftStockError,manualDecisionStockError,manualStockPreview,manualStockWarnings,manualHoldHint,returnStockLimit,returnQuantityOptions} from "../static/erp/ledger.js";
 {
   const stock={warehouse:"본창고",unit:"개",available:3};
   const check=(qty,max="8",s=stock,kind="purchase_return")=>returnQuantityOptions(kind,s,qty,max);
@@ -7986,6 +7986,19 @@ import {gradeReference,manualItemReference,manualPriceError,batchItemReference,b
         .map(change=>[{...hold,...change}])])
     assert.match(check({stock,parties,holds}),/홀딩/);
   const initial={...db,stock,parties,holds:split};
+
+  const decisionRow={id:"posted",state:"posted",gross:3260,party_id:"S",sku_id:"p",kind:"sale",manual_stock_id:"a"};
+  const finance={...initial.finance,entries:[decisionRow],activity:[{id:"posted",factor:1}],closedPeriods:[]};
+  const review=(fields={},kind="sale")=>manualDecisionStockError(initial,{...initial,finance,...fields},[{...decisionRow,kind}]);
+  assert.equal(review(),"");
+  assert.equal(review({},"sale_return"),"");
+  assert.match(review({finance:{...finance,entries:[decisionRow,decisionRow]}}),/식별자/);
+  assert.match(review({finance:{...finance,activity:[]}}),/장부/);
+  assert.match(review({holds:split.slice(1)}),/홀딩/);
+  assert.match(review({stock:[{...stock[0],available:87},b]}),/재고/);
+  assert.match(review({permissions:db.permissions.join(" ")}),/권한/);
+  assert.match(review({parties:[{...parties[0],trade_side:"purchase"},parties[1]]}),/거래처/);
+  console.log("PASS manual posting and reversal refresh validate stock, holds and unique journal rows before replacing previews");
   const update=patch=>draftStockError(initial,{...initial,...patch},"S","sale",rows);
   assert.equal(update({holds:[...split].reverse()}),"");
   assert.equal(update({holds:[...split.slice(0,2),{...pending,state:"approved",status:"approved"}],

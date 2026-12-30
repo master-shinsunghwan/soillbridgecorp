@@ -13894,6 +13894,18 @@ export function draftStockError(previous,fresh,party,kind,rows){
   return stockSelectionError(previous,fresh,rows);
 }
 
+export function manualDecisionStockError(previous,fresh,group){
+  const access=priceAccessError(previous,fresh);
+  if(access)return access;
+  if(!["erp_view","erp_manage"].every(p=>fresh.permissions.includes(p)))return "재고 권한을 확인하세요.";
+  const issue=linkReviewError(fresh.finance)||sourceCatalogIssue(fresh);
+  if(issue)return issue;
+  const head=group[0],side=head.kind.replace(/_return$/,"");
+  if(!trades.includes(side)||!tradePartyMatches(previous,fresh,head.party_id,side))
+    return "거래처 코드와 거래 구분을 확인하세요.";
+  return stockSelectionError(previous,fresh,group.map(row=>({sku:row.sku_id,manualStock:row.manual_stock_id})));
+}
+
 function stockSelectionError(previous,fresh,rows){
   if(!fresh.finance||!uniqueEntryIds(fresh.stock)||!Array.isArray(fresh.holds)||!fresh.componentRecipes||
       typeof fresh.componentRecipes!=="object"||Array.isArray(fresh.componentRecipes))
@@ -18836,6 +18848,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     const sections=single?[review]:[...review.querySelectorAll(":scope > section")];
     const hints=sections.map(section=>section.querySelector(".stockPreview"));
     if(!hints.some(Boolean)||op==="discard")return;
+    let reviewedStock=db;
     const reload=document.createElement("button"),status=document.createElement("small");
     const warnings=document.createElement("p");
     reload.type="button";
@@ -18868,13 +18881,16 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       try{
         const fresh=await api();
         if(!dialog.open||!form.contains(reload))return;
-        if(fresh.actor!==db.actor||!["erp_finance_view","erp_finance_write","erp_view","erp_manage"]
-          .every(p=>fresh.permissions.includes(p)))throw new Error();
+        const issue=manualDecisionStockError(reviewedStock,fresh,group);
+        if(issue){
+          status.textContent="재고 조회 실패 · 이전 조회 수량입니다. "+issue;
+          return;
+        }
         const rows=new Map(fresh.finance.entries.filter(e=>single?e.id===group[0].id:e.manual_group===group[0].manual_group).map(e=>[e.id,e]));
-        const fields=["state","kind","party_id","target_id","manual_group","manual_stock_id","sku_id","quantity","price","tax","gross","balju_line","movement_id"];
+        const fields=["state","target_id","manual_group","voucher_count"];
         if(rows.size!==group.length||group.some(row=>{
           const now=rows.get(row.id);
-          return !now||now.reversal_id||now.balju_link||fields.some(k=>now[k]!==row[k]);
+          return !now||now.reversal_id||now.balju_link||!sameVoucherFields(row,now)||fields.some(k=>now[k]!==row[k]);
         })){
           const message="전표가 변경되었습니다. 장부에서 다시 조회하세요.";
           status.textContent=message;
@@ -18898,6 +18914,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
           hints[i].outerHTML=html;
           hints[i]=sections[i].querySelector(".stockPreview");
         });
+        reviewedStock=fresh;
         updateWarnings();
         status.textContent="재고 조회 완료 · 처리 시 다시 확인합니다.";
       }catch{
