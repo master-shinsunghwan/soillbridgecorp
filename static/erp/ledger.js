@@ -1184,19 +1184,34 @@ export function returnSourceLabel(original,row){
     line+" · "+original.trade_date;
 }
 
-export function returnReleasePreview(original,row,op,entries,moves){
+export function returnReleasePreview(original,row,op,entries,snapshot){
   if(!returnSourceLabel(original,row)||original.state!=="posted"||original.reversal_id||
-      !row.id||row.reversal_id||row.sku_id!==original.sku_id||!(row.quantity>0)||
+      !row.id||row.reversal_id||row.sku_id!==original.sku_id||
+      !Number.isSafeInteger(original.quantity)||original.quantity<=0||
       !(op==="discard"&&row.state==="draft"||op==="reverse"&&row.state==="posted"))return "";
-  const others=entries.filter(e=>e.id!==row.id);
-  if(others.length!==entries.length-1)return "";
-  const used=returnAllocations(others).get(original.id);
-  const after=original.quantity-(used?.quantity||0);
-  const before=after-row.quantity;
-  if(!(before>=0))return "";
-  let text=(op==="discard"?"초안 폐기":"전표 취소")+" 후 예상 · 원전표 잔여 "+money(before)+" → "+money(after);
-  const otherTax=used?used.tax:0;
-  if([original.tax,row.tax,otherTax].every(n=>Number.isSafeInteger(n)&&n>=0)){
+  if(!uniqueEntryIds(entries))return "";
+  const current=entries.find(e=>e.id===row.id);
+  if(!current||current.state!==row.state||current.reversal_id||current.target_id!==row.target_id||
+      !sameVoucherFields(row,current))return "";
+  const active=entries.filter(e=>e.target_id===original.id&&!e.reversal_id&&
+    ["draft","posted"].includes(e.state)&&["sale_return","purchase_return"].includes(e.kind));
+  if(active.some(e=>e.kind!==row.kind||e.party_id!==row.party_id||
+      e.sku_id!==row.sku_id||!Number.isSafeInteger(e.quantity)||e.quantity<=0||
+      !Number.isSafeInteger(e.tax)||e.tax<0))return "";
+  const used=returnAllocations(active).get(original.id);
+  const before=original.quantity-used.quantity,after=before+row.quantity;
+  if(before<0)return "";
+  let text=(op==="discard"?"초안 폐기":"전표 취소")+" 후 예상 · ";
+  if(original.cost_type){
+    // Shipping and fees are single charges. A released charge restores its
+    // original gross, not one unit of stock or a newly rounded product price.
+    if(!Object.hasOwn(costs,original.cost_type)||original.quantity!==1||original.price!==row.price||
+        original.tax!==row.tax||[original,row].some(e=>e.sku_id||e.movement_id||e.manual_stock_id||!validQuickLine(e)))return "";
+    const charge=original.cost_type==="shipping"?"택배비":costs[original.cost_type];
+    text+=charge+" 감액 가능액 0원 → "+money(original.gross)+"원 · 상품 수량 변동 없음";
+  }else text+="원전표 잔여 "+money(before)+" → "+money(after);
+  const otherTax=used.tax-row.tax;
+  if(!original.cost_type&&[original.tax,row.tax,otherTax].every(n=>Number.isSafeInteger(n)&&n>=0)){
     const taxLeft=original.tax-otherTax;
     if(taxLeft>=row.tax)text+=" · 반품 가능 세액 "+money(taxLeft-row.tax)+"원 → "+money(taxLeft)+"원";
   }
@@ -1205,13 +1220,16 @@ export function returnReleasePreview(original,row,op,entries,moves){
     text+=" · 원전표 "+label+" "+money(original.remaining)+"원 변동 없음";
   }
   if(original.movement_id||row.movement_id){
-    if(!original.movement_id||!row.movement_id||!moves)return "";
-    const index=recoveryIndex(moves,others);
-    const restored=index.choices(original.movement_id,row.movement_id)[0];
-    if(!restored||restored.free<row.quantity)return "";
+    if(!original.movement_id||!row.movement_id||snapshot?.finance?.entries!==entries||
+        !entries.includes(original))return "";
+    const index=verifiedRecoveryIndex(snapshot,new Map(entries.map(e=>[e.id,e])));
+    if(!index)return "";
+    // A fully allocated receipt is absent from the free choices. Its link has
+    // already been verified above, so its current free quantity is zero.
     const free=index.available(original.movement_id);
-    text+=" · 회수분 중 반입 가능 "+money(Math.min(before,free-row.quantity))+" → "+
-      money(Math.min(after,free))+" · 물류 재고 변동 없음";
+    const selected=index.choices(original.movement_id,row.movement_id)[0]?.free??0;
+    const change=n=>money(Math.min(before,n))+" → "+money(Math.min(after,n+row.quantity));
+    text+=" · 회수분 중 반입 가능 "+change(free)+" · 해당 회수 건 "+change(selected)+" · 물류 재고 변동 없음";
   }
   return text;
 }
@@ -21801,8 +21819,10 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         if(label)html+='<p data-return-source>'+esc(label)+" "+reviewHistoryLink(original,"원전표 이력")+"</p>";
         if(label)html+=dispatchReturnHTML(original,db.finance.entries,products);
         if(label&&!blockers.blocked){
-          const preview=returnReleasePreview(original,r,op,db.finance.entries,db.fulfilment);
+          const preview=returnReleasePreview(original,r,op,db.finance.entries,db);
           if(preview)html+='<p class="priceNote" data-return-release>'+highlightWon(esc(preview))+'</p>';
+          else if((op==="discard"||op==="reverse")&&(original.movement_id||r.movement_id))
+            html+='<p class="baljuWarning" data-return-release-warning>반입 취소·폐기 후 잔여 수량 확인 필요 · 수주·출고·회수와 원전표를 다시 조회하세요.</p>';
           const stockHint=canMove()&&returnStockDecision(original,r,op,db.stock);
           if(stockHint)html+='<p class="priceNote" data-return-stock-decision>'+esc(stockHint)+'</p>';
         }

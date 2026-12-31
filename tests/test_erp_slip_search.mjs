@@ -372,10 +372,51 @@ import {returnOutstandingPreview,returnSourceLabel,returnReleasePreview,returnPe
   const ship={operation:"ship",action_id:"ship",reservation_id:"r",sku_id:"pan",party_id:"S",created_at:"09"};
   const back={...ship,operation:"return",action_id:"m",quantity:4,created_at:"10"};
   const linked={...draft,movement_id:"m"};
-  const preview=m=>returnReleasePreview({...sale,movement_id:"ship"},linked,"discard",[linked],[ship,m]);
+  const shipped={...sale,movement_id:"ship",tax:0};
+  const outboundMove={...ship,quantity:6,line_ref:"line"};
+  const receipt={...back,line_ref:"line"};
+  const stock={id:"W",code:"PAN"};
+  const order={id:"r",party_id:"S",stock_id:"W",line_ref:"line",quantity:6,shipped:6,remaining:0,returned:4};
+  const release=(moves,rows=[shipped,linked],entry=linked,permissions=["erp_view"],origin=shipped,orders=[order])=>
+    returnReleasePreview(origin,entry,entry.state==="posted"?"reverse":"discard",rows,{
+      permissions,stock:[stock],orders,fulfilment:moves,finance:{entries:rows,products:[{id:"pan",code:"PAN"}]}});
+  const preview=m=>release([outboundMove,{...m,line_ref:"line"}]);
   assert.match(preview(back),/회수분 중 반입 가능 1 → 4/);
   assert.equal(preview({...back,party_id:"other"}),"");
   assert.equal(preview({...back,created_at:"08"}),"");
+  const next={...receipt,action_id:"next",quantity:1};
+  const first={...receipt,quantity:3};
+  const moves=[outboundMove,first,next];
+  assert.match(release(moves),/회수분 중 반입 가능 1 → 4 · 해당 회수 건 0 → 3 · 물류 재고 변동 없음/);
+  const committed={...linked,state:"posted"};
+  assert.match(release(moves,[shipped,committed],committed),/전표 취소 후 예상.*해당 회수 건 0 → 3/);
+  for(const bad of [[...moves,next],[outboundMove,first],[outboundMove,next],[]])
+    assert.equal(release(bad),"");
+  assert.equal(release(moves,undefined,undefined,[]),"");
+  assert.equal(release(moves,undefined,undefined,undefined,undefined,[{...order,returned:5}]),"");
+  assert.equal(release(moves,[shipped,linked],{...linked,quantity:1}),"");
+  assert.equal(release(moves,[shipped,linked],{...linked,movement_id:"next"}),"");
+  assert.equal(release(moves,[shipped,linked],linked,undefined,{...shipped,quantity:8}),"");
+  const unrelated={...other,id:"bad",movement_id:"next",party_id:"X"};
+  assert.equal(release(moves,[shipped,linked,unrelated]),"");
+  for(const change of [{quantity:-1},{quantity:0},{quantity:"1"},{id:""},{party_id:"Q"},{kind:"purchase_return"},{sku_id:"lid"}])
+    assert.equal(returnReleasePreview(sale,draft,"discard",[draft,{...other,...change}]),"");
+  assert.equal(returnReleasePreview(sale,draft,"discard",[draft,other,other]),"");
+  assert.equal(returnReleasePreview(sale,{...draft,quantity:4},"discard",[draft,other]),"");
+  console.log("PASS a released return restores only its own receipt in a verified movement snapshot");
+  assert.equal(returnReleasePreview(sale,draft,"discard",[draft,{...draft,state:"discarded"}]),"");
+  const freight={...sale,sku_id:null,cost_type:"shipping",quantity:1,price:2961,tax:296,gross:3257,remaining:3257};
+  const reduction={...draft,sku_id:null,quantity:1,price:2961,tax:296,gross:3257};
+  const released=(original,row,op="discard")=>returnReleasePreview(original,row,op,[original,row]);
+  const feeNote=released(freight,reduction);
+  assert.match(feeNote,/택배비 감액 가능액 0원 → 3,257원 · 상품 수량 변동 없음/);
+  assert.match(feeNote,/원전표 미수금 3,257원 변동 없음/);
+  assert.doesNotMatch(feeNote,/잔여 0 → 1|3,260/);
+  assert.match(released({...freight,kind:"purchase",cost_type:"fee"},
+    {...reduction,state:"posted",kind:"purchase_return"},"reverse"),/수수료 감액 가능액 0원 → 3,257원/);
+  for(const patch of [{tax:295},{price:2962},{gross:3260},{manual_stock_id:"W"}])
+    assert.equal(released(freight,{...reduction,...patch}),"");
+  console.log("PASS freight and fee releases use the original gross without implying a product return");
   console.log("PASS return source uses the exact original entry and matching party and direction");
 }
 {
