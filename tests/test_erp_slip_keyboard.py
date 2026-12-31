@@ -66,6 +66,13 @@ class SlipKeyboardTests(unittest.TestCase):
             select = page.locator("#slipSearch [data-select-slip]")
             expect(query).to_be_focused()
             expect(rows).to_have_count(10)
+            # An empty trade search must not move focus onto a voucher. A second
+            # Enter would otherwise open the highlighted ledger line.
+            query.press("Enter")
+            expect(query).to_be_focused()
+            expect(rows).to_have_count(10)
+            query.press("Enter")
+            self.assertEqual(page.evaluate("picked"), [])
             date_header = page.locator('#slipSearch th[data-label="날짜"]')
             order = page.locator('#slipSearch [name=order]')
             recent = ["ORDER-"+str(i) for i in reversed(range(10))]
@@ -95,6 +102,18 @@ class SlipKeyboardTests(unittest.TestCase):
             query.press("Enter")
             expect(rows).to_have_count(0)
             expect(select).to_be_disabled()
+            query.fill("  ")
+            query.press("Enter")
+            expect(query).to_be_focused()
+            expect(rows).to_have_count(0)
+            expect(select).to_be_disabled()
+            expect(page.locator("#slipSearch [data-print]")).to_be_disabled()
+            expect(page.locator("#slipSearch [role=status]")).to_contain_text("검색 조건")
+            start = page.locator("#slipSearch [name=from]")
+            start.fill("2024-01-01")
+            query.press("Enter")
+            expect(rows.first).to_be_focused()
+            start.fill("")
             query.fill("ORDER-")
             query.press("Enter")
             expect(rows.first).to_be_focused()
@@ -229,8 +248,44 @@ class SlipKeyboardTests(unittest.TestCase):
             expect(code).to_have_value("")
             page.locator("#slipSearch [type=reset]").click()
             expect(direction).to_have_value("")
+            page.locator("#slipSearch [data-close]").click()
+            self.check_opening_reference(page)
             self.check_date_picker(page)
             browser.close()
+
+    def check_opening_reference(self, page):
+        from playwright.sync_api import expect
+
+        page.evaluate("""async () => {
+          const {slipSearch} = await import("/desktop.js");
+          const product = {id:"p", code:"PAN", name:"팬", unit:"개"};
+          const stock = {...product, id:"s", warehouse:"본창고", available:87};
+          const viewer = {actor:8, permissions:["erp_view","erp_finance_view"]};
+          const db = {...viewer,stock:[stock],finance:{products:[product],entries:[],activity:[]}};
+          window.calls = [];
+          const read = request => {
+            calls.push(request);
+            return {...viewer,balances:[{...stock,opening:17}]};
+          };
+          slipSearch(db, null, "", null, null, {}, null, "journal", read);
+        }""")
+        dialog = page.locator("#slipSearch")
+        dialog.locator("[data-slip-mode=item]").click()
+        code = dialog.locator("[name=code]")
+        code.fill("PAN")
+        code.press("Enter")
+        self.assertEqual(page.evaluate("calls"), [])
+        dialog.locator("[data-slip-opening]").click()
+        self.assertEqual(page.evaluate("calls"), [{"op": "opening_list", "actor": 8, "ids": ["s"]}])
+        panel = dialog.locator("[data-opening-info]")
+        expect(panel).to_contain_text("본창고 · 기초재고 17개")
+        expect(panel).not_to_contain_text("87개")
+        expect(dialog.locator("[data-hit]")).to_have_count(0)
+        expect(dialog.locator("[data-select-slip]")).to_be_disabled()
+        expect(dialog.locator("[data-print]")).to_be_disabled()
+        code.fill("LID")
+        expect(panel).to_have_count(0)
+        dialog.locator("[data-close]").click()
 
     def check_date_picker(self, page):
         from playwright.sync_api import expect

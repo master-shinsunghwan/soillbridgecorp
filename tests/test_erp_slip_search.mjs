@@ -1,5 +1,34 @@
 import {componentNeeds,movementScope,movementPrintRows,movementFields,movementField,movementSortFields,movementSort,movementMeasure} from "../static/erp/stock.js";
 import assert from "node:assert/strict";
+import {slipOpeningStocks,slipOpeningLines} from "../static/erp/desktop.js";
+{
+  const permissions=["erp_view","erp_finance_view"];
+  const item={id:"p",code:"PAN",name:"팬",unit:"개"};
+  const stock=["가","나"].map((warehouse,i)=>({...item,id:"s"+i,warehouse,actual:87,available:50}));
+  const db={actor:8,permissions,finance:{products:[item]},stock:[...stock,{code:"PAN2"}],
+    itemProfiles:[{code:"PAN",opening_price:3257,specification:"유광"}]};
+  const q={code:" pan ",product:"팬",currentSpec:"유"};
+  assert.deepEqual(slipOpeningStocks(db,q),stock);
+  for(const invalid of [{code:""},{code:"PA"},{product:"냄비"},{currentSpec:"무광"}])
+    assert.deepEqual(slipOpeningStocks(db,{...q,...invalid}),[]);
+  assert.deepEqual(slipOpeningStocks({...db,finance:{products:[item,{...item,code:"pan"}]}},q),[]);
+  const balances=stock.map((s,i)=>({...s,opening:i*1234}));
+  const result={actor:8,permissions,balances};
+  assert.deepEqual(slipOpeningLines(db,stock,result),[
+    "가 · 기초재고 0개","나 · 기초재고 1,234개","품목대장 조회 당시 기초재고가 3,257원"]);
+  assert.equal(slipOpeningLines({...db,itemProfiles:[]},stock,result).length,2);
+  for(const right of permissions){
+    assert.deepEqual(slipOpeningStocks({...db,permissions:[right]},q),[]);
+    assert.equal(slipOpeningLines(db,stock,{...result,permissions:[right]}),null);
+  }
+  for(const invalid of [{actor:7},{balances:balances.slice(1)},{balances:balances.slice().reverse()}])
+    assert.equal(slipOpeningLines(db,stock,{...result,...invalid}),null);
+  for(const change of [{id:"s0"},{code:"PAN2"},{warehouse:"가"},{unit:"세트"},{opening:null},
+    {opening:-1},{opening:1.5},{opening:"1234"},{opening:100000000},{opening:2**53}])
+    assert.equal(slipOpeningLines(db,stock,{...result,balances:[balances[0],{...balances[1],...change}]}),null);
+  console.log("PASS item search opening quantities require the exact product, warehouse, unit and viewer");
+}
+
 import {manualMemoSummary,manualActionDetail,manualPreviewCategories,manualPreviewMarks,manualPreviewNote,manualPreviewPayment,manualListShortcut,quickItemShortcut,quickItemQuery,quickCashChange,quickCashSplit,manualLineBlocker,manualAppendInvalid} from "../static/erp/ledger.js";
 import {historyStockDetails,journalEntryIndex,checkedPartyBalances,ledgerSelectionTop,alignLedgerSelection} from "../static/erp/desktop.js";
 {

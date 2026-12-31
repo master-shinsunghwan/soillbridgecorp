@@ -2667,7 +2667,7 @@ document.addEventListener("click",e=>{
       if(origin==="products")offerProductReturn();
       },origin==="products"?item(selected).code:origin==="moves"?stockById.get(view().exactStock)?.code||"":"",
         origin==="moves"?{from:view().from,to:view().to,moveParty:view().moveParty,
-          partyCode:db.parties.find(p=>p.id===view().moveParty)?.code}:null,party?{side,party}:null,view(),null,origin);
+          partyCode:db.parties.find(p=>p.id===view().moveParty)?.code}:null,party?{side,party}:null,view(),null,origin,api);
     return;
   }
   if(d.creditSale&&d.recovery&&active==="orders"&&selected&&db.permissions.includes("erp_finance_write")){

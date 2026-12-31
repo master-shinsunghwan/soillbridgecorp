@@ -2336,7 +2336,75 @@ export function slipAccountIndex(rows){
   };
 }
 
-export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerItem=null,origin=""){
+// An opening balance is a warehouse reference, never a posted voucher.
+// Keep it outside the results, selection, item totals and print data.
+function openingViewer(data){
+  return data?.actor!=null&&Array.isArray(data.permissions)&&
+    data.permissions.includes("erp_view")&&data.permissions.includes("erp_finance_view");
+}
+
+export function slipOpeningStocks(db,q){
+  const code=q.code?.trim().toLowerCase();
+  if(!code||!openingViewer(db)||!Array.isArray(db.stock))return [];
+  const products=db.finance.products.filter(p=>p.code.toLowerCase()===code);
+  if(products.length!==1)return [];
+  const p=products[0],profile=db.itemProfiles?.find(i=>i.code===p.code);
+  if(!p.name.toLowerCase().includes(q.product?.trim().toLowerCase()||"")||
+    !(profile?.specification||"").toLowerCase().includes(q.currentSpec?.trim().toLowerCase()||""))return [];
+  return db.stock.filter(s=>s.code===p.code);
+}
+
+export function slipOpeningLines(db,stocks,result){
+  const rows=result?.balances;
+  if(!stocks.length||!openingViewer(db)||!openingViewer(result)||result.actor!==db.actor||
+    !Array.isArray(rows)||rows.length!==stocks.length)return null;
+  const seen=new Set(),lines=[];
+  for(const [i,s] of stocks.entries()){
+    const b=rows[i];
+    if(!b||!s.id||seen.has(s.id)||b.id!==s.id||b.code!==s.code||b.warehouse!==s.warehouse||
+      b.unit!==s.unit||!Number.isSafeInteger(b.opening)||b.opening<0||b.opening>99999999)return null;
+    seen.add(s.id);
+    lines.push(b.warehouse+" · 기초재고 "+fmt(b.opening)+b.unit);
+  }
+  const price=db.itemProfiles?.find(i=>i.code===stocks[0].code)?.opening_price;
+  if(Number.isSafeInteger(price)&&price>=0)lines.push("품목대장 조회 당시 기초재고가 "+fmt(price)+"원");
+  return lines;
+}
+
+function openingReference(db,api,stocks){
+  const panel=document.createElement("p"),button=document.createElement("button"),note=document.createElement("span");
+  panel.dataset.openingInfo="";
+  panel.dataset.internalNote="";
+  button.type="button";
+  button.dataset.slipOpening="";
+  button.textContent="기초재고 조회";
+  note.setAttribute("aria-live","polite");
+  panel.style.overflowWrap="anywhere";
+  panel.append(button," ",stocks[0].code+" · 검색 기간과 관계없이 창고별로 조회합니다. 전표 합계와 인쇄에서 제외됩니다.",note);
+  button.onclick=async()=>{
+    if(stocks.length>100){
+      note.textContent=" 창고 100곳을 초과합니다. 재고관리에서 창고별로 확인하세요.";
+      return;
+    }
+    button.disabled=true;
+    note.textContent=" 조회 중…";
+    try{
+      const result=await api({op:"opening_list",actor:db.actor,ids:stocks.map(s=>s.id)});
+      if(!panel.isConnected)return;
+      const lines=slipOpeningLines(db,stocks,result);
+      if(!lines)throw new Error();
+      note.replaceChildren();
+      for(const line of lines)note.append(document.createElement("br"),line);
+    }catch{
+      note.textContent=" 기초재고를 확인할 수 없습니다. 목록을 새로고침해 주세요.";
+    }finally{
+      button.disabled=false;
+    }
+  };
+  return panel;
+}
+
+export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerItem=null,origin="",api=null){
   const printPicker=pickerItem&&view.fromPrint&&document.querySelector("#productPreview.choosingItems[open]:modal");
   const priceBasis=printPicker&&view.priceBasis;
   if(!db.finance||document.querySelector(printPicker?"dialog[open]:not(#productPreview)":pickerItem?
@@ -2438,6 +2506,7 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
     selectSlip.title=retainedEntry?printedVoucherNumber(retainedEntry):"";
   }
   function clearResults(){
+    modal.querySelector("[data-opening-info]")?.remove();
     if(printScope)printScope.textContent="";
     out.replaceChildren();shown=[];print.disabled=true;
     highlight(null);
@@ -2712,6 +2781,10 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
       if(submit)chooseProduct();
       return;
     }
+    if(mode==="item"&&api){
+      const stocks=slipOpeningStocks(db,q);
+      if(stocks.length)summary.after(openingReference(db,api,stocks));
+    }
     if(returnOrigin&&q.partyScope==="original")q.returnOrigin=returnOrigin;
     function showReturnScope(){
       if(!q.returnOrigin)return;
@@ -2879,6 +2952,19 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
   }
   form.onsubmit=e=>{
     e.preventDefault();
+    // SlipDataFindForm.FindData returns to the number field on an empty
+    // trade search. Keep the initial list available, but don't focus a row
+    // that another Enter could open. ERP date and order filters also count.
+    if(mode==="trade"&&(fields.limit.disabled||validLimit())){
+      if(!checkPeriod(true))return;
+      const terms=["ref","memo","category","categoryKind","account","linkedAccount","amount","percent",
+        "from","to","book","internalNote","direction","kind","baljuOrder","baljuLine"];
+      if(!terms.some(key=>fields[key]?.value.trim())){
+        if(!shown.length)summary.textContent="전표번호, 기간 등 검색 조건을 입력하세요.";
+        fields.ref.focus();
+        return;
+      }
+    }
     redrawList(true);
     focusHit(out.querySelector("[data-hit][aria-selected=true]"));
   };
