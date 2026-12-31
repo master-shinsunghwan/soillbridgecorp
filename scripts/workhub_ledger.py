@@ -1843,7 +1843,7 @@ def automatic_slip_reference(db, data):
 # represent a linked workflow. Reject those rather than dropping its metadata.
 QUICK_BASE = {"op", "actor", "request", "date", "kind", "reference", "quickEntry",
               "replacesQuick", "memo", "price", "noProof", "slipNote", "slipPriority", "slipCategory"}
-QUICK_TRADE = {"party", "sku", "qty", "tax", "proofBasis", "paymentPlan", "itemNote"}
+QUICK_TRADE = {"party", "sku", "qty", "tax", "proofBasis", "paymentPlan", "itemNote", "taxFreeBasis"}
 
 
 def editable_quick(row, source):
@@ -1887,7 +1887,11 @@ def revise_quick(db, uid, data):
         # save_item_profile locks this same SKU for updates. Read the current
         # profile after acquiring the lock, even if the total is already rounded.
         get(db, "SELECT id FROM erp.sku WHERE id=%s FOR UPDATE", (row["sku_id"],))
-        if product_tax_exempt(db, row["sku_id"]):
+        exempt = product_tax_exempt(db, row["sku_id"])
+        # Old clients have no profile to compare. Never treat 0/1 or a missing value as a reviewed boolean.
+        if "taxFreeBasis" in data and data["taxFreeBasis"] is not exempt:
+            raise Invalid("품목의 과세 구분이 변경되었습니다. 발행내역을 다시 조회하고 면세 여부를 확인하세요.")
+        if exempt:
             if money(data, "tax"):
                 raise Invalid("면세 품목입니다. 발행내역을 다시 조회하고 세액을 확인하세요.")
             if number(data) * money(data, "price", 1) % 10:
@@ -1902,6 +1906,8 @@ def revise_quick(db, uid, data):
 
 def apply(db, uid, data, *, stock_allowed=True):
     op = data["op"]
+    if "taxFreeBasis" in data and (op != "draft" or "replacesQuick" not in data or data.get("kind") not in TRADES):
+        raise Invalid("과세 구분 확인은 빠른전표 품목 수정에만 적용합니다.")
     # Display provenance only. Never infer quick entry from a reference or a price.
     if "quickEntry" in data and (op != "draft" or data["quickEntry"] is not True
             or data.get("kind") not in TRADES | {"income", "expense", "receipt", "payment", "sale_return", "purchase_return"}

@@ -2968,6 +2968,26 @@ class Inventory(unittest.TestCase):
                              ("draft", 3255, 0, 6510))
         self.quantity(100,0,0,100)
 
+    def test_quick_revision_checks_reviewed_tax_profile_in_both_directions(self):
+        sku = str(next(p["id"] for p in self.ledger_state()["products"] if p["code"] == self.code.upper()))
+        profile = dict(sku=sku, alias="", brand="", qty=None, price=None)
+        key = str(uuid4())
+        fields = dict(kind="sale", party=self.part, sku=sku, qty=2, price=3250, tax=0,
+                      memo="원본", date="2026-02-02", quickEntry=True, reference=key)
+        with self.assertRaises(erp.Invalid):
+            self.write("draft", taxFreeBasis=False, **fields)
+        self.write("draft", request=key, **fields)
+        for revision, exempt in enumerate((True, False)):
+            self.write("item_profile", **profile, revision=revision, taxFree=exempt)
+            update = dict(fields, replacesQuick=key, memo="수정 "+str(revision))
+            for wrong in (not exempt, int(exempt), None, "false"):
+                with self.assertRaisesRegex(erp.Invalid, "과세 구분"):
+                    self.write("draft", taxFreeBasis=wrong, **update)
+            key = str(uuid4())
+            self.write("draft", request=key, taxFreeBasis=exempt, **update)
+            row, = [r for r in self.ledger_state()["entries"] if r["reference"] == fields["reference"]]
+            self.assertEqual((str(row["id"]), row["tax"], row["gross"], row["quick_editable"]), (key, 0, 6500, True))
+
     def test_quick_revision_rechecks_import_and_stock_and_blocks_replacement_race(self):
         sku = str(next(p["id"] for p in self.ledger_state()["products"] if p["code"] == self.code.upper()))
         base = dict(kind="sale", party=self.part, sku=sku, qty=1, price=1000, tax=100,

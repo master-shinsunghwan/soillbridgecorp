@@ -5029,7 +5029,13 @@ function editQuickDraft(db,api,row,done,column){
       if(e.isComposing||e.repeat||e.keyCode===229)return;
       const expand=memoExpansions.get(e.target);
       if(expand){if(!e.ctrlKey&&!e.altKey&&!e.shiftKey&&!e.metaKey)expand();return;}
-      if(review().field===e.target.name)return;
+      const invalid=review().field;
+      if(invalid===e.target.name)return;
+      // Clearing the old tax on a now-exempt item can reveal an invalid supply total.
+      if(invalid&&(e.target===f.tax||e.target===f.memo)){
+        f[invalid].focus();
+        return;
+      }
       (f[({qty:"price",price:trade&&!fixedTax?"tax":"memo",tax:"memo"})[e.target.name]]||save).focus();
     }
   };
@@ -5041,6 +5047,7 @@ function editQuickDraft(db,api,row,done,column){
         "\n이전 초안을 보관하고 수정한 초안으로 교체할까요?"))return;
     busy=true;
     form.inert=true;
+    if(trade&&db.permissions.includes("erp_view")&&Array.isArray(db.itemProfiles))data.taxFreeBasis=exempt;
     // A lost acknowledgement must still allow the identical request to be retried.
     const payload=JSON.stringify(data);
     try{
