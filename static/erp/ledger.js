@@ -3591,6 +3591,18 @@ export function quickFavoriteSlot(value){
   return /^[1-9]\d{0,2}$/.test(value)?value:"";
 }
 
+// An unfinished number is a hint, never an implicit selection. Only the
+// current actor's usable favorites in this book can supply suggestions.
+export function quickFavoritePrefix(value,saved){
+  if(value==="")return "즐겨찾기 번호를 입력하세요.";
+  if(value==="0")return "한 자리 번호는 01~09로 계속 입력하세요.";
+  if(!/^[1-9]\d?$/.test(value))return "";
+  const matches=saved.filter(r=>r.usable&&r.slot.length>value.length&&r.slot.startsWith(value));
+  if(!matches.length)return "";
+  const first=matches.slice(0,3).map(r=>r.slot+"번").join(", ");
+  return first+(matches.length>3?" 외 "+(matches.length-3)+"건":"")+" · 번호를 계속 입력하세요.";
+}
+
 // A spreadsheet can append one line ending. Validate before a text input
 // strips newlines or clips a longer value to a different, registered number.
 function quickInputCell(text){
@@ -3694,22 +3706,43 @@ export function numberedDescription(value,rows){
 }
 
 // Reveal the row inside its own list without scrolling the page or changing focus.
-export function revealQuickDescription(list,number){
+export function revealQuickDescription(list,number,focused=null){
   const previous=list.querySelector('[aria-current="true"]');
   const selected=number?list.children[number-1]:null;
   if(previous!==selected){
     previous?.removeAttribute("aria-current");
     selected?.setAttribute("aria-current","true");
   }
+  // Refreshing shortcuts in another tab must not scroll the row currently
+  // being explored out of view, even when a different memo is selected.
+  if(focused&&focused!==selected)return revealDescriptionButton(list,focused);
   if(!selected){
     if(number===0)list.scrollTop=0;
     return;
   }
+  revealDescriptionButton(list,selected);
+}
+
+function revealDescriptionButton(list,selected){
   const rect=selected.getBoundingClientRect();
   const top=rect.top-list.getBoundingClientRect().top-list.clientTop;
   const overflow=top+rect.height-list.clientHeight;
   if(top<0||rect.height>list.clientHeight)list.scrollTop+=top;
   else if(overflow>0)list.scrollTop+=overflow;
+}
+
+// Moving focus never overwrites a typed memo. Only a button activation
+// commits the number. Index -1 is the lightning amount input.
+export function quickDescriptionStep(e,index,count,selected){
+  if(!count||!plainEntryKey(e))return;
+  if(index===-1){
+    if(e.key!=="ArrowDown"&&e.key!=="ArrowUp")return;
+    if(selected>0&&selected<=count)return selected-1;
+    return e.key==="ArrowDown"?0:count-1;
+  }
+  if(index<0||index>=count)return;
+  if(e.key==="Escape")return -1;
+  return journalRowStep(e,index,count);
 }
 
 // Numbers address the visible, one-based list for this cash direction only.
@@ -6253,7 +6286,7 @@ export function copiedCashLabel(books,scope,source,target){
   return parts.join(" / ");
 }
 
-function quickTrade(db,cash,source,choose,startNew,products,{switchBook,date,dateNotice,scopeId,api,historyReport}={}){
+function quickTrade(db,cash,source,choose,startNew,products,{switchBook,date,dateNotice,scopeId,api,historyReport,previousFast}={}){
   if(document.querySelector("dialog[open]"))return;
   const actor=db.actor,unavailable=new Set();
   const sources=uniqueRowsById(db.finance.entries);
@@ -6317,7 +6350,16 @@ function quickTrade(db,cash,source,choose,startNew,products,{switchBook,date,dat
       if(input.value)previewSlot(false);
       return;
     }
-    if(!preview)return;
+    if(!preview){
+      // A newly registered exact match in another tab still needs an explicit selection.
+      if(fast&&waitingNumber===input.value){
+        if(input.validity.customError)status.textContent=input.validationMessage;
+        else if(saved.some(row=>row.slot===quickFavoriteSlot(input.value)))
+          status.textContent="목록이 변경되었습니다. 다시 선택하세요.";
+        else showMissingNumber();
+      }
+      return;
+    }
     try{
       if(localStorage.getItem(key(preview.slot))!==preview.id){
         clearPreview();
@@ -6392,7 +6434,7 @@ function quickTrade(db,cash,source,choose,startNew,products,{switchBook,date,dat
   const toggle=modal.querySelector("[data-fast-toggle]"),amount=form.elements.fastAmount;
   const memoButton=modal.querySelector("[data-fast-memo]");
   const hint=modal.querySelector("p"),menuHint=hint.textContent;
-  let fast=false,preview=null;
+  let fast=false,preview=null,waitingNumber=null;
   const insert=modal.querySelector("[data-quick-insert]");
   if(insert){
     const dateField=modal.querySelector("[name=quickDay]");
@@ -6416,6 +6458,7 @@ function quickTrade(db,cash,source,choose,startNew,products,{switchBook,date,dat
     };
   }
   function clearPreview(keepAmount=false){
+    waitingNumber=null;
     preview=null;
     if(menu){menu.hidden=true;menu.querySelector(".pickerList").replaceChildren();}
     if(amount){
@@ -6431,7 +6474,7 @@ function quickTrade(db,cash,source,choose,startNew,products,{switchBook,date,dat
   function prepareDescriptions(kind){
     const rows=matchingDescriptions(descriptions||[],kind,"");
     preview.descriptions=rows;
-    menu.querySelector("small").textContent=kinds[kind]+" · 이 목록의 적요 번호를 입력하거나 선택하세요.";
+    menu.querySelector("small").textContent=kinds[kind]+" · 적요 번호 입력 또는 ↑↓ 이동 · Enter 선택 · Esc 복귀";
     const options=menu.querySelector(".pickerList");
     options.replaceChildren();
     rows.forEach(({name,body},i)=>{
@@ -6464,22 +6507,32 @@ function quickTrade(db,cash,source,choose,startNew,products,{switchBook,date,dat
     status.textContent=preview.label+" · "+message;
     if(menu.hidden)return;
     const active=next.price&&/^\d+$/.test(memo.trim())?Number(memo):0;
-    revealQuickDescription(menu.querySelector(".pickerList"),active);
+    const list=menu.querySelector(".pickerList");
+    const focused=document.activeElement?.parentElement===list?document.activeElement:null;
+    revealQuickDescription(list,active,focused);
     // On short screens the sticky footer can cover the selected row. Make room
     // inside the dialog after the status wraps, keeping the amount label visible.
-    if((active||!memo.trim())&&modal.scrollHeight>modal.clientHeight){
+    if(focused||active||!memo.trim())fitDescriptionMenu();
+  }
+  function fitDescriptionMenu(){
+    if(modal.scrollHeight>modal.clientHeight){
       const top=Math.max(modal.getBoundingClientRect().top,modal.querySelector("h2").getBoundingClientRect().bottom);
       const room=amount.closest("label").getBoundingClientRect().top-top-4;
       const overlap=menu.getBoundingClientRect().bottom-modal.querySelector(".buttons").getBoundingClientRect().top;
       modal.scrollTop+=Math.min(room,Math.max(0,overlap));
     }
   }
+  function showMissingNumber(){
+    waitingNumber=fast?input.value:null;
+    const hint=fast&&quickFavoritePrefix(input.value,saved);
+    status.textContent=hint||(quickFavoriteSlot(input.value)?"등록되지 않은 번호입니다.":"1~999 사이의 번호를 입력하세요.");
+  }
   function previewSlot(advance,switching=false){
     if(!switching&&input.validity.customError){status.textContent=input.validationMessage;return;}
     const slot=quickFavoriteSlot(input.value);
     const k=key(slot);
     try{
-      if(!k){clearPreview();status.textContent="1~999 사이의 번호를 입력하세요.";return;}
+      if(!k){clearPreview();showMissingNumber();return;}
       if(source){
         status.textContent=quickFavoriteIssue(localStorage,actor,cash,input.value)?.error||"등록할 수 있는 번호입니다.";
         return;
@@ -6490,7 +6543,7 @@ function quickTrade(db,cash,source,choose,startNew,products,{switchBook,date,dat
       // Switching menus or 1 → 01 keeps the draft only for this exact shortcut and source.
       // The hidden amount stays disabled, including any pending paste validation.
       clearPreview(usable&&preview?.slot===slot&&preview.id===id);
-      if(!id){status.textContent="등록되지 않은 번호입니다.";return;}
+      if(!id){showMissingNumber();return;}
       if(!usable){status.textContent="사용 불가 · 원전표를 확인하세요.";return;}
       preview={slot,id,label:slot+"번 · 원전표 "+label(row)};
       if(!fast){menuPreview();return;}
@@ -6516,6 +6569,22 @@ function quickTrade(db,cash,source,choose,startNew,products,{switchBook,date,dat
     }
   };
   if(toggle){
+    amount.onkeydown=menu.onkeydown=e=>{
+      if(!fast||!preview||menu.hidden||checking||amount.disabled)return;
+      if(quickFavoriteEnter(e,false)==="block"){e.preventDefault();return;}
+      const list=menu.querySelector(".pickerList");
+      const index=e.target===amount?-1:Number(e.target.dataset.fastDescription)-1;
+      const selected=Number(list.querySelector('[aria-current="true"]')?.dataset.fastDescription);
+      const next=quickDescriptionStep(e,index,list.children.length,selected);
+      if(next===undefined)return;
+      e.preventDefault();
+      e.stopPropagation();
+      if(next===-1){amount.focus();previewAmount();return;}
+      const option=list.children[next];
+      option.focus({preventScroll:true});
+      revealDescriptionButton(list,option);
+      fitDescriptionMenu();
+    };
     // Keep ordinary inline memo edits, but never let the browser collapse
     // two spreadsheet rows into one amount or description number.
     amount.onpaste=event=>{
@@ -6658,7 +6727,7 @@ function quickTrade(db,cash,source,choose,startNew,products,{switchBook,date,dat
       return;
     }finally{finish(restore);}
     modal.close();
-    choose(r,day(),fastEntry,{copySnapshot,dateNotice:day.notice()});
+    choose(r,day(),fastEntry,{copySnapshot,dateNotice:day.notice(),previousFast});
   }
   function readFavorites(){
     return quickFavoriteNumbers(localStorage,actor,cash).slots.map(slot=>{
@@ -6773,7 +6842,10 @@ function quickTrade(db,cash,source,choose,startNew,products,{switchBook,date,dat
   modal.onclose=()=>modal.remove();
   document.body.append(modal);
   render();modal.showModal();
-  if(switchBook)modal.querySelector("[name=quickDay]").focus();
+  if(toggle&&previousFast){
+    toggle.click();
+    status.textContent="직전 초안 저장 완료 · "+previousFast.reference+" · "+money(previousFast.gross)+"원 · 다음 번호를 입력하세요.";
+  }else if(switchBook)modal.querySelector("[name=quickDay]").focus();
   else if(source||!matchMedia("(max-width:760px)").matches)input.focus();
   if(source){
     try{
@@ -18883,10 +18955,26 @@ export function lockDraftEditor(fields,save,more){
   };
 }
 
+// A new lightning entry starts with an empty number. Never carry a favorite,
+// amount or memo across saves, or continue from an unverified response.
+export function fastDraftResult(snapshot,data){
+  const unknown={ok:false,message:"번개입력 초안 대조 미완료 · 다시 입력하기 전에 장부에서 전표번호와 금액을 확인하세요."};
+  const entries=snapshot?.finance?.entries;
+  if(!data.request||!data.actor||!data.book||!data.favoriteOrigin||snapshot?.actor!==data.actor||
+      !["income","expense"].includes(data.kind)||!uniqueEntryIds(entries))return unknown;
+  const row=entries.find(entry=>entry.id===data.request);
+  if(!row||!quickRevisionField(row,data.actor)||row.kind!==data.kind||row.book_id!==data.book||
+      row.trade_date!==data.date||row.reference!==data.reference?.trim()||row.memo!==data.memo?.trim()||
+      !row.quick_favorite||row.copy_origin_id!==data.favoriteOrigin||row.quantity!==1||
+      row.price!==data.price||row.tax!==0||row.gross!==data.price||row.party_id||row.sku_id)return unknown;
+  return {ok:true};
+}
+
 export function nextDraftFocus(data,repeat,shortcut,automatic=data.autoReference){
   if(data.op!=="draft"||!repeat||repeat.disabled||!(shortcut??repeat.checked))return;
   if(data.extraItems&&(!data.oneVoucher||!shortcut||!repeat.hasAttribute("data-repeat-voucher")))return;
   if(repeat.hasAttribute("data-quick-repeat"))return "date";
+  if(repeat.hasAttribute("data-fast-repeat"))return "fast";
   if(automatic&&trades.includes(data.kind)&&Object.hasOwn(costs,data.costType))return "costType";
   if(automatic)return trades.includes(data.kind)?"sku":"price";
   return "reference";
@@ -19010,7 +19098,9 @@ function syncRepeatButtons(repeat,save){
   more.setAttribute("aria-keyshortcuts",voucher?"Control+Alt+Enter":"Alt+Enter Control+Alt+Enter");
   if(voucher)return;
   if(repeat.disabled)return;
-  save.textContent=repeat.checked?"연속 저장":"초안 저장";
+  const fast=repeat.hasAttribute("data-fast-repeat");
+  if(fast)more.title="초안 저장 후 다음 번개입력 번호로 이동 (Alt+Enter 또는 Ctrl+Alt+Enter)";
+  save.textContent=repeat.checked?(fast?"저장 후 번개입력":"연속 저장"):"초안 저장";
   save.title=(repeat.checked?"초안 저장 후 연속 입력 · ":"")+"Ctrl+Enter 한 건 저장 · Shift+Enter 저장 버튼으로 이동";
 }
 
@@ -19516,7 +19606,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       const more=document.createElement("button");
       more.type="button";
       more.id="moneyContinue";
-      more.textContent="연속 저장";
+      more.textContent=repeat.hasAttribute("data-fast-repeat")?"저장 후 번개입력":"연속 저장";
       more.onclick=()=>{
         if(!writing&&!save.disabled&&!more.hidden&&!repeat.disabled)submitDraft(save,true);
       };
@@ -22161,7 +22251,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         target.focus({preventScroll:true});
     };
   }
-  function openForm(op,{shipment,shipmentDay,shipmentSnapshot,source,favorite,original,copySnapshot,selection,recoveryId,fromMoves,quickDay,quickPicker,dateNotice,historyReport,fastEntry,statementCopy,previousDraft,continuedAuto}) {
+  function openForm(op,{shipment,shipmentDay,shipmentSnapshot,source,favorite,original,copySnapshot,selection,recoveryId,fromMoves,quickDay,quickPicker,dateNotice,historyReport,fastEntry,statementCopy,previousDraft,continuedAuto,previousFast}) {
     if(op==="voucherSettle")return openVoucherSettlement();
     if(selected&&(op==="post"||op==="manualPost")){
       const group=selected.settlement_group?settlementRows(selected):
@@ -22253,7 +22343,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       return quickTrade(db,isCash(),op==="favorite"?selected:null,
         (row,quickDay,fastEntry,review)=>openForm("copySlip",{favorite:row,quickDay,fastEntry,...review}),
         (kind,quickDay,quickPicker)=>openForm(kind,{quickDay,quickPicker}),products,{api,switchBook,date:quickDay||view.journalDay,dateNotice,historyReport,
-          scopeId:view.journalEntry?null:view.scope});
+          scopeId:view.journalEntry?null:view.scope,previousFast});
     }
     if(op==="useCredit")return useCredit(selected);
     if(op==="terms")return paymentTerms(db,view.scope,api,refresh);
@@ -22523,6 +22613,10 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         if(previousDraft)html+=previousDraftReview(db.finance.entries,previousDraft,products,
           allowStock?line=>movement(line,false,db.stock.find(s=>s.id===line.manual_stock_id)?.unit||""):undefined,planLabel);
       }
+      if(copying&&fastEntry&&needsBook&&favorite&&quickDay)
+        html+='<div data-repeat-options><label class="priceCheck"><input type="checkbox" data-continue-entry data-fast-repeat'+
+          (previousFast?' checked':'')+'>초안 저장 후 번개입력 계속</label>'+
+          '<small>거래일은 유지하고 즐겨찾기 번호와 금액은 비웁니다. 장부 반영은 확정할 때 진행합니다.</small></div>';
       if(copying&&entries.has(r.id))html+=reviewHistoryLink(entries.get(r.id),"복사 원본 이력");
       if(protectInput&&!quickDay)html+='<small class="slipKeys">금액·적요에서 Enter로 다음 칸 이동　·　전표번호에서 Enter로 입력 내용 확인</small>';
       if(manualFields)html+='<small class="slipKeys" data-slip-buttons>저장 버튼에서 <span>← 연속 저장 · </span>→ 닫기로 이동</small>';
@@ -25676,7 +25770,8 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     const manualBatch=data.op==="draft"&&Array.isArray(data.extraItems);
     const manualDecision=data.manualGroup&&["post","reverse","discard"].includes(data.op);
     const reviewed=manualDecision&&manualReviews.get(payload);
-    const verifyResult=linkedDraft||manualBatch||manualDecision;
+    const fastDraft=data.op==="draft"&&repeat?.hasAttribute("data-fast-repeat");
+    const verifyResult=fastDraft||linkedDraft||manualBatch||manualDecision;
     let acknowledgement;
     let previousLedger=null;
     if(!view.journalEntry&&area.getClientRects().length){
@@ -25754,7 +25849,8 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         await manualDiscardRegister(api,data,reviewed):null;
       const pending=manualDecision?"처리 응답 수신 · 재처리 전 장부를 확인하세요.":"저장 응답 수신 · 재입력 전 장부를 확인하세요.";
       const refreshed=verifyResult?await refresh(pending,"snapshot",snapshot=>{
-        receipt=manualDecision?manualDecisionResult(snapshot,data,acknowledgement,reviewed,register):
+        receipt=fastDraft?fastDraftResult(snapshot,data):
+          manualDecision?manualDecisionResult(snapshot,data,acknowledgement,reviewed,register):
           manualBatch?manualDraftResult(snapshot,data,acknowledgement):
           movementDraftResult(snapshot,data,movement,acknowledgement.duplicate===true);
         if(receipt.ok&&view===savedView)selectSaved();
@@ -25807,6 +25903,10 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
           !document.querySelector("dialog[open]")&&entries.get(data.request)?.state==="draft"&&
           view.scope===(isCash()?data.book:data.party)){
         const previousDraft=entries.get(data.request);
+        if(nextFocus==="fast"){
+          if(isCash()&&fastDraft)openForm("quickTrade",{quickDay:data.date,previousFast:previousDraft});
+          return;
+        }
         const fromMoves=movementBefore&&continuedMovementDefaults(movementBefore,db,data,previousDraft);
         if(movementBefore&&!fromMoves)return;
         openForm(data.kind,{fromMoves,quickDay:nextFocus==="date"?data.date:undefined,previousDraft,continuedAuto});

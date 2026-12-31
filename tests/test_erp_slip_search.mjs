@@ -5703,7 +5703,29 @@ import {repeatedCashWarning,repeatedCategoryChange} from "../static/erp/ledger.j
   assert.equal(repeatedCategoryChange({slip_category:memo},active,[]),"대표 거래범주 변경 · 직전 적요범주 · 배송 → 현재 미지정");
   console.log("PASS repeated voucher compares category identities across versions and keeps secondary order irrelevant");
 }
-import {closedDateChoice,copiedTradeDateChoice,rejectedTradeDay,tradeDateReview,reversalArchiveReview,lockDraftEditor,nextDraftFocus,previousDraftReview,repeatedCashDraft,repeatedTradeLines,entryHistoryTable,manualLineIssue,dueAmountReview} from "../static/erp/ledger.js";
+import {closedDateChoice,copiedTradeDateChoice,rejectedTradeDay,tradeDateReview,reversalArchiveReview,lockDraftEditor,fastDraftResult,nextDraftFocus,previousDraftReview,repeatedCashDraft,repeatedTradeLines,entryHistoryTable,manualLineIssue,dueAmountReview} from "../static/erp/ledger.js";
+{
+  const data={op:"draft",actor:3,request:"req",favoriteOrigin:"old",book:"B",kind:"expense",
+    date:"2024-02-23",price:3257,reference:" FAST ",memo:" 배송비 "};
+  const row={id:"req",state:"draft",quick_entry:true,quick_favorite:true,quick_editable:true,
+    author:3,kind:"expense",trade_date:data.date,book_id:"B",reference:"FAST",memo:"배송비",quantity:1,
+    price:3257,tax:0,gross:3257,copy_origin_id:"old"};
+  const check=(...entries)=>fastDraftResult({actor:3,finance:{entries}},data).ok;
+  assert.ok(check(row));
+  assert.equal(check(row,row),false);
+  assert.equal(check(),false);
+  for(const diff of [{author:4},{state:"posted"},{id:"other"},{quick_favorite:false},{quick_entry:false},
+      {kind:"income"},{trade_date:"2024-02-22"},{copy_origin_id:"x"},{price:3260},{gross:3260},
+      {book_id:"x"},{memo:"변경"},{reference:"other"},{quantity:2},{tax:3},{balju_order:"O"},{bank_ref:"A"}])
+    assert.equal(check({...row,...diff}),false);
+  const repeat={checked:false,hasAttribute:k=>k==="data-fast-repeat"};
+  assert.equal(nextDraftFocus(data,repeat),undefined);
+  assert.equal(nextDraftFocus(data,repeat,true),"fast");
+  repeat.checked=true;
+  assert.equal(nextDraftFocus(data,repeat),"fast");
+  assert.equal(nextDraftFocus(data,repeat,false),undefined);
+  console.log("PASS lightning reentry checks the exact favorite and unrounded cash draft and requires explicit continuation");
+}
 {
   const error={status:409,message:"정산 마감 기간입니다. 마감 이력에서 해제 사유를 기록한 뒤 수정하세요."};
   const draft={op:"draft",party:"P1",date:"2026-12-01",kind:"sale"};
@@ -7905,7 +7927,34 @@ import {missingTradeParty} from "../static/erp/ledger.js";
   assert.doesNotMatch(missingTradeParty("sale",null,true),/등록/);
   console.log("PASS ledger party prompt separates codes without assuming legacy roles");
 }
-import {recentQuickParty,quickCashEntry,revealQuickDescription,quickEntryKey,quickFavoriteEnter,quickSettlementRows,manualKindKey,cashDateLimit,quickHistoryRows,quickHistoryTotals,quickHistoryAmounts,quickBookAmountReview,quickSlipStep,directSlipStep,slipDateDigits,slipDatePreview,quickFavoriteNumbers,registerQuickFavorite,slipArrow,recentPriceMove,selectSlipZero} from "../static/erp/ledger.js";
+import {recentQuickParty,quickCashEntry,revealQuickDescription,quickDescriptionStep,quickEntryKey,quickFavoriteEnter,quickSettlementRows,manualKindKey,cashDateLimit,quickHistoryRows,quickHistoryTotals,quickHistoryAmounts,quickBookAmountReview,quickSlipStep,directSlipStep,slipDateDigits,slipDatePreview,quickFavoriteNumbers,quickFavoritePrefix,registerQuickFavorite,slipArrow,recentPriceMove,selectSlipZero} from "../static/erp/ledger.js";
+{
+  const go=(key,index=-1,active=0,extra={})=>quickDescriptionStep({key,...extra},index,25,active);
+  assert.equal(go("ArrowUp"),24);
+  assert.equal(go("ArrowDown"),0);
+  assert.equal(go("ArrowDown",-1,9),8);
+  assert.equal(go("ArrowUp",8,9),7);
+  assert.equal(go("Home",12),0);
+  assert.equal(go("End",12),24);
+  assert.equal(go("Escape",8),-1);
+  assert.equal(go("Escape"),undefined);
+  assert.equal(go("Enter",8),undefined);
+  assert.equal(go("Home"),undefined);
+  for(const extra of [{ctrlKey:true},{altKey:true},{repeat:true},{shiftKey:true},{isComposing:true},{keyCode:229}])
+    assert.equal(go("ArrowDown",-1,0,extra),undefined);
+  console.log("PASS lightning memo arrows enter at the selected number, browse without editing and Escape returns");
+}
+{
+  const saved=["8","83","834","835","836","837"].map(slot=>({slot,usable:slot!=="835"}));
+  const hint=value=>quickFavoritePrefix(value,saved);
+  assert.match(hint(""),/번호를 입력/);
+  assert.match(hint("0"),/01~09/);
+  assert.match(hint("8"),/^83번, 834번, 836번 외 1건/);
+  assert.match(hint("83"),/^834번, 836번, 837번 · 번호를 계속 입력/);
+  for(const input of ["08","834","9"," 8","00","008","abc"])assert.equal(hint(input),"");
+  assert.equal(quickFavoritePrefix("83",[{slot:"834",usable:false}]),"");
+  console.log("PASS fast favorite prefixes only suggest longer usable numbers, never a padded or exact selection");
+}
 {
   const up={key:"ArrowUp"},down={key:"ArrowDown"},enter={key:"Enter"};
   assert.equal(recentPriceMove(up,-1,3),2);
@@ -8837,6 +8886,11 @@ import {slipButtonStep} from "../static/erp/ledger.js";
     assert.equal(list.scrollTop,scroll);
     assert.deepEqual(list.children.filter(row=>row.current),number?[list.children[number-1]]:[]);
   }
+  revealQuickDescription(list,5,list.children[0]);
+  assert.equal(list.scrollTop,0);
+  assert.equal(list.children[4].current,true);
+  revealQuickDescription(list,5);
+  assert.equal(list.scrollTop,160);
   console.log("PASS numbered cash descriptions keep the selected row visible, align tall rows and reset on free text");
 }
 {
