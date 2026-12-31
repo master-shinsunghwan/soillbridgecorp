@@ -18145,7 +18145,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       setTimeout(()=>{if(!field.value)lookup();},0);
     };
   }
-  let protectEntry=false,manualClose=false,checkTotal=null;
+  let protectEntry=false,manualClose=false,checkTotal=null,reviewedExemptSkus=null;
   const dateResume=new WeakMap();
   const rejectedDays=new WeakMap();
   function entryPeriods(){
@@ -18189,6 +18189,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     batch=null;
     dueEditor=null;
     checkTotal=null;
+    reviewedExemptSkus=null;
     for(const button of form.querySelectorAll("[data-review-history]")){
       button.onclick=()=>{
         if(!writing&&dialog.open)showEntryHistory(db,api,button.dataset.reviewHistory);
@@ -22344,7 +22345,11 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     }
     if($("addManualItem"))batch=manualItemEditor(form,products,payload,historyDb,terms,taxFreeItems,priceEntries,{inspectHistory,linkData,linkedReturnNote,priceContext,entryOffers},focusSlipField,
       multiCopy?statementCopy.slice(1):[],refreshInput,verifyPrice,verifyTax,finishAmount);
-    if(batch||singleReview)checkTotal=bindTotalCheck(form,batch,focusSlipField,taxFreeItems,terms);
+    if(batch||singleReview){
+      checkTotal=bindTotalCheck(form,batch,focusSlipField,taxFreeItems,terms);
+      // A single copied line has no batch editor. Capture the catalog used for its review too.
+      if(db.permissions.includes("erp_view")&&Array.isArray(db.itemProfiles))reviewedExemptSkus=taxFreeItems;
+    }
     const updateSingleQuantity=singleReview?bindQuantityReview(form,terms,
       sku=>db.finance.products.find(p=>p.id===sku)?.unit,focusSlipField,copyReview):null;
     if(batch&&form.elements.slipNote)form.elements.slipNote.title="품목을 선택하기 전에는 F12로 품목 찾기";
@@ -24256,12 +24261,11 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     }
     if(checkTotal&&!checkTotal(true))return;
     // Preserve the reviewed catalog status in screen order, including explicit false values.
-    const manualEntry=data.quickEntry||batch||form.elements.kind?.dataset.movementEntry==="true";
-    if(data.op==="draft"&&manualEntry&&trades.includes(data.kind)&&data.sku&&
+    if(data.op==="draft"&&reviewedExemptSkus&&trades.includes(data.kind)&&data.sku&&
         !data.baljuLine&&!data.baljuOrder&&!data.bookingBatch&&!data.bankRef&&
-        !data.movement&&!data.target&&!data.costType&&db.permissions.includes("erp_view")&&Array.isArray(db.itemProfiles)){
+        !data.movement&&!data.target&&!data.costType){
       const lines=[data,...(data.extraItems||[])];
-      const bases=lines.map(line=>taxFreeItems.has(line.sku));
+      const bases=lines.map(line=>reviewedExemptSkus.has(line.sku));
       const invalid=lines.findIndex((line,i)=>bases[i]&&Number(line.tax)>0);
       if(invalid!==-1){
         if(data.extraItems)batch.edit(invalid);
