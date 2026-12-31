@@ -2416,6 +2416,7 @@ class Inventory(unittest.TestCase):
         self.assertEqual([(r["price"],r["tax"],r["gross"]) for r in copies],
                          [(2961,299,3260),(1001,297,3300),(3257,0,3257)])
         self.assertTrue(all(r["state"]=="draft" for r in copies))
+        self.assertEqual([r["copy_origin_id"] for r in copies], [str(sale), str(buy), str(freight)])
         self.assertEqual(before,{r["id"]:r["gross"] for r in rows if r["id"] in before})
         self.entry("purchase",False,sku=sku,qty=1,price=2961,tax=296,
                    baljuLine=self.code,baljuOrder="TEST",baljuAmount=3257)
@@ -2431,6 +2432,7 @@ class Inventory(unittest.TestCase):
         self.assertTrue(self.write("copy_slips", **args)["duplicate"])
         rows = sorted((e for e in self.ledger_state()["entries"] if e["reference"].startswith(result["prefix"])),
                       key=lambda e:e["reference"])
+        self.assertEqual([e["copy_origin_id"] for e in rows], [sale, buy])
         self.assertEqual([(e["kind"],e["cost_type"],e["quantity"],e["tax"],e["gross"]) for e in rows],
                          [("sale","shipping",1,290,3190), ("purchase","fee",1,0,500)])
         for e in rows:
@@ -2457,6 +2459,7 @@ class Inventory(unittest.TestCase):
         copies = [e for e in self.ledger_state()["entries"] if e["reference"].startswith(results[0]["prefix"])]
         self.assertEqual(len(copies), 1)
         self.assertEqual(str(copies[0]["sku_id"]), sku)
+        self.assertEqual(copies[0]["copy_origin_id"], str(source))
         self.assertIsNone(copies[0]["manual_stock_id"])
         self.quantity(88, 0, 0, 88)
 

@@ -1348,11 +1348,12 @@ def save_terms(db, uid, data):
         raise Invalid("결제 조건이 변경되었습니다. 새로고침 후 다시 확인하세요.")
 
 
-def child_action(db, uid):
+def child_action(db, uid, *, copy_origin=None):
     # Ledger rows and their decisions each require distinct action IDs.
     return db.execute("""INSERT INTO erp.action(id,actor,operation,payload)
-        SELECT gen_random_uuid(),actor,operation,jsonb_build_object('groupRequest',id)
-        FROM erp.action WHERE id=%s RETURNING id""", (uid,)).fetchone()["id"]
+        SELECT gen_random_uuid(),actor,operation,jsonb_strip_nulls(
+            jsonb_build_object('groupRequest',id,'copyOrigin',%s::uuid))
+        FROM erp.action WHERE id=%s RETURNING id""", (copy_origin, uid)).fetchone()["id"]
 
 
 def copy_private_items(db, uid, data):
@@ -1479,7 +1480,7 @@ def copy_slips(db, uid, data):
                           qty=r["quantity"], tax=rounded_product_tax(db, r), costType=r["cost_type"])
         else:
             values["book"] = str(r["book_id"])
-        draft(db, child_action(db, uid), values)
+        draft(db, child_action(db, uid, copy_origin=key), values)
     return {"saved": True, "prefix": prefix}
 
 
@@ -2463,7 +2464,7 @@ def read(db):
                a.operation='draft' AND coalesce(a.payload->'quickEntry'='true'::jsonb,false) AS quick_entry,
                CASE WHEN a.operation='draft' AND e.state='draft' AND a.payload->'quickEntry'='true'::jsonb
                     THEN a.payload END AS edit_source,
-               CASE WHEN a.operation='draft' THEN a.payload->>'copyOrigin' END AS copy_origin_id,
+               CASE WHEN a.operation IN ('draft','copy_slips') THEN a.payload->>'copyOrigin' END AS copy_origin_id,
                a.payload->>'separateReason' AS separate_reason,
                CASE WHEN a.operation='draft' THEN a.payload->>'itemNote' END AS item_note,
                CASE WHEN a.operation='draft' THEN a.payload->'itemMemos' END AS item_memos,

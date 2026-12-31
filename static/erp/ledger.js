@@ -13845,7 +13845,7 @@ function copyOriginLabel(line,source){
   if(!line.copy_origin_id)return "";
   if(!source||source.id!==line.copy_origin_id||source.id===line.id||source.state!=="posted"||
       !source.reference||!source.trade_date)return "원전표 확인 필요";
-  return [source.trade_date,kinds[source.kind],source.party||source.book,source.reference,
+  return [source.trade_date,kinds[source.kind],source.party||source.book,recentVoucherLabel(source),
     source.reversal_id?"원본 취소":""].filter(Boolean).join(" · ");
 }
 
