@@ -1927,10 +1927,14 @@ body:has(#daybook:not([hidden])) #moneyTitle{position:sticky;top:0;z-index:1}
 #manualItemList .manualLine>button[data-review-memo]{grid-column:1/-1;color:var(--green);font-size:inherit;line-height:1.5}
 #manualItemList .manualLine>button[data-review-memo]:is(:hover,:focus-visible){text-decoration:underline}
 #manualItemList :is([data-line-history],[data-line-price]){display:block;margin:5px 0 0 auto;color:var(--green)}
-#manualRowActions[open]{width:min(380px,94vw)}
-#manualRowActions h2{overflow-wrap:anywhere}
-#manualRowActions .rowChoices{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;padding:14px}
-#manualRowActions .rowChoices button{min-height:42px;white-space:normal}
+:is(#manualRowActions,#quickDraftActions)[open]{width:min(380px,94vw)}
+:is(#manualRowActions,#quickDraftActions) h2{overflow-wrap:anywhere}
+:is(#manualRowActions,#quickDraftActions) .rowChoices{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;padding:14px}
+:is(#manualRowActions,#quickDraftActions) .rowChoices button{min-height:42px;white-space:normal}
+#tradePreview.quickHistory [data-quick-actions]{display:none}
+@media screen and (max-width:760px),screen and (pointer:coarse){
+ #tradePreview.quickHistory [data-quick-actions]{display:inline-block}
+}
 #manualItemList [data-row-actions]{display:block;margin:5px 0 0 auto;color:var(--green)}
 #manualItemList [data-remove]{min-width:56px;display:block;margin:5px 0 0 auto;color:var(--clay)}
 #manualItemList .manualSum{display:flex;gap:6px 12px;flex-wrap:wrap;align-items:center;background:var(--paper);padding:10px;margin-bottom:6px}
@@ -2294,6 +2298,22 @@ body:has(#moneyDialog[open] #moneyClose[aria-keyshortcuts],#slipMemos[open] form
 #tradePreview.quickHistory input[type=date]{width:auto}
 #tradePreview.quickHistory input[name=printItems]{width:18px;height:18px;min-height:0;vertical-align:middle;accent-color:var(--green);margin:0 4px 0 0}
 #tradePreview.quickHistory [data-history-print-item]{display:none}
+@media screen{
+ #tradePreview.quickHistory [data-review-held-list]{min-height:34px;color:var(--green);border-color:var(--green)}
+ #tradePreview.quickHistory [data-review-held-list][aria-expanded=true]{background:var(--leaf);color:white}
+ #tradePreview.quickHistory [data-held-panel]:not([hidden]){display:block;margin:6px 0 10px;padding:8px;background:var(--soft);border:1px solid var(--line);word-break:keep-all;overflow-wrap:anywhere}
+ #tradePreview.quickHistory [data-held-rows]{display:block;max-height:36dvh;overflow:auto;margin-top:6px}
+ #tradePreview.quickHistory [data-held-row]{display:grid;width:100%;grid-template-columns:2fr 1.3fr 1fr 1.6fr;align-items:center;gap:5px 12px;min-height:40px;padding:7px 10px;white-space:normal;text-align:left;border-radius:0;background:var(--surface);color:var(--ink)}
+ #tradePreview.quickHistory [data-held-row]:is(:focus,:hover){background:var(--selected);outline:2px solid var(--leaf);outline-offset:-2px}
+ #tradePreview.quickHistory [data-held-row]>*{min-width:0;overflow-wrap:anywhere}
+ #tradePreview.quickHistory [data-held-row] strong{text-align:right;font-variant-numeric:tabular-nums}
+ #tradePreview.quickHistory [data-held-note]{color:var(--alert)}
+}
+@media screen and (max-width:760px){
+ #tradePreview.quickHistory [data-held-row]{grid-template-columns:1fr 1fr;gap:4px 6px}
+ #tradePreview.quickHistory [data-held-row]>span:first-child,#tradePreview.quickHistory [data-held-note]{grid-column:1/-1}
+ #tradePreview.quickHistory [data-held-reason]:not([hidden]){display:block;width:100%;margin-bottom:4px}
+}
 #tradePreview.quickHistory :is([data-history-item],[data-history-hint]){display:block;color:var(--muted);margin-top:4px}
 #tradePreview.quickHistory [data-history-entry]{min-width:0;max-width:100%;padding:3px 0;border:0;background:transparent;color:var(--green);white-space:normal;overflow-wrap:anywhere;text-decoration:underline;text-align:left}
 @media screen{

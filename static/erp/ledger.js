@@ -4940,6 +4940,82 @@ export function quickReviewStops(rows,holds){
   return {candidates,choices,next,nextSerial:registered?nextSerial:null};
 }
 
+export function quickHeldLine(entry,book,kind,reason){
+  const {gross}=quickHistoryAmounts(entry);
+  return `<span>${esc(entry.trade_date)} · ${esc(kind)} · ${esc(voucherNumber(entry))}</span>
+    <span>${esc(book)}</span><strong>${amountHTML(gross,true)}</strong>
+    <span data-held-note>${esc(reason)}</span>`;
+}
+
+// Keep the main report, its print totals and the existing reason jump intact.
+// Each index comes from the same filtered snapshot as the target link.
+function appendHeldReview(summary,choices,links,render){
+  const toggle=document.createElement("button"),panel=document.createElement("span");
+  toggle.type="button";
+  toggle.dataset.reviewHeldList="";
+  toggle.textContent="보류 모아보기";
+  toggle.setAttribute("aria-expanded","false");
+  toggle.setAttribute("aria-controls","quickHeldLines");
+  panel.id="quickHeldLines";
+  panel.dataset.heldPanel="";
+  panel.hidden=true;
+  panel.setAttribute("role","group");
+  panel.setAttribute("aria-label","검토 보류 내역");
+  const filter=document.createElement("select"),list=document.createElement("span");
+  filter.setAttribute("aria-label","보류 목록 사유 필터");
+  filter.dataset.heldReason="";
+  if(choices.length>1)panel.append(filter);
+  for(const [reason,group] of choices)filter.add(new Option(reason+" · "+group.length+"건"));
+  list.dataset.heldRows="";
+  panel.append(" 행을 선택하면 발행내역의 전표번호로 이동합니다.",list);
+  function close(){
+    panel.hidden=true;
+    toggle.setAttribute("aria-expanded","false");
+    toggle.textContent="보류 모아보기";
+    list.replaceChildren();
+  }
+  function draw(){
+    const group=choices[filter.selectedIndex][1];
+    list.replaceChildren(...group.map((index,i)=>{
+      const button=document.createElement("button");
+      button.type="button";
+      button.dataset.heldRow=String(index);
+      button.innerHTML=render(index);
+      button.onkeydown=e=>{
+        const next=journalRowStep(e,i,group.length);
+        if(next===undefined)return;
+        e.preventDefault();
+        list.children[next].focus();
+      };
+      button.onclick=()=>{
+        const link=links[index];
+        if(!button.isConnected||!link?.isConnected||link.closest("[inert],[data-history-unverified]"))return;
+        close();
+        link.focus({preventScroll:true});
+        link.scrollIntoView({block:"center"});
+      };
+      return button;
+    }));
+  }
+  filter.onchange=draw;
+  toggle.onclick=()=>{
+    if(!panel.hidden)return close();
+    filter.selectedIndex=0;
+    draw();
+    panel.hidden=false;
+    toggle.setAttribute("aria-expanded","true");
+    toggle.textContent="보류 목록 접기";
+    panel.scrollIntoView({block:"nearest"});
+  };
+  toggle.onkeydown=panel.onkeydown=e=>{
+    if(panel.hidden||e.key!=="Escape"||!plainEntryKey(e,true))return;
+    e.preventDefault();
+    e.stopPropagation();
+    if(!e.repeat){close();toggle.focus();}
+  };
+  summary.append(" ",toggle,panel);
+}
+
 function quickDraftError(db,fresh,row,linked=""){
   const issue=quickSnapshotError(db,fresh);
   if(issue||!fresh.permissions.includes("erp_finance_write"))return issue||"수정 권한을 확인하세요.";
@@ -5456,6 +5532,58 @@ function quickTodayButton(db,api,inputDay){
   button.onclick=quickHistoryLauncher(db,api,kstDate,{inputDay});
   return button;
 }
+// Preserve the existing favorite shortcut on posted rows. Draft actions
+// only re-open controls already offered by this report for this exact row.
+function bindQuickDraftActions(tr,row,link,edit,enter,editable){
+  const more=document.createElement("button");
+  more.type="button";
+  more.textContent="행 메뉴";
+  more.dataset.quickActions="";
+  more.setAttribute("aria-label",voucherNumber(row)+" 초안 행 메뉴");
+  more.setAttribute("aria-haspopup","dialog");
+  tr.lastElementChild.append(more);
+  const ready=()=>editable()&&tr.closest("dialog[open]")&&more.isConnected;
+  function show(opener){
+    if(!ready()||$("quickDraftActions")?.open)return;
+    const menu=document.createElement("dialog");
+    menu.id="quickDraftActions";
+    menu.className="ledgerPicker";
+    menu.dataset.internalNote="";
+    menu.setAttribute("aria-labelledby","quickActionTitle");
+    menu.innerHTML='<h2 id="quickActionTitle"></h2><div class="rowChoices"></div><div class="buttons"><button type="button">닫기</button></div>';
+    menu.querySelector("h2").textContent=[row.trade_date,caption(row),voucherNumber(row),
+      row.party||row.book,money(quickHistoryAmounts(row).gross)+"원"].filter(Boolean).join(" · ");
+    menu.querySelector("button").onclick=()=>menu.close();
+    const choices=menu.querySelector(".rowChoices");
+    for(const [label,target] of [["전표 이력",link],["품목 상세",tr.querySelector("[data-history-detail]")],
+        ["초안 수정",edit],["자료입력",enter]]){
+      if(!target||target.hidden||target.disabled)continue;
+      const action=document.createElement("button");
+      action.type="button";
+      action.textContent=label;
+      action.onclick=()=>{
+        menu.close();
+        if(!ready()||!target.isConnected||target.disabled||target.hidden)return;
+        target.focus({preventScroll:true});
+        target.click();
+      };
+      choices.append(action);
+    }
+    opener.focus({preventScroll:true});
+    menu.onclose=()=>menu.remove();
+    $("quickDraftActions")?.remove();
+    document.body.append(menu);
+    menu.showModal();
+  }
+  more.onclick=()=>show(more);
+  tr.oncontextmenu=tr.onkeydown=e=>{
+    if(!ready()||e.defaultPrevented||!window.getSelection()?.isCollapsed)return;
+    if(e.type==="keydown"?!journalMenuKey(e):e.shiftKey)return;
+    e.preventDefault();
+    show(e.target.closest("button")||link);
+  };
+}
+
 function quickHistory(db,day,onSaved,api,report,inputDay,drafts,onReport){
   if($("tradePreview"))return;
   const modal=document.createElement("dialog"),today=kstDate();
@@ -5553,12 +5681,15 @@ function quickHistory(db,day,onSaved,api,report,inputDay,drafts,onReport){
     const books=uniqueRowsById(accounts);
     const {count,totals}=quickHistoryTotals(rows);
     const partial=journalPartialNote(rows);
-    const body=rows.map(({entry:r,status})=>{
-      const {gross,tax}=quickHistoryAmounts(r);
-      const label=["income","expense"].includes(r.kind)?quickPaymentBook(r,books)?.name||"장부 재확인":
+    function rowLabels(r){
+      const book=["income","expense"].includes(r.kind)?quickPaymentBook(r,books)?.name||"장부 재확인":
         [r.party,r.party_code].filter(Boolean).join(" · ");
       const charge=historyCharge(r,origins);
-      const values=[r.trade_date,label,charge||chargeCreditIssue(r,origins)?ledgerReportKind(r,charge,origins):caption(r),voucherNumber(r),r.memo,gross-tax,tax,gross,
+      return {book,kind:charge||chargeCreditIssue(r,origins)?ledgerReportKind(r,charge,origins):caption(r)};
+    }
+    const body=rows.map(({entry:r,status})=>{
+      const {gross,tax}=quickHistoryAmounts(r),{book,kind}=rowLabels(r);
+      const values=[r.trade_date,book,kind,voucherNumber(r),r.memo,gross-tax,tax,gross,
         quickHistoryPayment(r,books),labels[status]];
       return "<tbody>"+reportRow(values,columns,r.kind)+"</tbody>";
     }).join("");
@@ -5677,7 +5808,7 @@ function quickHistory(db,day,onSaved,api,report,inputDay,drafts,onReport){
         discard.title="전표번호 또는 품목 상세에서 Delete로 폐기 검토";
         discard.setAttribute("aria-haspopup","dialog");
         discard.setAttribute("aria-label",voucherNumber(r)+" 초안 폐기 검토");
-        link.setAttribute("aria-keyshortcuts","Delete");
+        link.setAttribute("aria-keyshortcuts","Delete Shift+F10 ContextMenu");
         link.title+=" · Delete 폐기 검토";
         discard.onclick=()=>{
           if(!editable()||!discard.isConnected)return;
@@ -5685,6 +5816,7 @@ function quickHistory(db,day,onSaved,api,report,inputDay,drafts,onReport){
           openDiscard(r,item,discard,next?.entry.id);
         };
         tr.lastElementChild.append(discard);
+        bindQuickDraftActions(tr,r,link,edit,enter,editable);
       }
       if(canReview&&rows[i].status==="draft"&&!held){
         const review=document.createElement("button");
@@ -5717,7 +5849,7 @@ function quickHistory(db,day,onSaved,api,report,inputDay,drafts,onReport){
         button.setAttribute("aria-label",voucherNumber(r)+" 품목 상세");
         link.title+=" · → 품목 상세";
         button.title="← 전표 이력 · ↑↓ 다른 거래로 이동";
-        if(discard)button.setAttribute("aria-keyshortcuts","Delete");
+        if(discard)button.setAttribute("aria-keyshortcuts","Delete Shift+F10 ContextMenu");
         button.onkeydown=link.onkeydown;
         button.onfocus=()=>{selected={id:r.id,detail:true};};
         button.onclick=()=>showQuickItemDetail(details,index,report);
@@ -5769,6 +5901,10 @@ function quickHistory(db,day,onSaved,api,report,inputDay,drafts,onReport){
           if(choice)links[stops.next(selected?.id,choice[1])]?.focus();
         };
         summary.append(" ",jump);
+        appendHeldReview(summary,stops.choices,links,index=>{
+          const {entry}=rows[index],{book,kind}=rowLabels(entry);
+          return quickHeldLine(entry,book,kind,holds.get(entry.id));
+        });
       }
       section.querySelector("p").after(summary);
     }
@@ -5793,7 +5929,7 @@ function quickHistory(db,day,onSaved,api,report,inputDay,drafts,onReport){
     section.setAttribute("data-history-unverified","");
     section.querySelector("[data-review-summary]")?.remove();
     refreshFavorites=null;
-    for(const button of section.querySelectorAll("[data-edit-quick],[data-quick-discard],[data-history-favorite]"))button.remove();
+    for(const button of section.querySelectorAll("[data-edit-quick],[data-quick-discard],[data-quick-actions],[data-history-favorite]"))button.remove();
     for(const link of section.querySelectorAll("[data-history-entry],[data-history-detail]")){
       link.removeAttribute("aria-keyshortcuts");
       link.title=link.title.replace(" · Delete 폐기 검토","");

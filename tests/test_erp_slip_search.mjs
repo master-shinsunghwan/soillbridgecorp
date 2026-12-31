@@ -2094,7 +2094,7 @@ import {manualReviewTotals,quickTaxReview,quickCardRemainder,manualLineBreakdown
   console.log("PASS manual item order keeps original rows, units, stock, quotes, stable ties and missing tax apart from zero");
 }
 
-import {returnPostingIssue,quickHistoryItem,quickHistoryItemLabel,quickItemBreakdown,quickHistoryStock,quickPrivateReview,quickHistoryOrigin,quickHistoryPayment,quickHistoryError,quickReversalDate,quickHistoryMonth,quickMonthDrafts,quickHistoryPeriods,quickHistoryShifts,quickRevisionField,quickRevisionData,quickRevisionPayment,quickRevisionBalanceError,quickRevisionBookError,quickDraftReviewError,quickDiscardError,quickReviewHolds,quickReviewStops,revisionDescriptionError,reportRow} from "../static/erp/ledger.js";
+import {returnPostingIssue,quickHistoryItem,quickHistoryItemLabel,quickItemBreakdown,quickHistoryStock,quickPrivateReview,quickHistoryOrigin,quickHistoryPayment,quickHistoryError,quickReversalDate,quickHistoryMonth,quickMonthDrafts,quickHistoryPeriods,quickHistoryShifts,quickRevisionField,quickRevisionData,quickRevisionPayment,quickRevisionBalanceError,quickRevisionBookError,quickDraftReviewError,quickDiscardError,quickReviewHolds,quickReviewStops,quickHeldLine,revisionDescriptionError,reportRow} from "../static/erp/ledger.js";
 {
   const book={id:"b",name:"본사 금고",balance:"10000",opening_date:"2026-01-01"};
   const source={id:"s",quick_entry:true,quick_editable:true,state:"draft",author:5,kind:"sale",trade_date:"2026-12-30",
@@ -2217,6 +2217,19 @@ import {returnPostingIssue,quickHistoryItem,quickHistoryItemLabel,quickItemBreak
     ({entry:{id:"row"+i,reference:"same"},status}));
   const holds=new Map([["row1","skip"],["row3","장부"],["row2","마감"],["row6","마감"],["absent","skip"]]);
   const stops=quickReviewStops(visible,holds);
+  const shared={trade_date:"2024-02-29",reference:"R-1",voucher_ref:"<공통>",voucher_line:2,voucher_count:3,
+    kind:"sale_return",gross:3257,tax:296};
+  const heldLine=quickHeldLine(shared,"<유통>","반입","<연결 확인>");
+  assert.match(heldLine,/2024-02-29.*반입/);
+  assert.match(heldLine,/&lt;공통&gt; · 2\/3/);
+  assert.match(heldLine,/&lt;유통&gt;/);
+  assert.match(heldLine,/&lt;연결 확인&gt;/);
+  assert.doesNotMatch(heldLine,/<공통>|<유통>|<연결 확인>/);
+  assert.match(heldLine,/-3,257원/);
+  const incoming=quickHeldLine({...shared,kind:"purchase",gross:3260},"매입처","매입","정산 마감");
+  assert.match(incoming,/3,260원/);
+  assert.doesNotMatch(incoming,/-3,260원/);
+  console.log("PASS held lines keep signed stored amounts, escaped identifiers and shared voucher positions");
   assert.deepEqual(stops.candidates,[0,4]);
   assert.deepEqual(stops.choices,[["보류 전체",[2,3,6]],["마감",[2,6]],["장부",[3]]]);
   assert.equal(stops.next("row2"),4);
