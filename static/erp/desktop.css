@@ -1041,9 +1041,15 @@ body:has(#daybook:not([hidden])) #moneyTitle{position:sticky;top:0;z-index:1}
 #tradePreview.openingStock .verify input{width:19px;height:19px;min-height:0;flex:none}
 #tradePreview.openingStock [data-preview]{font-weight:600;color:var(--green)}
 #tradePreview.openingStock td{overflow-wrap:anywhere;white-space:normal}
+#tradePreview.ioReport.openingStock [data-history] tr td[data-qty]{text-align:right;font-variant-numeric:tabular-nums}
+@media screen{
+ #tradePreview.openingStock td[data-qty=negative]{color:var(--amount-negative)}
+ #tradePreview.openingStock td[data-qty=zero]{color:var(--muted)}
+}
 @media screen and (max-width:760px){
  #tradePreview.openingStock .buttons,#tradePreview.openingStock form>div{grid-template-columns:minmax(0,1fr)}
  #tradePreview.openingStock .buttons>div,#tradePreview.openingStock td:is(:first-child,:last-child){grid-column:1/-1}
+ #tradePreview.ioReport.openingStock [data-history] tr{grid-template-columns:repeat(2,minmax(0,1fr))}
  #tradePreview.openingStock [type=submit]{width:100%}
 }
 @media print{
@@ -1689,6 +1695,7 @@ body:has(#daybook:not([hidden])) #moneyTitle{position:sticky;top:0;z-index:1}
 #openingBatchDialog input[type=checkbox]{width:19px;height:19px;min-height:0;flex:none}
 #openingBatchDialog .adjustList input[type=number]{width:90px;min-width:0}
 #openingBatchDialog output{font-weight:600;color:var(--green)}
+#openingBatchDialog [data-opening-history]{display:block;color:var(--green);font-size:13px;font-weight:600;margin-top:4px;text-decoration:underline;text-underline-offset:3px;background:transparent;border:0;padding:4px 0;min-width:0}
 @media screen and (max-width:760px){
  #openingBatchDialog[open]{width:100vw}
  #openingBatchDialog .adjustList>div{grid-template-columns:minmax(0,1fr)}

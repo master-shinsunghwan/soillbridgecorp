@@ -10675,6 +10675,53 @@ import {matchedCostSummary} from "../static/erp/desktop.js";
   console.log("PASS opening stock reverse calculation, integer limits and protected balances");
 }
 
+import {openingHistoryRows,openingBatchMatches} from "../static/erp/stock.js";
+{
+  const viewer={actor:3,permissions:["erp_view","erp_manage","erp_finance_view"]};
+  const balance={id:"a",code:"PAN",warehouse:"본창고",unit:"개",opening:14,actual:38,
+    available:34,held:1,reserved:2,blocked:0,safety:1,revision:5};
+  const second={...balance,id:"b",warehouse:"다른 창고"};
+  const db={...viewer,stock:[balance,second]};
+  const created_at="2026-12-31T15:01:02Z";
+  const changes=[
+    {created_at,opening:17,actual:41,delta:-3,actor:1,actorName:"가상 직원",note:"일괄 정정"},
+    {created_at,opening:0,actual:14,delta:17,actor:2,note:"기초 등록"}
+  ];
+  const result={...viewer,balance,changes};
+  const history=(change={})=>openingHistoryRows(db,"a",{...result,...change});
+  const batch=(change={})=>openingBatchMatches(db,["a","b"],{...viewer,balances:db.stock,...change});
+  assert.deepEqual(history(),[
+    ["2027-01-01 00:01:02",17,41,14,38,"가상 직원 (#1)",-3,"일괄 정정"],
+    ["2027-01-01 00:01:02",0,14,17,31,"#2",17,"기초 등록"]
+  ]);
+  assert.equal(batch(),true);
+  for(const permissions of [["erp_view"],["erp_view","erp_finance_view"],["erp_view","erp_manage"]]){
+    assert.equal(history({permissions})[0][5],"#1");
+    assert.equal(batch({permissions}),permissions.includes("erp_manage"));
+    assert.equal(openingHistoryRows({...db,permissions},"a",result)[0][5],"#1");
+  }
+  for(const update of [{actor:4},{permissions:["erp_manage"]},{permissions:null}]){
+    assert.equal(history(update),null);
+    assert.equal(batch(update),false);
+  }
+  for(const altered of [{code:"PAN2"},{id:"b"},{unit:"세트"},{warehouse:"외부"},{safety:null},{opening:-1}]){
+    const bad={...balance,...altered};
+    assert.equal(history({balance:bad}),null);
+    assert.equal(batch({balances:[bad,second]}),false);
+  }
+  assert.equal(batch({balances:[second,balance]}),false);
+  assert.equal(batch({balances:[balance]}),false);
+  assert.equal(openingBatchMatches(db,["a","a"],{...viewer,balances:[balance,balance]}),false);
+  for(const invalid of [[],changes.slice(0,1),changes.slice().reverse(),
+    [changes[0],{...changes[1],delta:16}],[{...changes[0],actual:null},changes[1]]]){
+    assert.equal(history({changes:invalid}),null);
+  }
+  assert.deepEqual(history({changes:[],balance:{...balance,opening:0}}),[]);
+  const recent=Array.from({length:200},(_,i)=>({...changes[0],opening:200-i,delta:1}));
+  assert.equal(history({changes:recent,balance:{...balance,opening:201}}).length,200);
+  console.log("PASS opening history separates physical movements, latest 200 revisions, actor scope and warehouse identity");
+}
+
 {
   const key=favoriteKey(3,true,"14");
   assert.ok(key);

@@ -306,6 +306,50 @@ class Inventory(unittest.TestCase):
         self.write("opening_adjust", **self.opening_request(120))
         self.quantity(120, 0, 120, 0)
 
+    def test_opening_history_names_are_scoped_to_visible_adjustments(self):
+        import json
+        from email.message import Message
+        from io import BytesIO
+        from unittest.mock import Mock
+
+        staff = [{"id": 1, "name": "가상 <직원>"}, {"id": 2, "name": "일괄 담당"},
+                 {"id": 5, "name": "무관한 직원"}]
+        full = ["erp_view", "erp_manage", "erp_finance_view"]
+
+        def history(rights, employees=staff):
+            body = json.dumps({"op": "opening_history", "actor": 3, "stock": self.stock}).encode()
+            handler = Mock(path="/api/erp", headers=Message(), rfile=BytesIO(body))
+            handler.headers["Content-Type"] = "application/json"
+            handler.headers["X-Workhub-ERP"] = "1"
+            handler.headers["Content-Length"] = str(len(body))
+            handler.erp_stock_staff.return_value = employees
+            erp.handle(handler, {"permissions": rights, "id": 3}, post=True)
+            if "erp_view" not in rights:
+                self.assertEqual(handler.send_json.call_args.args[1], 403)
+                handler.erp_stock_staff.assert_not_called()
+                return
+            response = json.loads(handler.send_bytes.call_args.args[0])
+            self.assertNotIn("무관한 직원", str(response))
+            rows = response["changes"]
+            if not rows or not set(full).issubset(rights):
+                handler.erp_stock_staff.assert_not_called()
+                self.assertTrue(all("actorName" not in row for row in rows))
+            return rows
+
+        self.assertEqual(history(full), [])
+        self.write("opening_adjust", **self.opening_request(120))
+        self.write("receive", stock=self.stock, qty=10, note="별도 입고")
+        self.write("opening_batch", actor=2, rows=[self.opening_request(126)],
+                   note="일괄 조정", confirmed=True)
+        before = self.opening_snapshot()
+        for omitted in full:
+            history([key for key in full if key != omitted])
+        rows = history(full)
+        self.assertEqual([(r["actor"], r["actorName"], r["opening"], r["actual"], r["delta"])
+                          for r in rows], [(2, "일괄 담당", 20, 130, -4), (1, "가상 <직원>", 0, 100, 20)])
+        self.assertTrue(all("actorName" not in row for row in history(full, [staff[0], staff[0]])))
+        self.assertEqual(self.opening_snapshot(), before)
+
     def test_opening_adjustment_race(self):
         request = self.opening_request(110)
         gate = threading.Barrier(2)

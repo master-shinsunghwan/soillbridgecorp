@@ -527,13 +527,15 @@ def mutate(db, actor, data, staff=None, *, source_order=None, stock_allowed=True
         (uid, stock, party, hold, order, q, delta, blocked, note))
     return {"saved": True}
 
-def _ledger_actor_names(handler, rights, op, result):
+def _history_actor_names(handler, rights, op, result):
     # Use the same visible staff as stock reports. Return names only on the
-    # matching ledger rows, never a directory or a guess for ambiguous IDs.
+    # matching history rows, never a directory or a guess for ambiguous IDs.
     if not {"erp_finance_view", "erp_view", "erp_manage"} <= rights:
         return
     if op == "entry_history":
         rows, fields = result["events"], ("actor",)
+    elif op == "opening_history":
+        rows, fields = result["changes"], ("actor",)
     elif op == "discarded_list":
         rows, fields = result["items"], ("author", "reviewer")
     else:
@@ -670,7 +672,7 @@ def handle(handler, user, post=False):
                               "ledger_addresses": workhub_ledger.ledger_addresses,
                               "entry_history": workhub_ledger.entry_history,
                               "discarded_list": workhub_ledger.discarded_list}[op](db, data)
-                _ledger_actor_names(handler, rights, op, result)
+                _history_actor_names(handler, rights, op, result)
             elif op in ("bank_feed","bank_batch"):
                 import workhub_bank
                 with connect() as db:
@@ -692,6 +694,8 @@ def handle(handler, user, post=False):
                     body, filename = result
                     handler.send_bytes(body, workhub_stock.XLSX, download_name=filename)
                     return
+                if op == "opening_history":
+                    _history_actor_names(handler, rights, op, result)
                 result.update(permissions=user["permissions"], actor=int(user["id"]))
             elif op in ("journal_xlsx", "statement_xlsx", "ledger_xlsx"):
                 from workhub_ledger import journal_workbook, statement_workbook

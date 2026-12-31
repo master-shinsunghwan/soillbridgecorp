@@ -1458,6 +1458,26 @@ export function warehouseDialog(db,api,esc,selectWarehouse){
   document.body.append(modal);modal.showModal();load();
 }
 
+const openingCheckFields=["revision","actual","opening","available","held","reserved","blocked","safety"];
+
+function sameOpeningStock(item,b){
+  return !!item&&!!b&&b.id===item.id&&b.code===item.code&&b.warehouse===item.warehouse&&b.unit===item.unit&&
+    openingCheckFields.every(k=>Number.isSafeInteger(b[k]))&&b.opening>=0&&b.opening<=99999999;
+}
+
+function openingAccess(db,result,permission){
+  return db.actor!=null&&db.actor===result?.actor&&Array.isArray(result.permissions)&&
+    db.permissions.includes(permission)&&result.permissions.includes(permission);
+}
+
+export function openingBatchMatches(db,ids,result){
+  if(!openingAccess(db,result,"erp_view")||!openingAccess(db,result,"erp_manage")||
+    !Array.isArray(result.balances)||result.balances.length!==ids.length||
+    !ids.length||ids.length>100||new Set(ids).size!==ids.length)return false;
+  const stocks=new Map(db.stock.map(s=>[s.id,s]));
+  return result.balances.every((b,i)=>sameOpeningStock(stocks.get(ids[i]),b));
+}
+
 export async function openingBatch(db,api,ids,refresh,esc){
   if(document.querySelector("dialog[open]")||!db.permissions.includes("erp_manage"))return;
   const actor=db.actor,modal=document.createElement("dialog");
@@ -1485,18 +1505,28 @@ export async function openingBatch(db,api,ids,refresh,esc){
     return;
   }
   try{
-    const {balances,permissions}=await api({op:"opening_list",actor,ids});
+    const result=await api({op:"opening_list",actor,ids});
     if(!modal.open)return;
-    if(!permissions.includes("erp_manage"))throw new Error("재고 관리 권한을 확인하세요.");
+    if(!openingBatchMatches(db,ids,result))throw new Error("조회한 품목과 창고, 재고 관리 권한을 다시 확인하세요.");
+    const {balances}=result,stale=new Set();
     const fmt=n=>n.toLocaleString("ko-KR");
     const rows=balances.map(b=>{
       const row=document.createElement("div");
       const name=esc(b.code+" · "+b.name+" / "+b.warehouse+" ("+b.unit+")");
       row.innerHTML=`<label><input type="checkbox" data-pick>${name}</label>
-        <span>기초 ${fmt(b.opening)} · 현재 ${fmt(b.actual)} · 판매가능 ${fmt(b.available)}</span>
+        <span>기초 ${fmt(b.opening)} · 현재 ${fmt(b.actual)} · 판매가능 ${fmt(b.available)}
+          <button type="button" data-opening-history aria-label="${name} 수정이력 보기">수정이력 보기</button></span>
         <label>수정현재고<input type="number" min="0" max="99999999" step="1" required disabled aria-label="${name} 수정현재고"></label>
         <output></output>`;
       list.append(row);
+      const history=row.querySelector("[data-opening-history]");
+      history.onclick=()=>{
+        preview();
+        openingDialog(db,api,b.id,refresh,esc,{modal,history,b,onStale(){
+          stale.add(b.id);
+          preview();
+        }});
+      };
       return {b,pick:row.querySelector("[data-pick]"),qty:row.querySelector("[type=number]"),out:row.querySelector("output")};
     });
     status.textContent="창고별 품목을 최대 20건까지 선택하세요. 한 건이라도 오류가 있으면 전체를 저장하지 않습니다.";
@@ -1509,17 +1539,21 @@ export async function openingBatch(db,api,ids,refresh,esc){
         qty.disabled=!pick.checked;
         if(!pick.checked){out.textContent="";continue;}
         count++;
-        const result=openingPreview(b,qty.valueAsNumber);
+        const result=stale.has(b.id)?{error:"재고가 변경됐습니다. 선택을 해제하거나 닫고 다시 조회하세요."}:
+          openingPreview(b,qty.valueAsNumber);
         out.textContent=result.error||`수정기초 ${fmt(result.opening)} · 증감 ${fmt(result.delta)} · 판매가능 ${fmt(result.available)}`;
         if(result.error)errors++;
       }
       find("[data-summary]").textContent=`선택 ${count}건 · 확인 필요 ${errors}건`+(count>20?" · 20건 이하로 선택하세요.":"");
       fill.disabled=!count||count>20||f.common.value===""||!f.common.validity.valid;
-      f.confirmed.disabled=!count||count>20||!!errors||!f.note.value.trim()||f.common.value!=="";
+      f.confirmed.disabled=!count||count>20||!!errors||!f.note.value.trim()||f.common.value!==""||!f.common.validity.valid;
       save.disabled=f.confirmed.disabled||!f.confirmed.checked;
     }
     form.oninput=preview;
     form.onsubmit=e=>e.preventDefault();
+    f.common.onkeydown=e=>{
+      if(!e.isComposing&&["ArrowUp","ArrowDown"].includes(e.key))e.preventDefault();
+    };
     fill.onclick=()=>{
       for(const {pick,qty} of rows)if(pick.checked)qty.value=f.common.value;
       f.common.value="";preview();
@@ -1545,14 +1579,41 @@ export async function openingBatch(db,api,ids,refresh,esc){
   }catch(err){status.textContent=err.message;}
 }
 
-export function openingDialog(db,api,stock,refresh,esc){
-  if(document.querySelector("dialog[open]")||!db.permissions.includes("erp_view"))return;
+const openingColumns=["수정일자 (한국)","수정 전 기초재고","수정 전 현재고","수정 후 기초재고","수정 후 현재고","수정자","증감","수정 사유"];
+
+export function openingHistoryRows(db,stock,result){
+  const item=db.stock?.find(s=>s.id===stock),b=result?.balance;
+  if(!openingAccess(db,result,"erp_view")||!sameOpeningStock(item,b)||!Array.isArray(result.changes))return null;
+  const names=openingAccess(db,result,"erp_manage")&&openingAccess(db,result,"erp_finance_view");
+  const rows=[];
+  // Only opening quantities carry between revisions. Receipts, shipments and
+  // returns can change physical stock independently between two adjustments.
+  let opening=b.opening;
+  for(const r of result.changes){
+    if(!r||![r.opening,r.actual,r.delta].every(Number.isSafeInteger)||!r.delta||
+      r.opening+r.delta!==opening||r.opening<0||r.opening>99999999||!Number.isSafeInteger(r.actual+r.delta)||
+      !r.created_at||!Number.isFinite(Date.parse(r.created_at)))return null;
+    const id=r.actor==null?"미확인":"#"+r.actor;
+    const name=names&&r.actor!=null&&typeof r.actorName==="string"&&r.actorName.trim();
+    rows.push([local(r.created_at),r.opening,r.actual,opening,r.actual+r.delta,
+      name?name+" ("+id+")":id,r.delta,r.note]);
+    opening=r.opening;
+  }
+  // The server returns up to 200 revisions, starting with the newest.
+  return rows.length<200&&opening!==0?null:rows;
+}
+
+export function openingDialog(db,api,stock,refresh,esc,batch=null){
+  if(!db.permissions.includes("erp_view"))return;
+  const open=document.querySelector("dialog[open]");
+  if(batch?open!==batch.modal||!batch.modal.open||document.querySelector("#tradePreview[open]"):open)return;
   const modal=document.createElement("dialog"),actor=db.actor;
   const fmt=n=>n.toLocaleString("ko-KR");
   modal.id="tradePreview";
   modal.className="ioReport openingStock";
-  modal.setAttribute("aria-label","기초재고 관리");
-  modal.innerHTML=`<div class="buttons"><strong>기초재고 관리</strong>
+  const title=batch?"기초재고 수정이력":"기초재고 관리";
+  modal.setAttribute("aria-label",title);
+  modal.innerHTML=`<div class="buttons"><strong>${title}</strong>
     <div><button data-close>닫기</button><button data-again>다시 조회</button><button data-print disabled>이력 인쇄</button></div>
     </div><section><h2></h2><p data-balance></p><div data-editor></div><p role="status"></p><div data-history></div></section>`;
   const find=query=>modal.querySelector(query);
@@ -1566,18 +1627,29 @@ export function openingDialog(db,api,stock,refresh,esc){
     find("h2").textContent=find("[data-balance]").textContent="";
     status.textContent="재고와 이력을 조회하고 있습니다.";
     try{
-      const {balance:b,changes,permissions}=await api({op:"opening_history",actor,stock});
+      const result=await api({op:"opening_history",actor,stock});
       if(!modal.open)return;
+      const rows=openingHistoryRows(db,stock,result);
+      if(!rows)throw new Error("조회한 품목과 창고, 수정이력을 확인할 수 없습니다. 다시 조회하세요.");
+      const b=result.balance;
       find("h2").textContent=b.code+" · "+b.name+" / "+b.warehouse+" ("+b.unit+")";
       find("[data-balance]").textContent=`기초재고 ${fmt(b.opening)}　·　현재고 ${fmt(b.actual)}　·　판매가능 ${fmt(b.available)}`;
-      const headers=["수정일자 (한국)","수정자","기초 전","기초 후","현재 전","현재 후","증감","수정 사유"];
-      history.innerHTML=changes.length?`<h3>수정이력 · 최근 200건까지</h3><table><thead><tr>${headers.map(h=>`<th>${h}</th>`).join("")}</tr></thead>
-        <tbody>${changes.map(r=>`<tr>${[local(r.created_at),"#"+r.actor,r.opening,r.opening+r.delta,r.actual,r.actual+r.delta,r.delta,r.note]
-          .map((v,i)=>`<td data-label="${headers[i]}">${esc(typeof v==="number"?fmt(v):v)}</td>`).join("")}</tr>`).join("")}</tbody></table>`:
+      const cell=(v,i)=>{
+        const number=typeof v==="number";
+        const qty=number?' data-qty="'+(v<0?"negative":v===0?"zero":"positive")+'"':"";
+        return `<td data-label="${openingColumns[i]}"${qty}>${esc(number?fmt(v):v)}</td>`;
+      };
+      history.innerHTML=rows.length?`<h3>수정이력 · 최근 200건까지</h3><table><thead><tr>${openingColumns.map(h=>`<th>${h}</th>`).join("")}</tr></thead>
+        <tbody>${rows.map(row=>`<tr>${row.map(cell).join("")}</tr>`).join("")}</tbody></table>`:
         "<p>기초재고 수정이력이 없습니다.</p>";
       status.textContent="";
-      print.disabled=!changes.length;
-      if(permissions.includes("erp_manage"))edit(b);
+      print.disabled=!rows.length;
+      if(batch){
+        if(openingCheckFields.some(k=>batch.b[k]!==b[k])){
+          status.textContent="일괄수정 목록을 연 뒤 재고가 변경됐습니다. 이 품목은 다시 조회한 뒤 수정하세요.";
+          batch.onStale();
+        }
+      }else if(openingAccess(db,result,"erp_manage"))edit(b);
     }catch(err){status.textContent=err.message;}
     finally{again.disabled=false;}
   }
@@ -1623,7 +1695,10 @@ export function openingDialog(db,api,stock,refresh,esc){
   again.onclick=load;
   print.onclick=()=>window.print();
   modal.oncancel=e=>{if(saving)e.preventDefault();};
-  modal.onclose=()=>modal.remove();
+  modal.onclose=()=>{
+    modal.remove();
+    if(batch?.modal.open)batch.history.focus({preventScroll:true});
+  };
   document.body.append(modal);modal.showModal();load();
 }
 
