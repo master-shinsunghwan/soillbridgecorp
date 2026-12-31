@@ -15239,16 +15239,22 @@ function manualPaymentTarget(fields,single){
   return fields.paymentMethod?.value==="credit"?fields.paymentMethod:fields.planBook;
 }
 
-export function manualListShortcut(e,multi=true){
-  if(!multi&&e.key!=="F9")return;
+export function hasQuickItemInput({kind,party,costType,sku,memo,qty,price,tax}){
+  // A new form starts with zero VAT. Resetting an item leaves VAT blank.
+  return trades.includes(kind.value)&&!!party.value&&!costType.value&&
+    !!(sku.value||memo.value.trim()||qty.value!=="1"||price.value||price.validity.badInput||
+      tax.validity.badInput||tax.value&&tax.value!=="0");
+}
+
+export function manualListShortcut(e,multi=true,quickClear=false){
   if(plainEntryKey(e,true)){
     if(e.key==="F9")return "preview";
-    if(e.key==="F11")return "payment";
+    if(multi&&e.key==="F11")return "payment";
   }
   if(!e.altKey||e.ctrlKey||e.shiftKey||e.metaKey||e.defaultPrevented||
       e.isComposing||e.keyCode===229||e.getModifierState?.("AltGraph"))return;
-  if(e.code==="KeyN"||e.key?.toLowerCase()==="n")return "clear";
-  if(e.code==="KeyX"||e.key?.toLowerCase()==="x")return "confirmClose";
+  if((multi||quickClear)&&(e.code==="KeyN"||e.key?.toLowerCase()==="n"))return "clear";
+  if(multi&&(e.code==="KeyX"||e.key?.toLowerCase()==="x"))return "confirmClose";
 }
 // A focused list row need not be the line being edited. Only controls for
 // selecting the current item should ever open a replacement from F2/F5.
@@ -17858,9 +17864,35 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,{i
     f.sku.focus();
   }
   const clear=$("clearManualItems");
+  const canClearItems=()=>lines.length>1||quickPartyKey&&hasQuickItemInput(f);
+  const resetBlocked=()=>save.disabled||clear.hidden||form.inert||!form.closest("dialog[open]")||
+    form.querySelector("[data-price-checking],[data-memo-number][aria-busy]")||
+    document.querySelector("dialog[open]:not(#moneyDialog)");
+  if(quickPartyKey)f.sku.addEventListener("keydown",e=>{
+    if(e.key!=="Delete"||!plainEntryKey(e,true)||!f.sku.value||f.sku.disabled)return;
+    e.preventDefault();
+    if(e.repeat||document.activeElement!==f.sku||resetBlocked())return;
+    if(lines.length===1)return clear.click();
+    // The select edits the active row, not the last list button that had focus.
+    const target=list.querySelector(`button[data-line="${current}"][data-remove]`);
+    if(target&&!target.disabled)removeManualLine(target);
+  });
   clear.onclick=()=>{
-    if(save.disabled||lines.length<2||clear.hidden)return;
-    if(!confirm("입력 중인 품목 "+lines.length+"건을 모두 지울까요?\n거래일·거래처·전표번호와 원본 대조 금액은 유지됩니다. 품목별 입력과 결제 예정은 초기화됩니다."))return;
+    if(resetBlocked()||!canClearItems())return;
+    let title="";
+    if(lines.length===1&&f.sku.value){
+      catalog??=new Map(db.finance.products.map(p=>[p.id,p]));
+      const line=previewTradeRow(read(),tradeExempt(),true);
+      const [item]=manualOrderRows([line],catalog,taxFreeItems);
+      const gross=valid(line)?item.amount+item.tax:null;
+      title=[item.code,item.name,manualActionDetail(item,gross,catalog,stockById,db.componentRecipes)]
+        .filter(Boolean).join(" · ")+"\n";
+    }
+    if(!confirm(title+"입력 중인 품목 "+lines.length+"건을 지울까요?\n거래일·거래처·전표번호와 원본 총액·세액은 유지됩니다.\n품목별 입력과 결제 예정은 지우고 결제방법은 외상으로 되돌립니다."))return;
+    // A cash/book selection belongs to the discarded lines, even when their
+    // replacement will be a single item with the same party and date.
+    if(f.paymentMethod)f.paymentMethod.value="credit";
+    if(f.planBook)f.planBook.value="";
     lines.splice(0,lines.length,{sku:"",memo:"",qty:"1",price:"",tax:""});
     edit(0);
   };
@@ -18148,7 +18180,8 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,{i
     reviewError="";
     single.parentElement.hidden=!multi;
     closeShortcut?.(multi);
-    clear.hidden=sort.hidden=!multi;
+    clear.hidden=!canClearItems();
+    sort.hidden=!multi;
     preview.hidden=!multi&&(!f.party.value||!f.sku.value||!!f.costType.value);
     add.hidden=!!f.costType.value||!products.size;
     add.disabled=!f.party.value||lines.length>=10;
@@ -24169,6 +24202,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
           }
           if(form.querySelector("[data-quick-item-keys]")&&f.sku.title&&!f.sku.disabled){
             f.sku.title+=" · 품목코드 입력으로 찾기";
+            if(f.sku.value)f.sku.title+=" · Delete로 현재 품목 삭제 확인";
             f.sku.title+=!f.sku.value?" · Enter로 전체 품목 찾기":f.memo.readOnly?" · Enter로 수량 이동":" · Enter로 적요 이동";
           }
         }
@@ -24926,7 +24960,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         return;
       }
     }
-    const listAction=batch&&dialog.open&&manualListShortcut(e,!$("manualItemList").hidden);
+    const listAction=batch&&dialog.open&&manualListShortcut(e,!$("manualItemList").hidden,!$("clearManualItems").hidden);
     if(listAction){
       if(listAction==="confirmClose"&&!manualClose)return;
       const target=listAction==="payment"?manualPaymentTarget(form.elements,$("manualVoucher")):

@@ -29,7 +29,7 @@ import {slipOpeningStocks,slipOpeningLines} from "../static/erp/desktop.js";
   console.log("PASS item search opening quantities require the exact product, warehouse, unit and viewer");
 }
 
-import {manualMemoSummary,manualActionDetail,manualPreviewCategories,manualPreviewMarks,manualPreviewNote,manualPreviewPayment,manualListShortcut,quickItemShortcut,quickItemQuery,quickCashChange,quickCashSplit,manualLineBlocker,manualAppendInvalid} from "../static/erp/ledger.js";
+import {manualMemoSummary,manualActionDetail,manualPreviewCategories,manualPreviewMarks,manualPreviewNote,manualPreviewPayment,manualListShortcut,hasQuickItemInput,quickItemShortcut,quickItemQuery,quickCashChange,quickCashSplit,manualLineBlocker,manualAppendInvalid} from "../static/erp/ledger.js";
 import {historyStockDetails,journalEntryIndex,checkedPartyBalances,ledgerSelectionTop,alignLedgerSelection} from "../static/erp/desktop.js";
 {
   const media=globalThis.matchMedia,style=globalThis.getComputedStyle;
@@ -6877,6 +6877,26 @@ assert.doesNotMatch(slipSaveKeys(true,false),/연속 저장/);
   for(const stop of [{ctrlKey:true},{isComposing:true},{keyCode:229},{defaultPrevented:true}])
     assert.equal(manualListShortcut({key:"F9",...stop},false),undefined);
   console.log("PASS one-item F9 review preserves regular payment and close shortcuts");
+  for(const key of [{key:"ㅜ",code:"KeyN",altKey:true},{key:"N",altKey:true}]){
+    assert.equal(manualListShortcut(key,false,true),"clear");
+    assert.equal(manualListShortcut({...key,repeat:true},false,true),"clear");
+    for(const stop of [{ctrlKey:true},{shiftKey:true},{metaKey:true},{isComposing:true},
+        {keyCode:229},{defaultPrevented:true},{getModifierState:k=>k==="AltGraph"}]){
+      assert.equal(manualListShortcut({...key,...stop},false,true),undefined);
+    }
+  }
+  assert.equal(manualListShortcut({key:"F11"},false,true),undefined);
+  assert.equal(manualListShortcut({key:"x",altKey:true},false,true),undefined);
+  assert.equal(manualListShortcut({key:"F9"},false,true),"preview");
+  console.log("PASS one-item quick product reset only extends Alt+N");
+  const canReset=overrides=>hasQuickItemInput(Object.fromEntries(Object.entries({
+    kind:"sale",party:"p",costType:"",sku:"",memo:"",qty:"1",price:"",tax:"0",...overrides
+  }).map(([key,value])=>[key,{value,validity:{badInput:false}}])));
+  for(const example of [{},{tax:""},{memo:" "},{kind:"income",price:"1200"},{party:"",sku:"p"},
+      {costType:"shipping",price:"3257",memo:"배송비"}])assert.equal(canReset(example),false);
+  for(const example of [{sku:"p"},{memo:"수기 입력"},{qty:"2"},{qty:""},{price:"0"},{tax:"1"},
+      {kind:"purchase",sku:"p"}])assert.equal(canReset(example),true);
+  console.log("PASS quick item reset excludes default zero VAT, charges, missing parties and cash entries");
   for(const [key,action] of [["F6","date"],["F7","party"]]){
     assert.equal(quickItemShortcut({key},true),action);
     assert.equal(quickItemShortcut({key,repeat:true},true),action);
