@@ -1653,7 +1653,27 @@ import {voucherTaxComparison,lineTaxComparison,blankTradeTaxes,adjustedLineTaxes
   assert.deepEqual(voucherTaxComparison(1004n,101n),{truncate:100n,round:100n,vsTruncate:1n,vsRound:1n});
   assert.equal(voucherTaxComparison(999999999995n,0n).vsRound,-100000000000n);
 }
-import {manualLineBreakdown,manualOrderRows,sortManualOrder,manualQuantityReview,manualQuantityParts,manualWarehouseSplits,manualStockProjections,manualLineHoldHints} from "../static/erp/ledger.js";
+import {manualReviewTotals,manualLineBreakdown,manualOrderRows,sortManualOrder,manualQuantityReview,manualQuantityParts,manualWarehouseSplits,manualStockProjections,manualLineHoldHints} from "../static/erp/ledger.js";
+{
+  const row=(price,entered)=>{
+    const adjustment=roundItemGross(1,price,entered);
+    return {amount:BigInt(price),tax:BigInt(adjustment?.tax??entered),adjustment};
+  };
+  const up=row(2961,296),down=row(2961,301);
+  const check=manualReviewTotals([up,down]);
+  assert.equal(check.gross,6520n);
+  assert.deepEqual(manualReviewTotals([down,up]),check);
+  assert.match(check.html,/5,922원.*598원.*6,520원/);
+  assert.match(check.html,/data-adjustment-total data-internal-note.*반올림 2건.*positive">\+1원/);
+  assert.match(manualReviewTotals([down]).html,/negative">-2원/);
+  assert.match(manualReviewTotals([down,row(2961,297)]).html,/반올림 2건.*zero">0원/);
+  const untouched=manualReviewTotals([row(3000,0)]);
+  assert.doesNotMatch(untouched.html,/data-adjustment-total/);
+  assert.match(untouched.html,/세액 .*zero">0원/);
+  assert.equal(manualReviewTotals([]).gross,0n);
+  assert.equal(manualReviewTotals([{amount:9007199254740992n,tax:1n}]).gross,9007199254740993n);
+  console.log("PASS manual order and preview share exact totals and signed per-line adjustments even when net zero");
+}
 {
   const show=(patch,ready=false)=>manualLineBreakdown(manualOrderRows([
     {sku:"p",memo:"팬",qty:"6",price:"2345",tax:"",...patch}

@@ -15898,14 +15898,35 @@ function manualSplitSummary(rows,catalog,stocks){
     .map(text=>`<p data-warehouse-split>${esc(text)}</p>`).join("");
 }
 
+function adjustmentSummary(count,delta){
+  return "품목별 10원 반올림 "+count+"건 · 세액 조정 합계 "+amountHTML((delta>0?"+":"")+delta,true);
+}
+
+// Sum only the completed lines shown by the caller. A net change of zero
+// can still represent several independently adjusted products.
+export function manualReviewTotals(completed){
+  let supply=0n,tax=0n,count=0,delta=0;
+  for(const row of completed){
+    supply+=row.amount;
+    tax+=row.tax;
+    if(row.adjustment){
+      count++;
+      delta+=row.adjustment.delta;
+    }
+  }
+  const gross=supply+tax;
+  const html=`공급가 ${amountHTML(supply,true)} · 세액 ${amountHTML(tax,true)} · <strong>합계 ${amountHTML(gross,true)}</strong>`+
+    (count?`<span data-adjustment-total data-internal-note>${adjustmentSummary(count,delta)}</span>`:"");
+  return {gross,html};
+}
+
 function showManualOrder(initial,current,caption,slipNote,single,valid,kind,catalog,stocks,apply){
   const modal=document.createElement("dialog");
   modal.id="manualSort";
   modal.setAttribute("aria-labelledby","manualSortTitle");
   const columns=Object.entries(manualOrderColumns);
   const completed=initial.filter(r=>valid(r.line));
-  const supply=completed.reduce((sum,r)=>sum+r.amount,0n);
-  const tax=completed.reduce((sum,r)=>sum+r.tax,0n);
+  const totals=manualReviewTotals(completed);
   const reviews=initial.filter(r=>changedTaxBasis(r.line)||(r.taxFree&&r.tax>0n)).length;
   const qtyReviews=initial.filter(r=>r.qtyReminder).length;
   modal.innerHTML=`<h2 id="manualSortTitle">업체 입출내역 순서 변경</h2>
@@ -15925,7 +15946,7 @@ function showManualOrder(initial,current,caption,slipNote,single,valid,kind,cata
     <div class="manualOrder"></div>
     <p data-order-totals>
       ${completed.length<initial.length?"입력 완료 "+completed.length+"건만 합산 · ":""}
-      공급가 ${money(supply)}원 · 세액 ${money(tax)}원 · <strong>합계 ${money(supply+tax)}원</strong>
+      ${totals.html}
       ${qtyReviews?" · 수량 재확인 "+qtyReviews+"건":""}
       ${reviews?" · 세액 재확인 "+reviews+"건":""}
       <span data-order-duplicate aria-live="polite" hidden></span>
@@ -15963,11 +15984,11 @@ function showManualOrder(initial,current,caption,slipNote,single,valid,kind,cata
         ${r.projection?`<small data-line-projection>${esc(r.projection)}</small>`:""}</strong>
       <span class="orderUnit">${esc(r.unit||"—")}</span>
       <span data-value="qty">${displayNumber(r.qty)}</span>
-      <span data-value="price">${displayNumber(r.price)}</span>
-      <span data-value="amount">${displayNumber(r.amount)}</span>
-      <span data-value="tax">${displayNumber(r.tax)}</span>
+      <span data-value="price">${amountHTML(r.price)||"—"}</span>
+      <span data-value="amount">${amountHTML(r.amount)||"—"}</span>
+      <span data-value="tax">${amountHTML(r.tax)||"—"}</span>
       <span class="orderNote">${valid(r.line)?"":"<b>입력 중</b> "}${r.label?"<b>"+r.label+"</b> ":""}${r.taxReminder?"<b>"+esc(r.taxReminder)+"</b> ":""}
-        ${r.adjustment?`<small data-line-adjustment data-internal-note>10원 반올림 · 세액 ${r.adjustment.delta>0?"+":""}${money(r.adjustment.delta)}원</small>`:""}
+        ${r.adjustment?`<small data-line-adjustment data-internal-note>10원 반올림 · 세액 ${amountHTML((r.adjustment.delta>0?"+":"")+r.adjustment.delta,true)}</small>`:""}
         ${r.qtyReminder?"<b>"+esc(r.qtyReminder)+"</b> ":""}
         ${r.reviewPrice?"<b>단가 재확인</b> ":""}
         ${paired.has(i)?`<b data-order-pair>${paired.get(i)+1}번과 중복</b>`:""}
@@ -16329,23 +16350,22 @@ function previewManualLines(items,heading,caption,conflict,form,categories,catal
   modal.className="ledgerPicker";
   modal.setAttribute("aria-label",heading);
   modal.style.overflowWrap="anywhere";
-  const completed=[];
-  let supply=0n,tax=0n;
+  const completed=[],readyRows=[];
   const rows=items.map(({line,code,name,unit,spec,qty,price,amount,tax:vat,taxFree,warning,stockLabel,stockWarning,projection,holdHint,recent,privateLabel,kitLines},i)=>{
     const issue=manualLineIssue(line)||items[i].roundingIssue;
     if(!issue){
-      supply+=amount;tax+=vat;
+      readyRows.push(items[i]);
       completed.push({sku_id:line.sku,quantity:line.qty,manual_stock_id:line.manualStock});
     }
-    const detail=issue?(unit?"단위 "+unit+" · ":"")+issue.message:
-      money(qty)+(unit||"")+" × "+money(price)+"원 · 공급가 "+money(amount)+"원 · 세액 "+money(vat)+"원";
+    const detail=issue?esc((unit?"단위 "+unit+" · ":"")+issue.message):
+      money(qty)+esc(unit||"")+" × "+amountHTML(price,true)+" · 공급가 "+amountHTML(amount,true)+" · 세액 "+amountHTML(vat,true);
     return `<button type="button" data-edit="${i}"><span><strong>${i+1}. ${esc(name||"품목 미선택")}</strong> ${esc(code)}
       ${spec?"<br>"+manualSpecLabel(spec):""}
       ${line.memo.trim()?"<br>적요 · "+esc(line.memo.trim()):""}
       ${line.itemNote?`<small data-internal-note data-preview-item-note><br>품목 비고 · 내부용 · ${esc(line.itemNote)}</small>`:""}
       ${manualMemoSummary(line)}
-      <br>${esc(detail)}${taxFree?" · 면세 품목":""}${stockLabel?"<br>"+esc(stockLabel):""}
-      ${items[i].adjustment?`<br><small data-line-adjustment data-internal-note>${esc(itemRoundingText(items[i].adjustment))}</small>`:""}
+      <br>${detail}${taxFree?" · 면세 품목":""}${stockLabel?"<br>"+esc(stockLabel):""}
+      ${items[i].adjustment?`<br><small data-line-adjustment data-internal-note>${highlightWon(esc(itemRoundingText(items[i].adjustment)))}</small>`:""}
       ${check?.notes[i]?`<br><strong data-internal-note data-preview-supply style="color:var(--alert)">${esc(check.notes[i])}</strong>`:""}
       ${projection?`<br><small data-line-projection>${esc(projection)}</small>`:""}
       ${holdHint?`<br><small data-line-hold>${esc(holdHint)}</small>`:""}
@@ -16353,10 +16373,11 @@ function previewManualLines(items,heading,caption,conflict,form,categories,catal
       ${privateLabel?`<br><small data-line-private>${esc(privateLabel)}</small>`:""}
       ${stockWarning?'<br><strong class="lineConflict">'+esc(stockWarning)+'</strong>':""}
       ${warning?"<br>"+esc(warning):""}</span>
-      <strong>${issue?"입력 중":money(amount+vat)+"원"}</strong></button>
+      <strong>${issue?"입력 중":amountHTML(amount+vat,true)}</strong></button>
       ${kitLines?.length?`<details class="priceNote" data-line-kit="${i}"><summary>${i+1}. ${esc(code)} · 세트 구성품별 소요량</summary>
         <small>${kitLines.map(text=>esc(text)).join("<br>")}</small></details>`:""}`;
   }).join("");
+  const totals=manualReviewTotals(readyRows);
   const complete=completed.length,quantities=manualQuantityReview(completed,catalog,kind);
   const dateIssue=entryDateWarning(date.validity,date.max)||date.validationMessage;
   const cash=payment&&payment===planBook&&paymentMethod.value==="cash"&&planBook.value&&
@@ -16375,7 +16396,7 @@ function previewManualLines(items,heading,caption,conflict,form,categories,catal
     ${kind==="sale"&&!conflict&&complete===items.length?sharedPartPreview(manualSharedParts(items,stocks,recipes)):""}
     ${dateIssue?`<p class="baljuWarning">${esc(dateIssue)} <button type="button" data-review-date>거래일 확인</button></p>`:""}
     <div class="pickerList">${rows}</div>
-    <p>${complete===items.length?complete+"건":items.length+"건 중 입력 완료 "+complete+"건만 합산"} · 공급가 ${money(supply)}원 · 세액 ${money(tax)}원 · <strong>합계 ${money(supply+tax)}원</strong></p>
+    <p data-preview-totals>${complete===items.length?complete+"건":items.length+"건 중 입력 완료 "+complete+"건만 합산"} · ${totals.html}</p>
     ${cash?`<div data-cash-change><label>${kind==="sale"?"받은 현금":"건넨 현금"}
       <input data-tender type="text" inputmode="numeric" autocomplete="off" placeholder="원" aria-describedby="quickChangeResult"></label>
       <details>
@@ -16396,7 +16417,7 @@ function previewManualLines(items,heading,caption,conflict,form,categories,catal
     const update=event=>{
       if(event?.target===input)adjust.value="";
       if(event?.target!==card)card.value="";
-      const state=quickCashSplit(supply+tax,input.value,adjust.value,card.value);
+      const state=quickCashSplit(totals.gross,input.value,adjust.value,card.value);
       adjust.disabled=!state.tender;
       card.disabled=adjust.disabled||state.field==="change";
       adjust.placeholder=state.minimum===undefined?"자동":"자동 "+money(state.minimum)+"원";
@@ -17438,7 +17459,7 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,{i
         </div>
         차이 = 입력 세액 − 각 계산 기준액. 입력값은 유지됩니다.
       </details>`:""}
-      ${adjustedCount?`<div class="manualQuantities" data-adjustment-total data-internal-note>품목별 10원 반올림 ${adjustedCount}건 · 세액 조정 합계 ${amountHTML((taxDelta>0?"+":"")+taxDelta,true)}</div>`:""}
+      ${adjustedCount?`<div class="manualQuantities" data-adjustment-total data-internal-note>${adjustmentSummary(adjustedCount,taxDelta)}</div>`:""}
       <span data-line-total>공급가 ${amountHTML(supply,true)} · 세액 ${amountHTML(tax,true)}</span>
       <strong>합계 ${amountHTML(supply+tax,true)}</strong>
       ${issue?`<small class="lineConflict">${esc(issue.message)} ${duplicateLinks}</small>`:""}</div>

@@ -1974,6 +1974,10 @@ body:has(#daybook:not([hidden])) #moneyTitle{position:sticky;top:0;z-index:1}
 #manualSort .manualOrder b{color:var(--clay);font-weight:500}
 #manualSort [data-value]{text-align:right;font-variant-numeric:tabular-nums}
 #manualSort [data-value=amount]{font-weight:600}
+:is(#manualSort,#manualPreview) span[data-amount]{max-width:100%;white-space:normal;overflow-wrap:anywhere}
+:is(#manualSort [data-order-totals],#manualPreview [data-preview-totals]){text-align:right;font-variant-numeric:tabular-nums}
+:is(#manualSort,#manualPreview) [data-adjustment-total]{display:block;font-size:13px}
+:is(#manualSort,#manualPreview) :is([data-adjustment-total],strong) [data-amount]{font-weight:700}
 #manualSort .buttons{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));padding:12px}
 #manualSort .buttons button{padding-inline:3px}
 @media(max-width:900px){
