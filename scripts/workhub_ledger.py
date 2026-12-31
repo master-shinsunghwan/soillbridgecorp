@@ -1220,6 +1220,8 @@ def _quick_revision_note(record, previous):
     start, end = record[before+"gross"], record[after+"gross"]
     total = f"합계 동일 {end:,}원" if start == end else f"{start:,}원 → {end:,}원"
     lines = [f"{serial} · {total}"]
+    if record[before+"trade_date"] != record[after+"trade_date"]:
+        lines.append(f"거래일 {record[before+'trade_date']} → {record[after+'trade_date']}")
     if record["kind"] in TRADES:
         for label, key, unit in (("수량", "quantity", ""), ("단가", "price", "원"),
                                  ("공급가액", "supply", "원"), ("세액", "tax", "원")):
@@ -1287,6 +1289,7 @@ def entry_history(db, data):
     entry = ident(data, "entry")
     record = get(db, """SELECT e.reference,e.serial,e.trade_date,e.state,e.reversed_on,e.reason,e.kind,
             e.gross,e.quantity,e.price,e.gross-e.tax AS supply,e.tax,
+            old.trade_date AS old_trade_date,n.trade_date AS new_trade_date,
             old.serial AS old_serial,old.gross AS old_gross,old.quantity AS old_quantity,old.price AS old_price,
             old.gross-old.tax AS old_supply,old.tax AS old_tax,old.memo IS DISTINCT FROM e.memo AS old_memo_changed,
             n.serial AS new_serial,n.gross AS new_gross,n.quantity AS new_quantity,n.price AS new_price,
@@ -1976,7 +1979,8 @@ def automatic_slip_reference(db, data):
 # Only standalone quick drafts can be superseded. Unknown source fields may
 # represent a linked workflow. Reject those rather than dropping its metadata.
 QUICK_BASE = {"op", "actor", "request", "date", "kind", "reference", "quickEntry",
-              "replacesQuick", "memo", "price", "noProof", "slipNote", "slipPriority", "slipCategory", "favoriteOrigin"}
+              "replacesQuick", "previousQuickDate", "memo", "price", "noProof", "slipNote", "slipPriority",
+              "slipCategory", "favoriteOrigin"}
 QUICK_TRADE = {"party", "sku", "qty", "tax", "proofBasis", "paymentPlan", "itemNote", "taxFreeBasis"}
 
 
@@ -2021,8 +2025,15 @@ def revise_quick(db, uid, data):
     source = row["source"]
     if (row["author"] != row["editor"] or not editable_quick(row, source)
             or data.get("quickEntry") is not True or data.get("kind") != row["kind"]
-            or data.get("date") != row["trade_date"].isoformat() or data.get("reference") != row["reference"]):
+            or data.get("reference") != row["reference"]):
         raise Invalid("본인이 입력한 미확정 단일 빠른전표만 수정할 수 있습니다. 다시 조회하세요.")
+    # A day edit must explicitly refer to the reviewed date on the locked draft.
+    original = row["trade_date"]
+    revised = day(data)
+    check_original = revised != original or "previousQuickDate" in data
+    if (data["date"] != revised.isoformat() or revised.replace(day=1) != original.replace(day=1)
+            or (check_original and data.get("previousQuickDate") != original.isoformat())):
+        raise Invalid("원래 빠른전표의 거래일을 확인하고 같은 연월 안에서 일자만 변경하세요.")
     trade = row["kind"] in TRADES
     # Preserve the exact category versions, including the primary position.
     # draft() checks that every version is still current under the category lock.
@@ -2039,7 +2050,7 @@ def revise_quick(db, uid, data):
         check_manual_trade_tax(db, row["sku_id"], data)
     db.execute("UPDATE erp.ledger_entry SET state='discarded',decision_id=%s WHERE id=%s", (uid, previous))
     gross = draft(db, uid, data)
-    if (row["gross"] == gross and row["price"] == data["price"]
+    if (revised == original and row["gross"] == gross and row["price"] == data["price"]
             and row["quantity"] == data.get("qty", 1) and row["memo"] == text(data, "memo", 160)):
         raise Invalid("변경한 내용이 없습니다.")
     return {"saved": True}
@@ -2093,6 +2104,8 @@ def apply(db, uid, data, *, stock_allowed=True):
         validate_payment_plan(db, data)
     if "paymentMethod" in data and op != "voucher_settlement":
         raise Invalid("실제 결제방법은 전표 전체 수금·지급에서 지정하세요.")
+    if "previousQuickDate" in data and "replacesQuick" not in data:
+        raise Invalid("기존 거래일은 빠른전표 초안 수정에만 지정하세요.")
     if "replacesQuick" in data:
         if op != "draft":
             raise Invalid("빠른전표 수정 요청을 확인하세요.")

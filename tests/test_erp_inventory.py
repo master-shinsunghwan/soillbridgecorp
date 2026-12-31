@@ -3126,6 +3126,48 @@ class Inventory(unittest.TestCase):
             self.assertFalse(current()[0]["quick_editable"])
         self.quantity(100,0,0,100)
 
+    def test_quick_revision_changes_only_the_day_within_the_reviewed_month(self):
+        from workhub_ledger import entry_history
+        sku = str(next(p["id"] for p in self.ledger_state()["products"] if p["code"] == self.code.upper()))
+        book = str(uuid4())
+        self.write("cash_book", request=book, name=self.code, date="2026-02-02", opening=0)
+        for kind in ("income", "expense", "sale", "purchase"):
+            key, new = str(uuid4()), str(uuid4())
+            fields = dict(kind=kind, date="2026-02-02", reference=key, memo="일자 검산", price=3257, quickEntry=True)
+            trade = kind in ("sale", "purchase")
+            if trade:
+                fields.update(qty=1, price=2961, tax=296, party=self.part, sku=sku,
+                              noProof=False, proofBasis=False, paymentPlan={"book": book, "method": "cash"})
+            else:
+                fields.update(book=book)
+            with self.assertRaises(erp.Invalid):
+                self.write("draft", previousQuickDate=fields["date"], **fields)
+            self.write("draft", request=key, **fields)
+            change = dict(fields, replacesQuick=key, date="2026-02-28", previousQuickDate=fields["date"])
+            for invalid in (dict(previousQuickDate="2026-02-01"), dict(date="2026-03-01"),
+                            dict(date="2025-02-28"), dict(date="2026-02-29"), dict(date="20260228"),
+                            dict(date="2026-02-01"), dict(date="2026-02-02"), dict(actor=2), dict(baljuLine="QA")):
+                with self.assertRaises(erp.Invalid):
+                    self.write("draft", **dict(change, **invalid))
+            self.assertTrue(self.write("draft", request=new, **change)["saved"])
+            self.assertTrue(self.write("draft", request=new, **change)["duplicate"])
+            with self.assertRaises(erp.Invalid):
+                self.write("draft", **change)
+            rows = [r for r in self.ledger_state()["entries"] if r["reference"] == key]
+            self.assertEqual(len(rows), 1)
+            row = rows[0]
+            self.assertEqual((str(row["id"]), str(row["trade_date"]), row["state"], row["quick_editable"]),
+                             (new, change["date"], "draft", True))
+            self.assertEqual(row["gross"], 3260 if trade else 3257)
+            with erp.connect() as db:
+                for event in (entry_history(db, dict(entry=key))["events"][-1],
+                              entry_history(db, dict(entry=new))["events"][0]):
+                    self.assertIn("거래일 2026-02-02 → 2026-02-28", event["note"])
+                    self.assertNotIn("적요 변경", event["note"])
+                self.assertFalse(db.execute("SELECT id FROM erp.ledger_activity WHERE id IN (%s,%s)", (key,new)).fetchall())
+            self.write("draft", **dict(fields, replacesQuick=new, previousQuickDate=change["date"]))
+        self.quantity(100,0,0,100)
+
     def test_quick_revision_retains_prior_serials_and_cannot_race_post(self):
         from workhub_ledger import entry_history, discarded_list
         key, second = str(uuid4()), str(uuid4())

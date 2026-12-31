@@ -2480,6 +2480,24 @@ import {returnPostingIssue,quickHistoryItem,quickHistoryItemLabel,quickItemBreak
   const change=(entry=row,edits=values)=>quickRevisionData(entry,edits,3,"new");
   assert.equal(change({...row,copy_origin_id:"source"}).data.favoriteOrigin,"source");
   console.log("PASS quick revisions retain the saved favorite source");
+  const onlyDay=(day,original="2024-02-23",today="2026-12-29")=>
+    quickRevisionData({...row,trade_date:original},{day,qty:"1",price:"2961",tax:"299",memo:"기존"},3,"new",false,today);
+  assert.equal(quickRevisionField(row,3,"날짜"),"day");
+  assert.equal(onlyDay("23").unchanged,true);
+  assert.equal(onlyDay("02").data.date,"2024-02-02");
+  assert.equal(onlyDay("2").data.date,"2024-02-02");
+  const leap=onlyDay("29");
+  assert.equal(leap.data.previousQuickDate,"2024-02-23");
+  assert.equal(leap.data.date,"2024-02-29");
+  assert.equal(leap.gross,3260);
+  for(const day of ["00","0","30","31","01-01","20240212","", "-2","3.5"," 2","2 "])
+    assert.equal(onlyDay(day).field,"day");
+  assert.equal(onlyDay("29","2025-02-23").field,"day");
+  assert.equal(onlyDay("30","2026-12-23").field,"day");
+  assert.equal(onlyDay("1","1900-01-02").field,"day");
+  const book={id:"B",name:"현금",opening_date:"2024-02-10"};
+  assert.equal(quickRevisionPayment({...row,trade_date:"2024-02-23"},[book],onlyDay("9")).field,"day");
+  console.log("PASS quick draft day changes stay in the original month and respect opening and future limits");
   const {data,gross,supply,adjusted}=change();
   assert.deepEqual([gross,supply,adjusted],[6590,5986,604]);
   assert.deepEqual(data,{op:"draft",actor:3,request:"new",quickEntry:true,replacesQuick:"first",kind:"purchase",
