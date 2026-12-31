@@ -1478,6 +1478,89 @@ export function openingBatchMatches(db,ids,result){
   return result.balances.every((b,i)=>sameOpeningStock(stocks.get(ids[i]),b));
 }
 
+// Printing uses a new, read-only snapshot of the queried warehouse rows.
+// Do not read checkboxes, tentative quantities or notes from the batch form.
+export function openingPrintRows(db,ids,result,includeHidden){
+  if(!openingBatchMatches(db,ids,result)||!result.observed||!Number.isFinite(Date.parse(result.observed)))return null;
+  let warehouses=0,products=0;
+  const rows=[];
+  for(const b of result.balances){
+    if(typeof b.warehouse_printable!=="boolean"||typeof b.exclude_report!=="boolean"||
+      !b.code||!b.name||!b.unit||!b.warehouse)return null;
+    if(!b.warehouse_printable){warehouses++;continue;}
+    if(b.exclude_report&&!includeHidden){products++;continue;}
+    rows.push([b.code,b.name,b.warehouse,b.unit,b.opening,b.actual,b.available]);
+  }
+  rows.sort((a,b)=>a[0].localeCompare(b[0],"ko")||a[2].localeCompare(b[2],"ko"));
+  return {rows,warehouses,products};
+}
+
+function openingListPreview(db,api,ids,esc,button,review){
+  const modal=document.createElement("dialog");
+  modal.id="tradePreview";
+  modal.className="ioReport openingList";
+  modal.setAttribute("aria-label","기초재고 목록 인쇄");
+  modal.innerHTML=`<div class="buttons">
+    <label><input type="checkbox" name="includeHidden">미출력 품목 포함</label>
+    <div><button data-close>닫기</button><button data-again>다시 조회</button><button data-print disabled>인쇄</button></div>
+    </div><section><h2>기초재고 목록</h2><p role="status"></p><p data-scope></p><div data-list></div></section>`;
+  const find=q=>modal.querySelector(q),list=find("[data-list]"),scope=find("[data-scope]"),status=find("[role=status]");
+  const include=find("[name=includeHidden]"),again=find("[data-again]"),print=find("[data-print]");
+  const key="erp.openingList.includeHidden."+db.actor;
+  try{include.checked=localStorage.getItem(key)==="1";}catch{}
+  const headers=["품목코드","품목명","창고","단위","기초재고","현재고","판매가능"];
+  let previous=null;
+  async function load(printing=false){
+    if(again.disabled)return;
+    include.disabled=again.disabled=print.disabled=true;
+    list.replaceChildren();
+    scope.textContent="";
+    status.textContent="저장된 기초재고를 확인하고 있습니다.";
+    try{
+      const result=await api({op:"opening_list",actor:db.actor,ids,forPrint:true});
+      if(!modal.open)return;
+      const data=openingPrintRows(db,ids,result,include.checked);
+      if(!data)throw new Error("품목과 창고, 인쇄 설정을 확인할 수 없습니다. 다시 조회하세요.");
+      review(result.balances);
+      const {rows,warehouses,products}=data;
+      const signature=JSON.stringify([include.checked,data]);
+      const changed=printing&&previous!==signature;
+      previous=signature;
+      const label=include.checked?"미출력 품목 포함":"미출력 품목 제외 "+products+"행";
+      scope.textContent=`${local(result.observed)} 한국 시간 · 조회 ${ids.length}행 중 ${rows.length}행 출력 · ${label} · 미출력 창고 제외 ${warehouses}행`;
+      status.textContent=!rows.length?"인쇄할 품목이 없습니다.":changed?
+        "목록이 변경돼 인쇄를 중단했습니다. 수량과 범위를 확인하고 다시 인쇄하세요.":
+        "선택 여부와 관계없이 조회한 목록의 저장된 수량만 표시합니다. 입력 중인 수정값은 제외됩니다.";
+      if(!rows.length)return;
+      list.innerHTML=`<table><thead><tr>${headers.map(h=>"<th>"+h+"</th>").join("")}</tr></thead><tbody>`+
+        rows.map(row=>"<tr>"+row.map((value,i)=>
+          `<td data-label="${headers[i]}">${esc(i<4?value:value.toLocaleString("ko-KR"))}</td>`).join("")+"</tr>").join("")+
+        "</tbody></table>";
+      print.disabled=false;
+      if(printing&&!changed)window.print();
+    }catch(err){
+      status.textContent=err.message;
+    }finally{
+      include.disabled=again.disabled=false;
+    }
+  }
+  include.onchange=()=>{
+    try{localStorage.setItem(key,include.checked?"1":"0");}catch{}
+    load();
+  };
+  again.onclick=()=>load();
+  print.onclick=()=>load(true);
+  find("[data-close]").onclick=()=>modal.close();
+  modal.onclose=()=>{modal.remove();button.focus({preventScroll:true});};
+  document.body.append(modal);modal.showModal();load();
+}
+
+// Scrolling over an active number field must not change physical counts.
+function guardOpeningWheel(event){
+  const field=event.target;
+  if(field.type==="number"&&field===document.activeElement&&!event.ctrlKey&&!event.metaKey)event.preventDefault();
+}
+
 export async function openingBatch(db,api,ids,refresh,esc){
   if(document.querySelector("dialog[open]")||!db.permissions.includes("erp_manage"))return;
   const actor=db.actor,modal=document.createElement("dialog");
@@ -1493,7 +1576,8 @@ export async function openingBatch(db,api,ids,refresh,esc){
       <p data-summary aria-live="polite"></p>
       <label class="batchVerify"><input type="checkbox" name="confirmed" disabled required>선택한 재고를 함께 수정합니다. 원장과 금액은 유지됩니다.</label>
     </form>
-    <div class="buttons"><button type="button" data-close>닫기</button><button type="button" class="primary" data-save disabled>일괄수정 확정</button></div>`;
+    <div class="buttons"><button type="button" data-close>닫기</button><button type="button" data-opening-print disabled>목록 인쇄</button>
+      <button type="button" class="primary" data-save disabled>일괄수정 확정</button></div>`;
   const find=q=>modal.querySelector(q),status=find("[role=status]"),form=find("form"),f=form.elements;
   const save=find("[data-save]"),close=find("[data-close]"),list=find(".adjustList");
   close.onclick=()=>modal.close();
@@ -1531,6 +1615,17 @@ export async function openingBatch(db,api,ids,refresh,esc){
     });
     status.textContent="창고별 품목을 최대 20건까지 선택하세요. 한 건이라도 오류가 있으면 전체를 저장하지 않습니다.";
     form.hidden=false;
+    const report=find("[data-opening-print]");
+    report.disabled=false;
+    report.onclick=()=>{
+      preview();
+      openingListPreview(db,api,ids,esc,report,current=>{
+        current.forEach((b,i)=>{
+          if(openingCheckFields.some(k=>b[k]!==balances[i][k]))stale.add(b.id);
+        });
+        preview();
+      });
+    };
     const fill=find("[data-fill]");
     function preview(e){
       if(e?.target!==f.confirmed)f.confirmed.checked=false;
@@ -1549,6 +1644,7 @@ export async function openingBatch(db,api,ids,refresh,esc){
       f.confirmed.disabled=!count||count>20||!!errors||!f.note.value.trim()||f.common.value!==""||!f.common.validity.valid;
       save.disabled=f.confirmed.disabled||!f.confirmed.checked;
     }
+    form.addEventListener("wheel",guardOpeningWheel,{passive:false});
     form.oninput=preview;
     form.onsubmit=e=>e.preventDefault();
     f.common.onkeydown=e=>{
@@ -1564,7 +1660,7 @@ export async function openingBatch(db,api,ids,refresh,esc){
         const {id,revision,actual,opening,available,held,reserved,blocked,safety}=b;
         return {stock:id,revision,actual,opening,available,held,reserved,blocked,safety,desired:qty.valueAsNumber};
       });
-      save.disabled=close.disabled=true;
+      report.disabled=save.disabled=close.disabled=true;
       for(const field of form.elements)field.disabled=true;
       try{
         await api({op:"opening_batch",actor,request:adjustmentKey(),rows:selection,note:f.note.value.trim(),confirmed:true});
@@ -1662,6 +1758,7 @@ export function openingDialog(db,api,stock,refresh,esc,batch=null){
       <label class="verify"><input type="checkbox" name="confirmed" required disabled>이 창고의 재고만 변경합니다. 금액과 원장은 유지됩니다.</label>
       <button type="submit" class="primary" disabled>재고 수정 확정</button></form>`;
     const form=find("form"),f=form.elements,submit=find("[type=submit]");
+    form.addEventListener("wheel",guardOpeningWheel,{passive:false});
     form.oninput=e=>{
       if(saving)return;
       if(e.target!==f.confirmed){

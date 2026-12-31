@@ -1033,6 +1033,19 @@ body:has(#daybook:not([hidden])) #moneyTitle{position:sticky;top:0;z-index:1}
  #tradePreview.warehouseList :is(.guide,[role=status],[data-editor],tr[data-printable=false],th:nth-child(n+6),td:nth-child(n+6)){display:none!important}
  #tradePreview.warehouseList button[data-open]{display:inline!important;text-decoration:none;color:black}
 }
+#tradePreview.ioReport.openingList .buttons{grid-template-columns:1fr auto;align-items:center}
+#tradePreview.openingList .buttons label{display:flex;align-items:center;gap:8px}
+#tradePreview.openingList .buttons input{width:18px;height:18px;min-height:0}
+#tradePreview.openingList td{overflow-wrap:anywhere;white-space:normal}
+#tradePreview.ioReport.openingList tr td:nth-child(n+5){text-align:right;font-variant-numeric:tabular-nums}
+@media screen and (max-width:760px){
+ #tradePreview.ioReport.openingList .buttons{grid-template-columns:minmax(0,1fr)}
+ #tradePreview.ioReport.openingList tr td:nth-child(2){grid-column:span 2}
+ #tradePreview.ioReport.openingList tr td:nth-child(3){grid-column:span 2}
+}
+@media print{
+ #tradePreview.openingList [role=status],#openingBatchDialog[open]{display:none!important}
+}
 #tradePreview.openingStock .buttons{grid-template-columns:1fr auto}
 #tradePreview.openingStock .buttons>div{grid-column:auto;justify-content:flex-end}
 #tradePreview.openingStock form{padding:12px;margin-bottom:10px;background:var(--soft)}

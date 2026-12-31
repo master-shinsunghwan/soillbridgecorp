@@ -247,6 +247,40 @@ class Inventory(unittest.TestCase):
         with ThreadPoolExecutor(2) as pool:
             self.assertEqual(sum(pool.map(register, [0,1])), 1)
 
+    def test_opening_print_scope_follows_latest_product_across_warehouses(self):
+        import workhub_stock
+        sku = str(next(p["id"] for p in self.ledger_state()["products"] if p["code"] == self.code.upper()))
+        other = self.write("sku", skuMode="warehouse", sourceStock=self.stock, oldSafety=0,
+                           code=self.code, name="팬 28cm", unit="개", warehouse="제2창고", safety=0)["stock"]
+        request = {"op": "opening_list", "ids": [other, self.stock]}
+        def read(**options):
+            with erp.connect() as db:
+                db.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
+                return workhub_stock.read(db, {**request, **options}, None)
+        before = read()
+        self.assertNotIn("exclude_report", before["balances"][0])
+        for rev, excluded in enumerate((False, True, False)):
+            if rev:
+                self.write("item_profile", sku=sku, revision=rev-1, alias="시험", brand="브랜드",
+                           qty=1, price=1057, excludeReport=excluded)
+            result = read(forPrint=True)
+            self.assertIsNotNone(result["observed"])
+            balances = result["balances"]
+            self.assertEqual([row.pop("exclude_report") for row in balances], [excluded]*2)
+            self.assertEqual([row.pop("warehouse_printable") for row in balances], [True, True])
+            self.assertEqual(balances, before["balances"])
+            self.assertNotIn("purchase_price", str(result))
+            self.assertEqual(read(), before)
+        self.write("opening_adjust", **self.opening_request(123))
+        self.assertEqual([(r["opening"], r["actual"]) for r in read(forPrint=True)["balances"]],
+                         [(0, 0), (23, 123)])
+        self.write("warehouse_profile", warehouse="제2창고", code=833, sequence=733, revision=0,
+                   printable=False, manager="가상 담당자", contact="비공개 연락처")
+        report = read(forPrint=True)
+        self.assertEqual([r["warehouse_printable"] for r in report["balances"]], [False, True])
+        self.assertNotIn("가상 담당자", str(report))
+        self.assertNotIn("비공개 연락처", str(report))
+
     def test_opening_batch_atomic(self):
         import workhub_stock
         other = self.write("sku", skuMode="warehouse", sourceStock=self.stock, oldSafety=0,

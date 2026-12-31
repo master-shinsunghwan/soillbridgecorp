@@ -10675,7 +10675,7 @@ import {matchedCostSummary} from "../static/erp/desktop.js";
   console.log("PASS opening stock reverse calculation, integer limits and protected balances");
 }
 
-import {openingHistoryRows,openingBatchMatches} from "../static/erp/stock.js";
+import {openingHistoryRows,openingBatchMatches,openingPrintRows} from "../static/erp/stock.js";
 {
   const viewer={actor:3,permissions:["erp_view","erp_manage","erp_finance_view"]};
   const balance={id:"a",code:"PAN",warehouse:"본창고",unit:"개",opening:14,actual:38,
@@ -10720,6 +10720,27 @@ import {openingHistoryRows,openingBatchMatches} from "../static/erp/stock.js";
   const recent=Array.from({length:200},(_,i)=>({...changes[0],opening:200-i,delta:1}));
   assert.equal(history({changes:recent,balance:{...balance,opening:201}}).length,200);
   console.log("PASS opening history separates physical movements, latest 200 revisions, actor scope and warehouse identity");
+
+  const visible={...balance,name:"팬",warehouse_printable:true,exclude_report:false,
+    desired:880,price:77771,note:"저장 전 입력"};
+  const hidden={...visible,id:"b",code:"LID",name:"뚜껑",warehouse:"다른 창고",exclude_report:true};
+  const blocked={...visible,id:"c",warehouse:"미출력 창고",warehouse_printable:false};
+  const stock=[visible,hidden,blocked],ids=stock.map(r=>r.id);
+  const list=(includeHidden,change={})=>openingPrintRows({...db,stock},ids,
+    {...viewer,balances:stock,observed:created_at,...change},includeHidden);
+  const printed=["PAN","팬","본창고","개",14,38,34];
+  assert.deepEqual(list(false),{rows:[printed],products:1,warehouses:1});
+  assert.deepEqual(list(true),{rows:[["LID","뚜껑","다른 창고","개",14,38,34],printed],products:0,warehouses:1});
+  assert.deepEqual(list(true,{balances:stock.map(b=>({...b,warehouse_printable:false}))}).rows,[]);
+  for(const invalid of [{exclude_report:null},{warehouse_printable:1},{name:""},{revision:null},{code:"오류"}]){
+    assert.equal(list(true,{balances:[visible,{...hidden,...invalid},blocked]}),null);
+  }
+  assert.equal(list(false,{observed:""}),null);
+  assert.equal(list(true,{permissions:["erp_view"]}),null);
+  assert.equal(list(true,{actor:4}),null);
+  assert.equal(list(false,{balances:[blocked,hidden,visible]}),null);
+  assert.equal(stock[0].desired,880);
+  console.log("PASS opening list prints saved warehouse balances only, in code order with both exclusion rules");
 }
 
 {

@@ -321,10 +321,17 @@ def save_warehouse(db, uid, data):
     return {"saved": True}
 
 
-def opening_balances(db, stocks):
+def opening_balances(db, stocks, *, for_print=False):
+    # Only the print preview needs the catalogue flag. Read it at the same
+    # instant as the quantities, without returning any prices or draft edits.
+    report = """,statement_timestamp() AS observed,
+            coalesce((SELECT a.payload->'excludeReport'='true'::jsonb
+                FROM erp.stock_key k JOIN erp.item_profile i ON i.sku_id=k.sku_id
+                JOIN erp.action a ON a.id=i.id
+                WHERE k.id=v.id ORDER BY i.revision DESC LIMIT 1),false) AS exclude_report""" if for_print else ""
     # Opening balances are explicit adjustments, never inferred from ordinary receipts.
-    result = db.execute("""SELECT v.id,v.code,v.name,v.unit,v.warehouse,v.actual,v.available,v.blocked,
-            v.held,v.reserved,v.safety,t.opening,t.revision
+    result = db.execute(f"""SELECT v.id,v.code,v.name,v.unit,v.warehouse,v.actual,v.available,v.blocked,
+            v.held,v.reserved,v.safety,t.opening,t.revision{report}
         FROM unnest(%s::uuid[]) WITH ORDINALITY AS choice(id,seq)
         JOIN erp.stock v ON choice.id=v.id CROSS JOIN LATERAL (
             SELECT coalesce(sum(m.delta) FILTER (WHERE a.operation='opening_adjust'),0) AS opening,
@@ -1007,6 +1014,14 @@ def read(db, data, staff, *, finance=False):
         stocks = [ident({"stock": s}, "stock") for s in ids]
         if len(set(stocks)) != len(stocks):
             raise Invalid("조회 대상이 중복되었습니다.")
+        if data.get("forPrint") is True:
+            balances = opening_balances(db, stocks, for_print=True)
+            observed = balances[0]["observed"].astimezone(KST).isoformat()
+            printable = {w["warehouse"]: w["printable"] for w in warehouse_list(db)}
+            for row in balances:
+                row["warehouse_printable"] = printable[row["warehouse"]]
+                del row["observed"]
+            return {"balances": balances, "observed": observed}
         return {"balances": opening_balances(db, stocks)}
     if data["op"] == "opening_history":
         return opening_history(db, ident(data, "stock"))
