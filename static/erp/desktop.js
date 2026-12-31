@@ -888,7 +888,7 @@ export function ledgerVoucherCount(rows){
 }
 
 // Count the whole print run before splitting it into single-line pages.
-export function journalPartialNote(data,settlementHeads=new Map()){
+export function journalPartialNote(data,settlementHeads=new Map(),action="출력"){
   const groups=new Map();
   for(const {entry:r} of data){
     const key=journalGroupKey(r);
@@ -909,8 +909,8 @@ export function journalPartialNote(data,settlementHeads=new Map()){
     if(payment)payments++;
     else vouchers++;
   }
-  return [vouchers&&"묶음 전표 "+fmt(vouchers)+"건은 일부 품목만 출력",
-    payments&&"결제 전표 "+fmt(payments)+"건은 일부 배정만 출력"].filter(Boolean).join(" · ");
+  return [vouchers&&"묶음 전표 "+fmt(vouchers)+"건은 일부 품목만 "+action,
+    payments&&"결제 전표 "+fmt(payments)+"건은 일부 배정만 "+action].filter(Boolean).join(" · ");
 }
 export function journalPrintCount(data){
   const count=ledgerVoucherCount(data.map(row=>row.entry));
@@ -2156,7 +2156,9 @@ export function historyPrintScope(found,shown,query,orderLabel){
   const single=products.size===1&&found.every(r=>r.code);
   const title=single?[found[0].code,found[0].product].filter(Boolean).join(" "):
     products.size?fmt(products.size)+"개 품목"+(found.some(r=>!r.code)?" 외":""):"전표";
-  const heading="["+title+"] 거래내역 · 검색 "+fmt(found.length)+"건 중 "+fmt(shown.length)+"건 출력\n"+slipPrintConditions(query,orderLabel);
+  const detail=slipVoucherScope(shown);
+  const heading="["+title+"] 거래내역 · 검색 "+slipWindowRange(shown,found)+" 출력\n"+
+    slipPrintConditions(query,orderLabel)+(detail?"\n출력분 · "+detail:"");
   if(!query.productHistory||!query.count)return heading;
   const limit=query.count==="custom"?query.limit:query.count;
   const {sales,purchases}=itemSlipTotals(shown);
@@ -2198,6 +2200,39 @@ export function singlePrintItem(mode,found){
     row.code===first.code&&row.product===first.product&&row.sku_id===first.sku_id);
 }
 
+const groupedSlip=r=>r.settlement_group||r.voucher_ref&&r.manual_group;
+
+function slipWindowRange(rows,found){
+  const unit=found.some(groupedSlip)?"행":"건";
+  return fmt(found.length)+unit+" 중 "+fmt(rows.length)+unit;
+}
+
+// Search and print show individual lines, even for a shared voucher.
+// Never pull a hidden amount from its head or merge a refund into a sale.
+function slipVoucherScope(rows,settlementHeads){
+  if(!rows.some(groupedSlip))return "";
+  const count="전표 "+fmt(ledgerVoucherCount(rows))+"건 · 상세 "+fmt(rows.length)+"행";
+  const partial=journalPartialNote(rows.map(entry=>({entry})),settlementHeads,"포함");
+  return partial?count+" · "+partial:count;
+}
+
+export function slipWindowDetail(mode,rows,settlementHeads){
+  const scope=slipVoucherScope(rows,settlementHeads);
+  if(!scope)return "";
+  const parts=[esc(scope)];
+
+  if(mode!=="item"){
+    const sums=new Map();
+    for(const row of rows){
+      const label=kinds[row.kind];
+      const signed=BigInt(row.gross)*BigInt(journalSign(row));
+      sums.set(label,(sums.get(label)??0n)+signed);
+    }
+    for(const [label,sum] of sums)parts.push(esc(label)+" "+amountHTML(sum,true));
+  }
+  return parts.join(" · ");
+}
+
 export function slipPrintTitle(mode,rows,found,tabbed=false){
   if((mode==="all"&&!tabbed)||!rows.length)return "";
   let title=mode==="all"?"통합검색 결과":"거래검색 결과";
@@ -2207,7 +2242,7 @@ export function slipPrintTitle(mode,rows,found,tabbed=false){
     const item=codes.size===1?[first.code,first.product].filter(Boolean).join(" "):fmt(codes.size)+"개 품목";
     title=`[${item}] 거래내역리스트`;
   }
-  return `${title} · 검색 ${fmt(found.length)}건 중 ${fmt(rows.length)}건 출력`;
+  return `${title} · 검색 ${slipWindowRange(rows,found)} 출력`;
 }
 
 const slipOrders=new Map([
@@ -2304,6 +2339,8 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
   const returnOrigin=party&&view.fromReturn&&returnHistoryScope(db.finance.entries,view.returnEntry,party.id,view.side,pickerItem,view.recoveryInfo);
   const productHistory=itemHistory&&!pickerItem;
   const linkedAccounts=tabbed?slipAccountIndex(index):null;
+  const settlementHeads=new Map();
+  if(tabbed)for(const r of db.finance.entries)if(r.settlement_group===r.id)settlementHeads.set(r.id,r);
   const linkedSearch=(tabbed||view.fromLedger||productHistory||printPicker||party||(pickerItem&&view.fromVoucher))&&
     index.some(r=>r.balju_order||r.freightOrder||r.balju_line||r.returnIdentity);
   modal.id="slipSearch";
@@ -2745,7 +2782,8 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
       const body=sort?`<button type="button" data-slip-sort="${sort.next}" title="${tabbed?"표시된 내역만 ":""}${t} 정렬">${t}</button>`:t;
       return `<th data-label="${t}"${noteClass(t)}${aria}>${body}</th>`;
     };
-    summary.textContent=`확정 내역 ${found.length}건 중 ${shown.length}건 표시${range}${refHint}${accountHint} · ${orderLabel}`+
+    const groupDetail=tabbed?slipWindowDetail(mode,shown,settlementHeads):itemHistory?esc(slipVoucherScope(shown)):"";
+    summary.textContent=`확정 내역 ${slipWindowRange(shown,found)} 표시${range}${refHint}${accountHint} · ${orderLabel}`+
       (pickerItem?` · 조회 전용 · 닫으면 ${view.fromJournal?"입출내역관리":view.fromLedger?"거래처원장":view.fromVoucher?"전표 입력":"품목 선택"}으로 돌아갑니다.`:" · ↑↓ 이동 · Enter 또는 전표번호로 원장 열기");
     if(itemHistory||tabbed)summary.textContent+=itemHistory||mode==="item"?" · 결과 행에서 Tab → 자료 수":" · 결과 행에서 Tab → 선택";
     if(productHistory&&q.order==="first"&&shown.length<found.length)
@@ -2766,8 +2804,9 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
       if(previous.refreshed)summary.append(" · 이전 단가와 전표 목록은 기존 조회 기준입니다.");
     }else if(tradeBasis?.notice)summary.textContent+=" · "+tradeBasis.notice;
     showReturnScope();
+    if(groupDetail)summary.insertAdjacentHTML("beforeend","<br><strong>표시분 · "+groupDetail+"</strong>");
     const heading=slipPrintTitle(mode,shown,found,tabbed);
-    const caption=heading?`<caption>${esc(heading)}<br><small data-print-conditions>${esc(slipPrintConditions(q,orderLabel))}</small></caption>`:"";
+    const caption=heading?`<caption>${esc(heading)}<br><small data-print-conditions>${esc(slipPrintConditions(q,orderLabel))}</small>${groupDetail?"<br><strong>출력분 · "+groupDetail+"</strong>":""}</caption>`:"";
     const single=singlePrintItem(mode,found)?" data-single-print-item":"";
     out.innerHTML=`<table data-slip-layout="${mode}"${single}>${caption}<thead><tr>`+
       titles.map(header).join("")+"<th>전표번호</th></tr></thead><tbody>"+

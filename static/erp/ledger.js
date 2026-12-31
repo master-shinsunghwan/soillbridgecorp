@@ -19316,6 +19316,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     selected=members.find(e=>e.id===(explicitId||listHits.get(display)||view.id))||members[0];
     const out=$("finDetail");
     out.hidden=!selected;
+    out.removeAttribute("aria-keyshortcuts");
     if(!selected){out.replaceChildren();return;}
     view.id=selected.id;view.factor=selected.factor;
     area.querySelectorAll("[data-record]").forEach(el=>el.classList.toggle(el.tagName==="TR"?"selected":"active",Number(el.dataset.record)===index));
@@ -19495,7 +19496,10 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     const historyButton=out.querySelector("[data-ledger-history]");
     const productButton=out.querySelector("[data-ledger-product]");
     if(productButton)productButton.onclick=()=>navigate("products","ledgerProduct",r.sku_id,1,ledgerProductStock(r,db));
-    if(historyButton)historyButton.onclick=()=>showVoucherHistory(db,r.party_id,historySide,product,{fromLedger:true});
+    if(historyButton){
+      out.setAttribute("aria-keyshortcuts","F8");
+      historyButton.onclick=()=>showVoucherHistory(db,r.party_id,historySide,product,{fromLedger:true});
+    }
     if(otherBook)out.querySelector("[data-other-book]").onclick=()=>navigate(otherBook,"entry",r.id,r.factor);
     if(target)out.querySelector("[data-trade-target]").onclick=()=>visitEntry(r,target,"[data-trade-target]");
     if(origin)out.querySelector("[data-return-source]").onclick=()=>visitEntry(r,origin,"[data-return-source]");
@@ -25210,6 +25214,12 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       e.preventDefault();
       e.stopPropagation();
       row.closest("[data-record]")?.focus({preventScroll:true});
+      return;
+    }
+    // Search can focus the detail panel itself for a single item or compact voucher.
+    if(row.id==="finDetail"&&e.key==="F8"&&plainEntryKey(e)){
+      const history=row.querySelector("[data-ledger-history]");
+      if(history){e.preventDefault();history.click();}
       return;
     }
     const search=row===$("finSearch");

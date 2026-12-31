@@ -3924,7 +3924,7 @@ import {paymentBookOptions,paymentBookIssue,paymentBookReset,plannedBookLookup} 
   assert.equal(plannedTrade(null),false);
   console.log("PASS settlement book availability and single planned trade eligibility");
 }
-import {slipLineTable,slipQuantities,slipColumns,slipPrintTitle,singlePrintItem,itemSearchOptions,slipLimitKey,slipSelection,slipPeriodError,manualPrintRows,statementVoucherRows,voucherDetails,voucherNumber,printedVoucherNumber,
+import {slipLineTable,slipQuantities,slipColumns,slipPrintTitle,slipWindowDetail,singlePrintItem,itemSearchOptions,slipLimitKey,slipSelection,slipPeriodError,manualPrintRows,statementVoucherRows,voucherDetails,voucherNumber,printedVoucherNumber,
   voucherListRows,rowLines,rowContains,listMemo} from "../static/erp/desktop.js";
 {
   const a={id:"a",manual_group:"a",manual_count:2,voucher_ref:"S-10",reference:"S-10",party_id:"s",
@@ -13198,6 +13198,26 @@ import {journalPrintCells,journalPrintCount,journalPartialNote,journalPrintForma
   const heads=new Map([[pay.id,pay]]);
   const child={entry:{...pay,id:"pay2",settlement_count:null}};
   assert.equal(journalPartialNote([child],heads),"결제 전표 1건은 일부 배정만 출력");
+  const manual=[{...first,gross:3630},{...second,gross:1100}];
+  const voided=manual.map(r=>({...r,factor:-1}));
+  const fee={id:"fee",kind:"sale",factor:1,gross:3257,reportCharge:"택배비"};
+  const returned={kind:"sale_return",factor:1,gross:550};
+  const scope=(...rows)=>slipWindowDetail("trade",rows,heads).replace(/<[^>]*>/g,"");
+  assert.equal(scope(fee,returned),"");
+  assert.equal(scope({...fee,balju_order:"A"},{...fee,balju_order:"A"}),"");
+  assert.match(scope(...manual),/전표 1건 · 상세 2행 · 매출 4,730원/);
+  assert.match(scope(...manual,fee,returned),/전표 3건 · 상세 4행 · 매출 7,987원 · 반입 -550원/);
+  assert.match(scope(...manual,...voided),/전표 2건 · 상세 4행 · 매출 0원/);
+  assert.match(scope(voided[1]),/일부 품목만 포함 · 매출 -1,100원/);
+  assert.match(scope({...child.entry,gross:2000}),/일부 배정만 포함 · 입금 2,000원/);
+  assert.match(scope(...manual.map(r=>({...r,gross:Number.MAX_SAFE_INTEGER}))),/18,014,398,509,481,982원/);
+  assert.match(slipWindowDetail("item",[manual[1]],heads),/일부 품목만 포함/);
+  assert.doesNotMatch(slipWindowDetail("item",[manual[1]],heads),/1,100|4,730/);
+  assert.match(slipPrintTitle("trade",[manual[1]],manual),/검색 2행 중 1행 출력/);
+  const history=historyPrintScope(manual,[manual[1]],{voucherParty:{side:"sale"}},"");
+  assert.match(history,/검색 2행 중 1행 출력/);
+  assert.match(history,/출력분 · 전표 1건 · 상세 1행 · 묶음 전표 1건은 일부 품목만 포함/);
+  console.log("PASS search print separates voucher events from visible lines, hidden allocations and cancellations");
   assert.equal(journalPartialNote([child,{entry:pay}],heads),"");
   for(const change of [{book_id:"other"},{party_id:"Q"},{trade_date:"other"},{kind:"payment"}]){
     assert.equal(journalPartialNote([{entry:{...child.entry,...change}}],heads),"");
