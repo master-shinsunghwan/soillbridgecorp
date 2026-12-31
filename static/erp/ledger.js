@@ -13841,19 +13841,23 @@ export function entryHistoryTable(db,events){
 }
 
 // Copy provenance is internal. Never substitute a matching reference for a missing source ID.
-function copyOriginLabel(line,source){
+function copyOriginLabel(line,source,history){
   if(!line.copy_origin_id)return "";
   if(!source||source.id!==line.copy_origin_id||source.id===line.id||source.state!=="posted"||
       !source.reference||!source.trade_date)return "원전표 확인 필요";
+  const current=history?.copyOrigin;
+  if(history&&Object.hasOwn(history,"copyOrigin")&&
+      (current?.id!==line.copy_origin_id||typeof current.canceled!=="boolean"||source.reversal_id&&!current.canceled))
+    return "원전표 확인 필요";
   return [source.trade_date,kinds[source.kind],source.party||source.book,recentVoucherLabel(source),
-    source.reversal_id?"원본 취소":""].filter(Boolean).join(" · ");
+    current?.canceled||source.reversal_id?"원본 취소":""].filter(Boolean).join(" · ");
 }
 
 export function historyLineContext(finance,id,result,html=false){
   const line=uniqueRecord(finance?.entries,id);
   if(!line||line.reference!==result.reference||line.serial!==result.serial||line.trade_date!==result.date)return "";
   if(line.copy_origin_id){
-    const label="복사 원본 · "+copyOriginLabel(line,uniqueRecord(finance.entries,line.copy_origin_id));
+    const label="복사 원본 · "+copyOriginLabel(line,uniqueRecord(finance.entries,line.copy_origin_id),result);
     return html?esc(label):label;
   }
   const isReturn=line.kind==="sale_return"||line.kind==="purchase_return";
@@ -13914,7 +13918,7 @@ export async function showEntryHistory(db,api,entry,initial,discarded){
     try{
       const result=prefetched??await api({op:"entry_history",actor:db.actor,entry});
       if(!modal.open)return;
-      const context=discarded?discardedHistoryContext(discarded,entry,result):historyLineContext(db.finance,entry,result,true);
+      const context=discarded?discardedHistoryContext(discarded,entry,result,db.finance):historyLineContext(db.finance,entry,result,true);
       info.textContent=`${result.reference}　·　자료일자 ${result.date}　·　일련번호 ${result.serial}`;
       if(context)info.insertAdjacentHTML("beforeend","<br>"+context);
       body.innerHTML=entryHistoryTable(db,result.events);
@@ -13966,7 +13970,7 @@ function discardedItemInfo(row){
     " · 단가 "+amountHTML(row.price,true);
 }
 
-export function discardedHistoryContext(row,id,result){
+export function discardedHistoryContext(row,id,result,finance){
   const decisions=Array.isArray(result?.events)?
     result.events.filter(e=>["초안 폐기","초안 수정 대체"].includes(e?.label)):[];
   const decision=decisions[0];
@@ -13984,6 +13988,7 @@ export function discardedHistoryContext(row,id,result){
   const source=[parties&&"거래처 · "+parties,book&&"장부 · "+book].filter(Boolean).join("　");
   const memo=typeof row.memo==="string"?row.memo.trim():"";
   return "폐기 초안 · "+tradeLabel(row.kind,caption(row))+" · "+esc(discardMethodLabel(row))+
+    (row.copied&&row.copy_origin_id?"<br>복사 원본 · "+esc(copyOriginLabel(row,uniqueRecord(finance?.entries,row.copy_origin_id),result)):"")+
     (source?"<br>"+esc(source):"")+discardedItemInfo(row)+
     (memo?"<br>적요 · "+esc(memo):"")+"<br>"+
     (item?"공급가액 "+amountHTML(gross-tax,true)+" · 세액 "+amountHTML(tax,true)+" · ":"")+

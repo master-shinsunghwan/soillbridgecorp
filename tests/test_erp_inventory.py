@@ -2367,6 +2367,16 @@ class Inventory(unittest.TestCase):
         self.write("reverse", entry=sale, date="2026-02-02", reason="다시 입력")
         with self.assertRaises(erp.Invalid):
             self.write("copy_slips", **args)
+        from workhub_ledger import discarded_list, entry_history
+        for copy, origin in zip(copies, args["sources"]):
+            self.write("discard", entry=str(copy["id"]))
+            with erp.connect() as db:
+                query = {"dateBasis":"trade","from":args["date"],"to":args["date"],"query":copy["reference"]}
+                discarded = discarded_list(db, query)["items"]
+                history = entry_history(db, {"entry": str(copy["id"])})
+            self.assertEqual(history["copyOrigin"], {"id": origin, "canceled": origin == sale})
+            self.assertEqual([(str(row["id"]),row["copied"],row["copy_origin_id"]) for row in discarded],
+                             [(str(copy["id"]), True, origin)])
 
     def test_booking_ten_won_manual_candidate(self):
         sku = str(next(p["id"] for p in self.ledger_state()["products"] if p["code"] == self.code.upper()))
@@ -2992,6 +3002,14 @@ class Inventory(unittest.TestCase):
         self.assertTrue(self.write("draft", request=target, **copied)["duplicate"])
         row, = [r for r in self.ledger_state()["entries"] if r["reference"] == target]
         self.assertEqual((row["copy_origin_id"], row["gross"], row["state"]), (source, 3260, "draft"))
+        from workhub_ledger import discarded_list, entry_history
+        self.write("discard", entry=target)
+        with erp.connect() as db:
+            result = entry_history(db, {"entry":target})
+            discarded = discarded_list(db, {"from":base["date"], "to":base["date"], "dateBasis":"trade",
+                                             "query":target})["items"]
+        self.assertEqual(result["copyOrigin"], {"id":source, "canceled":True})
+        self.assertEqual([r["copy_origin_id"] for r in discarded], [source])
         self.quantity(100, 0, 0, 100)
 
     def test_quick_revision_checks_reviewed_tax_profile_in_both_directions(self):

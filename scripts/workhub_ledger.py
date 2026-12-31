@@ -1230,7 +1230,8 @@ def entry_history(db, data):
             n.serial AS new_serial,n.gross AS new_gross,n.quantity AS new_quantity,n.price AS new_price,
             n.gross-n.tax AS new_supply,n.tax AS new_tax,n.memo IS DISTINCT FROM e.memo AS new_memo_changed,
             a.actor AS author,a.created_at,a.operation,d.actor AS reviewer,d.created_at AS decided_at,
-            r.actor AS canceled_by,r.created_at AS canceled_at
+            r.actor AS canceled_by,r.created_at AS canceled_at,
+            CASE WHEN a.operation IN ('draft','copy_slips') THEN a.payload->>'copyOrigin' END AS copy_origin_id
         FROM erp.ledger_entry e JOIN erp.action a ON a.id=e.id
         LEFT JOIN erp.ledger_entry old ON old.decision_id=e.id AND old.state='discarded'
         LEFT JOIN erp.ledger_entry n ON n.id=e.decision_id AND e.state='discarded'
@@ -1258,8 +1259,17 @@ def entry_history(db, data):
     if record["canceled_at"]:
         event(record["canceled_at"], record["canceled_by"], "전표 취소",
               f"취소일 {record['reversed_on']} · {record['reason']}")
-    return {"reference": record["reference"], "serial": record["serial"], "date": record["trade_date"],
-            "events": sorted(events, key=lambda e: e["time"])}
+    result = {"reference": record["reference"], "serial": record["serial"], "date": record["trade_date"],
+              "events": sorted(events, key=lambda e: e["time"])}
+    # History can be opened long after the ledger snapshot, including after a reversal.
+    if record["copy_origin_id"]:
+        origin = record["copy_origin_id"]
+        source = None
+        if re.fullmatch(r"[0-9a-fA-F]{8}-(?:[0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}", origin):
+            source = db.execute("""SELECT reversal_id IS NOT NULL AS canceled FROM erp.ledger_entry
+                WHERE id=%s AND id<>%s AND state='posted'""", (origin, entry)).fetchone()
+        result["copyOrigin"] = {"id": origin, "canceled": source["canceled"] if source else None}
+    return result
 
 
 def discarded_list(db, data):
@@ -1298,6 +1308,7 @@ def discarded_list(db, data):
                      (d.payload ? 'manualGroup' OR (NOT (d.payload ? 'op') AND d.payload ? 'groupRequest'))
                      THEN 'manual'
                  ELSE 'single' END AS discard_method,
+            CASE WHEN a.operation IN ('draft','copy_slips') THEN a.payload->>'copyOrigin' END AS copy_origin_id,
             (a.operation = 'copy_slips' OR (a.operation='draft' AND a.payload ? 'copyOrigin')) AS copied
         FROM erp.ledger_entry e JOIN erp.action a ON a.id=e.id JOIN erp.action d ON d.id=e.decision_id
         LEFT JOIN erp.party p ON p.id=e.party_id LEFT JOIN erp.cash_book b ON b.id=e.book_id

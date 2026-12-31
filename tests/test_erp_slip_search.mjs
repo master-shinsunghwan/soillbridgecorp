@@ -4720,6 +4720,11 @@ import {historyLineContext} from "../static/erp/ledger.js";
     assert.ok(label([{...voucher,voucher_line:"1",reference:"V<1>"}]).endsWith("V<1> · 1/3"));
     console.log("PASS copy history preserves voucher number and original item position");
     assert.match(label([{...source,reversal_id:"later"}]),/원본 취소$/);
+    const current=copyOrigin=>historyLineContext({entries:[copied,source]},"e",{...result,copyOrigin});
+    assert.match(current({id:source.id,canceled:true}),/원본 취소$/);
+    assert.doesNotMatch(current({id:source.id,canceled:false}),/원본 취소|확인 필요/);
+    for(const status of [null,{id:source.id,canceled:null},{id:"other",canceled:true}])
+      assert.match(current(status),/원전표 확인 필요$/);
     assert.match(label([{...source,id:"other"}]),/원전표 확인 필요$/);
     assert.match(label([source,source]),/원전표 확인 필요$/);
     console.log("PASS direct copy history resolves the original ID and escapes internal labels");
@@ -11937,6 +11942,18 @@ import {copyBlockReason,copiedChargeSummary,copySourceError,copiedCashLabel,jour
   const sale={...row,id:"d",gross:3257,tax:296};
   const event={reference:sale.reference,date:sale.trade_date,serial:23,events:[{label:"초안 폐기"}]};
   const context=(r,changes={})=>discardedHistoryContext(r,"d",{...event,...changes});
+  const original={id:"original",state:"posted",trade_date:"2026-02-02",reference:"V<2>",kind:"sale",reversal_id:"reversed"};
+  const discardedCopy={...sale,copied:true,copy_origin_id:original.id};
+  const copiedLabel=entries=>discardedHistoryContext(discardedCopy,"d",event,{entries});
+  assert.match(copiedLabel([original]),/복사 원본 · 2026-02-02 · 매출 · V&lt;2&gt; · 원본 취소/);
+  assert.match(copiedLabel([original,original]),/원전표 확인 필요/);
+  assert.match(copiedLabel([]),/원전표 확인 필요/);
+  const fresh=(copyOrigin,entry)=>discardedHistoryContext(discardedCopy,"d",{...event,copyOrigin},{entries:[entry]});
+  assert.match(fresh({id:original.id,canceled:true},{...original,reversal_id:null}),/원본 취소/);
+  assert.match(fresh({id:original.id,canceled:false},original),/원전표 확인 필요/);
+  assert.match(fresh({id:"other",canceled:true},original),/원전표 확인 필요/);
+  assert.doesNotMatch(context({...sale,copied:true}),/복사 원본/);
+  console.log("PASS discarded copies show only a verified original");
   const product={...sale,sku_code:"LID",sku_name:"뚜껑 <28>",unit:"개",price:2961,quantity:1};
   for(const kind of ["sale","purchase","sale_return","purchase_return"]){
     const item={...product,kind},v=discardedValues(item);
