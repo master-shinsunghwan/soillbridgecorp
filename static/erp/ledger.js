@@ -17097,6 +17097,13 @@ export function quickCashSplit(total,input,returned="",cardInput=""){
   return {minimum,tender,change,cash,card,balance:limit-card};
 }
 
+// The operator can explicitly allocate the remainder for review only.
+export function quickCardRemainder(state){
+  if(state.error||!state.tender||state.balance<=0n)return null;
+  const full=state.card+state.balance;
+  return wholeWonInput(String(full))?full:null;
+}
+
 function cashChangeResult(state,detail){
   if(state.error)return esc(state.error);
   const {change,cash,card,balance}=state;
@@ -17107,6 +17114,37 @@ function cashChangeResult(state,detail){
 
 export function quickCashChange(total,input){
   return cashChangeResult(quickCashSplit(total,input),false);
+}
+
+// Reconcile each line against its own rounding record, even if opposite
+// adjustments happen to cancel out on the voucher.
+export function quickTaxReview(rows){
+  if(!rows.length)return null;
+  let before=0n,after=0n,exempt=0n;
+  for(const {amount,tax,taxFree,adjustment} of rows){
+    if(typeof amount!=="bigint"||amount<=0n||typeof tax!=="bigint"||tax<0n||
+       (amount+tax)%10n!==0n||taxFree&&(tax!==0n||adjustment))return null;
+    let entered=tax;
+    if(adjustment){
+      const {delta}=adjustment;
+      if(!Number.isSafeInteger(delta)||delta===0||delta < -4||delta>5)return null;
+      entered-=BigInt(delta);
+      if(entered<0n||adjustment.tax!==Number(tax)||adjustment.before!==Number(amount+entered)||
+         adjustment.gross!==Number(amount+tax))return null;
+    }
+    before+=entered;
+    after+=tax;
+    if(taxFree)exempt+=amount;
+  }
+  return {before,delta:after-before,after,exempt};
+}
+
+function quickTaxFigures(review){
+  if(!review)return "세액 확인 필요 · 해당 품목의 입력값을 확인하세요.";
+  const {before,delta,after}=review;
+  return `<span>조정 전 세액 ${amountHTML(before,true)}</span>
+    <span>조정액 ${amountHTML(delta>0n?"+"+delta:delta,true)}</span>
+    <strong>반영 세액 ${amountHTML(after,true)}</strong>`;
 }
 
 function previewManualLines(items,heading,caption,conflict,form,categories,catalog,kind,stocks,recipes,single,edit){
@@ -17127,6 +17165,8 @@ function previewManualLines(items,heading,caption,conflict,form,categories,catal
   modal.setAttribute("aria-label",heading);
   modal.style.overflowWrap="anywhere";
   const completed=[],readyRows=[];
+  const quick=form.querySelector("[data-quick-item-keys]");
+  const taxReview=quick&&trades.includes(kind)&&!form.elements.costType?.value&&form.elements.tax?.hasAttribute("data-round-trade");
   const rows=items.map(({line,code,name,unit,spec,qty,price,amount,tax:vat,taxFree,warning,stockLabel,stockWarning,projection,holdHint,recent,privateLabel,kitLines},i)=>{
     const issue=manualLineIssue(line)||items[i].roundingIssue;
     if(!issue){
@@ -17141,6 +17181,7 @@ function previewManualLines(items,heading,caption,conflict,form,categories,catal
       ${line.itemNote?`<small data-internal-note data-preview-item-note><br>품목 비고 · 내부용 · ${esc(line.itemNote)}</small>`:""}
       ${manualMemoSummary(line)}
       <br>${detail}${taxFree?" · 면세 품목":""}${stockLabel?"<br>"+esc(stockLabel):""}
+      ${taxReview?`<span data-tax-figures data-internal-note>${issue?"입력 중 · 검산 제외":quickTaxFigures(quickTaxReview([items[i]]))}</span>`:""}
       ${items[i].adjustment?`<br><small data-line-adjustment data-internal-note>${highlightWon(esc(itemRoundingText(items[i].adjustment)))}</small>`:""}
       ${check?.notes[i]?`<br><strong data-internal-note data-preview-supply style="color:var(--alert)">${esc(check.notes[i])}</strong>`:""}
       ${projection?`<br><small data-line-projection>${esc(projection)}</small>`:""}
@@ -17157,7 +17198,8 @@ function previewManualLines(items,heading,caption,conflict,form,categories,catal
   const complete=completed.length,quantities=manualQuantityReview(completed,catalog,kind);
   const dateIssue=entryDateWarning(date.validity,date.max)||date.validationMessage;
   const cash=payment&&payment===planBook&&paymentMethod.value==="cash"&&planBook.value&&
-    !dateIssue&&!conflict&&complete===items.length&&form.querySelector("[data-quick-item-keys]");
+    !dateIssue&&!conflict&&complete===items.length&&quick;
+  const taxTotals=taxReview&&quickTaxReview(readyRows);
   modal.innerHTML=`<h2>${heading}</h2><p>${esc(caption)}</p>
     <p>내부 검토용 · 미저장 · 발행 및 전송 없음</p>
     ${payment?`<button type="button" data-review-payment>${payment===planBook?"결제장부 확인":"결제방법 확인"}</button>`:""}
@@ -17171,14 +17213,25 @@ function previewManualLines(items,heading,caption,conflict,form,categories,catal
       ${check.target?'<button type="button" data-review-reference>원본 금액 확인</button>':""}</p>`:""}
     ${kind==="sale"&&!conflict&&complete===items.length?sharedPartPreview(manualSharedParts(items,stocks,recipes)):""}
     ${dateIssue?`<p class="baljuWarning">${esc(dateIssue)} <button type="button" data-review-date>거래일 확인</button></p>`:""}
+    ${taxReview?`<div data-preview-modes role="group" aria-label="빠른전표 검토 방식">
+      <button type="button" data-preview-mode="trade" aria-keyshortcuts="F4" aria-pressed="true">거래명세 (F4)</button>
+      <button type="button" data-preview-mode="tax" aria-keyshortcuts="F5" aria-pressed="false">세액 검산 (F5)</button>
+    </div>`:""}
     <div class="pickerList">${rows}</div>
     <p data-preview-totals>${complete===items.length?complete+"건":items.length+"건 중 입력 완료 "+complete+"건만 합산"} · ${totals.html}</p>
-    ${cash?`<div data-cash-change><label>${kind==="sale"?"받은 현금":"건넨 현금"}
+    ${taxReview?`<div data-tax-summary data-internal-note>
+      ${complete===items.length?"품목별 세액 합계":complete+"건만 검산 · 입력 중인 품목 제외"}
+      ${taxTotals?.exempt?" · 면세 공급가 "+amountHTML(taxTotals.exempt,true):""}
+      <span data-tax-figures>${complete?quickTaxFigures(taxTotals):"입력 완료된 품목이 없습니다."}</span></div>`:""}
+    ${cash?`<div data-cash-change>
+      <small data-cash-items>${esc(items[0].name||items[0].code||"품목 확인 필요")}${items.length>1?" 외 "+(items.length-1)+"건":""}</small>
+      <label>${kind==="sale"?"받은 현금":"건넨 현금"}
       <input data-tender type="text" inputmode="numeric" autocomplete="off" placeholder="원" aria-describedby="quickChangeResult"></label>
       <details>
         <summary>거스름돈 조정 · 복합 결제 검산</summary>
         <label>거스름돈<input data-change-input type="text" inputmode="numeric" autocomplete="off" placeholder="자동" aria-describedby="quickChangeResult"></label>
         <label>카드 금액<input data-card-input type="text" inputmode="numeric" autocomplete="off" placeholder="0원" aria-describedby="quickChangeResult"></label>
+        <button type="button" data-fill-card disabled>잔액을 카드로 검산</button>
         <small>현금 수정 시 두 칸 초기화 · 거스름돈 수정 시 카드 초기화</small>
       </details>
       <output id="quickChangeResult" data-change-result aria-live="polite"></output>
@@ -17189,11 +17242,15 @@ function previewManualLines(items,heading,caption,conflict,form,categories,catal
     <div class="buttons"><span>↑ ↓ 품목 이동 · Enter로 선택한 품목 수정</span><button type="button" data-close>닫기</button></div>`;
   if(cash){
     const input=modal.querySelector("[data-tender]"),result=modal.querySelector("[data-change-result]");
+    const fill=modal.querySelector("[data-fill-card]");
     const adjust=modal.querySelector("[data-change-input]"),card=modal.querySelector("[data-card-input]");
     const update=event=>{
       if(event?.target===input)adjust.value="";
       if(event?.target!==card)card.value="";
       const state=quickCashSplit(totals.gross,input.value,adjust.value,card.value);
+      const full=quickCardRemainder(state);
+      fill.disabled=full===null;
+      fill.textContent=full===null?"잔액을 카드로 검산":"카드 "+money(full)+"원으로 검산";
       adjust.disabled=!state.tender;
       card.disabled=adjust.disabled||state.field==="change";
       adjust.placeholder=state.minimum===undefined?"자동":"자동 "+money(state.minimum)+"원";
@@ -17204,11 +17261,35 @@ function previewManualLines(items,heading,caption,conflict,form,categories,catal
       result.toggleAttribute("data-split",detail&&!state.error);
       result.innerHTML=cashChangeResult(state,detail);
     };
+    fill.onclick=e=>{
+      e.stopPropagation();
+      const full=quickCardRemainder(quickCashSplit(totals.gross,input.value,adjust.value,card.value));
+      if(full===null||card.disabled)return;
+      card.value=String(full);
+      update({target:card});
+      card.focus();
+      card.select();
+      card.scrollIntoView({block:"center"});
+    };
     input.oninput=adjust.oninput=card.oninput=update;
     update();
   }
   const buttons=Array.from(modal.querySelectorAll("[data-edit]"));
+  const modes=modal.querySelectorAll("[data-preview-mode]");
+  function showMode(mode){
+    modal.toggleAttribute("data-show-tax",mode==="tax");
+    for(const button of modes)button.setAttribute("aria-pressed",String(button.dataset.previewMode===mode));
+    const focused=modal.querySelector("[data-edit]:focus,[data-cash-change] :focus");
+    if(focused)focused.scrollIntoView({block:"center"});
+    else modal.querySelector("[data-preview-modes]").scrollIntoView({block:"nearest"});
+  }
   modal.onkeydown=e=>{
+    if(taxReview&&["F4","F5"].includes(e.key)&&plainEntryKey(e,true)){
+      e.preventDefault();
+      e.stopPropagation();
+      if(!e.repeat)showMode(e.key==="F4"?"trade":"tax");
+      return;
+    }
     if(!plainEntryKey(e,true)||!["ArrowDown","ArrowUp","Home","End"].includes(e.key))return;
     const index=buttons.indexOf(e.target);
     if(index<0&&!e.target.hasAttribute("data-close"))return;
@@ -17221,6 +17302,7 @@ function previewManualLines(items,heading,caption,conflict,form,categories,catal
   modal.onclick=e=>{
     const button=e.target.closest("button");
     if(!button)return;
+    if(button.dataset.previewMode)return showMode(button.dataset.previewMode);
     modal.close();
     if(button.hasAttribute("data-review-payment"))payment?.focus();
     if(button.hasAttribute("data-review-reference"))form.querySelector("[data-review-amount]")?.click();

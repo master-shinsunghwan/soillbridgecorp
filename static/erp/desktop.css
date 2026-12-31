@@ -2309,6 +2309,16 @@ body:has(#moneyDialog[open] #moneyClose[aria-keyshortcuts],#slipMemos[open] form
  #tradePreview.quickHistory .printSum{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:4px 12px}
 }
 #tradePreview.quickHistory [data-history-detail]{min-height:32px;margin-top:4px;color:var(--green);background:var(--surface);border-color:var(--outline)}
+#manualPreview [data-preview-modes]{display:flex;flex-wrap:wrap;gap:4px;padding:6px 12px}
+#manualPreview [data-preview-mode]{flex:1;min-height:34px;white-space:normal}
+#manualPreview [data-preview-mode][aria-pressed=true]{background:var(--leaf);border-color:var(--leaf);color:white}
+#manualPreview [data-tax-summary],#manualPreview [data-tax-figures]{display:none}
+@media screen{
+ #manualPreview[data-show-tax] [data-tax-summary]{display:block;background:var(--selected);padding:8px 12px;text-align:right}
+ #manualPreview[data-show-tax] [data-tax-figures]{display:flex;flex-wrap:wrap;gap:4px 14px;justify-content:flex-end;padding:6px 0;border-top:1px solid var(--line);margin-top:5px;font-variant-numeric:tabular-nums}
+ #manualPreview[data-show-tax] [data-tax-figures]>*{flex:auto;min-width:0;text-align:right;overflow-wrap:anywhere}
+}
+@media print{#manualPreview [data-preview-modes]{display:none!important}}
 #manualPreview [data-edit]>span{min-width:0;word-break:keep-all}
 #manualPreview [data-edit]>strong{flex:none;white-space:nowrap;text-align:right;font-variant-numeric:tabular-nums}
 @media screen and (max-width:480px){
@@ -2318,7 +2328,9 @@ body:has(#moneyDialog[open] #moneyClose[aria-keyshortcuts],#slipMemos[open] form
 #manualPreview [data-cash-change]{display:grid;gap:6px;padding:10px 12px}
 #manualPreview [data-cash-change] label{display:grid;grid-template-columns:90px minmax(0,1fr);align-items:center;margin:0}
 #manualPreview [data-cash-change] summary{color:#616c55;cursor:pointer}
+#manualPreview [data-cash-items]{min-width:0;overflow-wrap:anywhere}
 #manualPreview [data-cash-change] details label{margin:5px 0}
+#manualPreview [data-fill-card]{width:100%;white-space:normal;min-height:34px;margin-bottom:4px}
 #manualPreview [data-cash-change] input[aria-invalid=true]{border-color:#a6563c}
 #manualPreview [data-change-result][data-split]{display:flex;flex-wrap:wrap;gap:2px 12px}
 #manualPreview [data-change-result][data-split]>span{flex:1 0 calc(50% - 6px);white-space:nowrap}

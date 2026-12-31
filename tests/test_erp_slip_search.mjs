@@ -1880,7 +1880,7 @@ import {voucherTaxComparison,lineTaxComparison,blankTradeTaxes,blankTaxButtonHTM
   assert.deepEqual(voucherTaxComparison(1004n,101n),{truncate:100n,round:100n,vsTruncate:1n,vsRound:1n});
   assert.equal(voucherTaxComparison(999999999995n,0n).vsRound,-100000000000n);
 }
-import {manualReviewTotals,manualLineBreakdown,manualOrderRows,sortManualOrder,manualQuantityReview,manualQuantityParts,manualWarehouseSplits,manualStockProjections,manualLineHoldHints} from "../static/erp/ledger.js";
+import {manualReviewTotals,quickTaxReview,quickCardRemainder,manualLineBreakdown,manualOrderRows,sortManualOrder,manualQuantityReview,manualQuantityParts,manualWarehouseSplits,manualStockProjections,manualLineHoldHints} from "../static/erp/ledger.js";
 {
   const row=(price,entered)=>{
     const adjustment=roundItemGross(1,price,entered);
@@ -1888,6 +1888,21 @@ import {manualReviewTotals,manualLineBreakdown,manualOrderRows,sortManualOrder,m
   };
   const up=row(2961,296),down=row(2961,301);
   const check=manualReviewTotals([up,down]);
+  const upTax=quickTaxReview([up]);
+  assert.deepEqual(upTax,{before:296n,delta:3n,after:299n,exempt:0n});
+  assert.deepEqual(quickTaxReview([down]),{before:301n,delta:-2n,after:299n,exempt:0n});
+  const exempt={...row(4000,0),taxFree:true};
+  assert.deepEqual(quickTaxReview([up,down,exempt]),{before:597n,delta:1n,after:598n,exempt:4000n});
+  assert.deepEqual(quickTaxReview([up,row(2961,302)]),{before:598n,delta:0n,after:598n,exempt:0n});
+  assert.deepEqual(quickTaxReview([row(2961,294)]),{before:294n,delta:5n,after:299n,exempt:0n});
+  for(const item of [{...up,tax:null},{...up,tax:-1n},{...up,amount:null},{...up,tax:296n},
+      {...up,taxFree:true},{...up,adjustment:{...up.adjustment,delta:5}},
+      {...up,adjustment:{...up.adjustment,gross:3261}},{...up,adjustment:{...up.adjustment,before:3254}},
+      {...exempt,tax:10n},{...exempt,amount:4001n}]){
+    assert.equal(quickTaxReview([up,item]),null);
+  }
+  assert.equal(quickTaxReview([]),null);
+  console.log("PASS F9 tax review retains item-level changes, exempts and invalid rows without re-rounding totals");
   assert.equal(check.gross,6520n);
   assert.deepEqual(manualReviewTotals([down,up]),check);
   assert.match(check.html,/5,922원.*598원.*6,520원/);
@@ -6914,6 +6929,15 @@ assert.doesNotMatch(slipSaveKeys(true,false),/연속 저장/);
     assert.equal(allocation.cash,3000n);
     assert.equal(allocation.card,100n);
     assert.equal(allocation.balance,160n);
+    assert.equal(quickCardRemainder(allocation),260n);
+    assert.equal(quickCardRemainder(splitTender("3,257")),3n);
+    assert.equal(quickCardRemainder(splitTender("5000","5000")),3260n);
+    assert.equal(quickCardRemainder(quickCashSplit(1000000000000n,"1")),999999999999n);
+    for(const state of [splitTender("5000","2000","260"),splitTender("0"),splitTender(""),
+        splitTender("5000","1739"),splitTender("5000","2000","261"),quickCashSplit(1000000000010n,"1")]){
+      assert.equal(quickCardRemainder(state),null);
+    }
+    console.log("PASS F9 card preview uses only the outstanding balance and an eligible cash amount");
     assert.equal(splitTender("5000","1740").balance,0n);
     assert.equal(splitTender("5000","5000").cash,0n);
     assert.equal(splitTender("5000","5000","3260").balance,0n);
