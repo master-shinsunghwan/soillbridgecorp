@@ -4204,6 +4204,14 @@ import {slipLineTable,slipQuantities,slipColumns,slipPrintTitle,singlePrintItem,
   assert.deepEqual(slipSelection(sale,"out",[{direction:"out"},sale]),{index:1});
   assert.equal(slipSelection(sale,"",[]).reason,undefined);
   console.log("PASS hidden voucher reason reflects active direction after count or sort changes");
+  const original={id:71,ref:"SETTLE-1",direction:"credit",factor:1};
+  const reversal={...original,factor:-1};
+  for(const [selected,other] of [[original,reversal],[reversal,original]]){
+    assert.deepEqual(slipSelection(selected,"credit",[other,selected]),{index:1});
+    assert.equal(slipSelection(selected,"",[other]).index,-1);
+    assert.deepEqual(slipSelection(selected,"",[selected,other]),{index:0});
+  }
+  console.log("PASS same-number settlement and reversal remain distinct when filtering and restoring rows");
 }
 {
   const rows=[{code:"A",product:"팬",slip_note:"내부"},{code:"B",product:"팬"}];

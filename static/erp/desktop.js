@@ -2812,7 +2812,7 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
     const left=out.scrollLeft;
     const found=draw(submit);
     // An empty tab or unfinished limit has no selection to open. Remember the prior
-    // line until the user edits a search condition, resets or chooses another row.
+    // line until the user edits a query, resets or chooses another row.
     if(!shown.length){
       retainedEntry=entry;
       return;
@@ -2837,6 +2837,11 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
     }
     out.scrollLeft=left;
   }
+  // Native controls fire input before change. Keep the selected line alive
+  // for the redraw, including when the filter temporarily hides a reversal.
+  const refreshOnChange=new Set([fields.order,fields.count,fields.remember,fields.scope,
+    fields.linkedAccount,fields.refMode,fields.direction,fields.partyScope,
+    fields.priceScope,fields.includeReturns,fields.historyUnit]);
   form.oninput=e=>{
     if(!checkPeriod())return;
     if(productHistory&&e.target===fields.limit&&!e.isComposing){
@@ -2844,8 +2849,8 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
       redrawList();
       return;
     }
-    if([fields.order,fields.count,fields.remember,fields.scope].includes(e.target))return;
-    const entry=e.target===fields.limit||e.target===fields.direction&&(mode==="item"||historyFilters)?retainedEntry:null;
+    if(refreshOnChange.has(e.target))return;
+    const entry=e.target===fields.limit?retainedEntry:null;
     clearResults();
     retainedEntry=entry;
     summary.textContent="조건을 변경했습니다. 검색을 눌러 주세요.";
@@ -2875,9 +2880,7 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
       if(mode==="item"||historyFilters)saveItemOptions();
       else saveGeneralOptions();
     }
-    if(field===fields.direction&&(mode==="item"||historyFilters))redrawList();
-    else if([fields.linkedAccount,fields.refMode,fields.direction,fields.partyScope,fields.priceScope,fields.includeReturns,fields.historyUnit].includes(field))draw();
-    else if([fields.order,fields.count,fields.remember,fields.scope].includes(field))redrawList();
+    if(refreshOnChange.has(field))redrawList();
     if(field===fields.count&&!fields.limit.disabled)fields.limit.focus();
   };
   fields.limit.onkeydown=e=>{
