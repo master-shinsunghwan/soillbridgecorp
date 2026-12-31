@@ -217,7 +217,8 @@ export function menus(labels, navigate, refresh) {
 }
 function filterTree(){
   const q=$("treeSearch").value.trim().toLowerCase();
-  for (const el of $("tree").querySelectorAll("button")) el.hidden=!el.textContent.toLowerCase().includes(q);
+  for (const el of $("tree").querySelectorAll("button"))
+    el.hidden=!!q&&!el.textContent.toLowerCase().includes(q)&&!el.dataset.match?.includes(q);
   for (const d of $("tree").querySelectorAll("details")){
     if(q) d.open=!!d.querySelector("button:not([hidden])");
   }
@@ -508,6 +509,97 @@ function productTypeTree(data,v,types){
       ...(data.itemCategories?.rows||[]).map(c=>[String(c.code),c.name])]);
 }
 
+const moveLabels=[["name","코드 + 품목명"],["alias","코드 + 품목별칭"],["brand","코드 + 브랜드명"],["only","품목명만"]];
+const moveLabelSelect='<select data-move-label aria-label="물류내역 품목 표시">'+
+  moveLabels.map(([key,label])=>`<option value="${key}">${label}</option>`).join("")+"</select>";
+
+// Display names are never lookup keys. Retain a warehouse on every row and
+// disambiguate homonyms in the same warehouse even in the compact view.
+export function movementItemRows(data,mode){
+  const profiles=new Map((data.itemProfiles||[]).map(p=>[p.code,p]));
+  const names=new Set(),duplicates=new Set();
+  const key=s=>s.name+"\0"+s.warehouse;
+  if(mode==="only")for(const s of data.stock){
+    if(names.has(key(s)))duplicates.add(key(s));
+    names.add(key(s));
+  }
+  return data.stock.map(s=>{
+    const p=profiles.get(s.code),alias=p?.alias?.trim(),brand=p?.brand?.trim();
+    const value=(mode==="alias"?alias:mode==="brand"?brand:"")||s.name;
+    const label=mode==="only"&&!duplicates.has(key(s))?value:s.code+" · "+value;
+    const title=s.code+" · "+s.name+" · "+s.warehouse;
+    return {id:s.id,text:label+" · "+s.warehouse,title,
+      search:[title,alias,brand].filter(Boolean).join(" ").toLowerCase()};
+  });
+}
+
+function bindMovementItems(box,data,v){
+  const select=box.querySelector("[data-move-label]");
+  select.value=v.moveLabel||"name";
+  const render=()=>{
+    box.querySelector("[data-move-rows]").innerHTML=movementItemRows(data,select.value).map(row=>
+      `<button data-route="moves" data-task="moveSku" data-value="${esc(row.id)}" data-match="${esc(row.search)}"
+        title="${esc(row.title)}" ${v.exactStock===row.id?'class="active" aria-current="true"':""}>${esc(row.text)}</button>`
+    ).join("")||"<small>등록된 품목 없음</small>";
+  };
+  render();
+  select.onchange=()=>{v.moveLabel=select.value;render();filterTree();};
+}
+
+export function movementItemsDialog(data,v,navigate){
+  const modal=document.createElement("dialog");
+  modal.id="movementItems";
+  modal.setAttribute("aria-labelledby","movementItemsTitle");
+  modal.innerHTML='<h2 id="movementItemsTitle">품목별 물류내역</h2>'+
+    '<input type="search" placeholder="코드 · 품목명 · 품목별칭 · 브랜드 · 창고" aria-label="물류 품목 검색">'+
+    moveLabelSelect+'<div data-move-rows></div>'+
+    '<div class="buttons"><button data-all>전체 품목</button><button data-close-items>닫기</button></div>';
+  const search=modal.querySelector("input"),select=modal.querySelector("select"),list=modal.querySelector("[data-move-rows]");
+  select.value=v.moveLabel||"name";
+  let rows=movementItemRows(data,select.value);
+  function render(){
+    const q=search.value.trim().toLowerCase();
+    list.innerHTML=rows.filter(r=>r.search.includes(q)||r.text.toLowerCase().includes(q)).map(row=>
+      `<button data-pick="${esc(row.id)}" title="${esc(row.title)}" ${row.id===v.exactStock?'aria-current="true"':""}>${esc(row.text)}</button>`
+    ).join("")||"<p>일치하는 품목이 없습니다.</p>";
+    list.scrollTop=0;
+  }
+  function pick(id){
+    v.moveLabel=select.value;
+    modal.close();
+    navigate("moves","moveSku",id);
+    $("moveItemOpen")?.focus({preventScroll:true});
+  }
+  list.onclick=e=>{
+    const button=e.target.closest("[data-pick]");
+    if(button)pick(button.dataset.pick);
+  };
+  select.onchange=()=>{rows=movementItemRows(data,select.value);render();};
+  bindSearchInput(search,render);
+  bindLookupSteps(search,list,"[data-pick]",()=>false);
+  modal.addEventListener("keydown",e=>{
+    if(e.isComposing||e.keyCode===229||e.repeat)return;
+    if(e.key==="Escape"){
+      e.preventDefault();
+      modal.close();
+      return;
+    }
+    if(e.target!==search||e.key!=="Enter")return;
+    e.preventDefault();
+    render();
+    const hits=list.querySelectorAll("button");
+    if(hits.length===1)pick(hits[0].dataset.pick);
+    else hits[0]?.focus();
+  });
+  modal.querySelector("[data-all]").onclick=()=>pick("");
+  modal.querySelector("[data-close-items]").onclick=()=>modal.close();
+  modal.onclose=()=>modal.remove();
+  render();
+  document.body.append(modal);
+  modal.showModal();
+  search.focus();
+}
+
 export function tree(data,mode,v,labels,warehouses,types=[],navigate){
   const box=$("tree");
   if(box.dataset.mode!==mode)$("treeSearch").value="";
@@ -551,17 +643,21 @@ export function tree(data,mode,v,labels,warehouses,types=[],navigate){
       route("통장 대조","cash","bank")+route("정산 대조","ledger","compare");
     bindDiscardedLookup(box);
   }else{
+    const itemBranch=mode==="moves"&&!v.losses&&!v.transfers;
     const movementBranch=(title,task,options)=>`<details><summary>${title}</summary>`+
       options.map(([key,label])=>`<button data-route="moves" data-task="${task}" data-value="${esc(key)}">${esc(label)}</button>`).join("")+
       (options.length?"":"<small>최근 수불내역 없음</small>")+"</details>";
     const parties=new Map(data.moves.filter(m=>m.party_id).map(m=>[m.party_id,m.party+" · "+m.party_code]));
     box.innerHTML=(mode==="products"?productTypeTree(data,v,types):"")+(labels.moves?dates("moves")+
-      movementBranch("품목별 물류내역","moveSku",data.stock.map(s=>[s.id,s.code+" · "+s.name+" · "+s.warehouse]))+
+      (itemBranch?`<details ${v.exactStock?"open":""}><summary>품목별 물류내역</summary>`+
+        moveLabelSelect+'<div data-move-rows></div></details>':
+      movementBranch("품목별 물류내역","moveSku",data.stock.map(s=>[s.id,s.code+" · "+s.name+" · "+s.warehouse])))+
       movementBranch("거래처별 물류내역","moveParty",[...parties])+
       '<button data-route="moves" data-task="losses">분실폐기장</button>':"")+
       [["products","품목관리 대장"],["stock","재고관리"],["holds","업체별 홀딩"],["orders","주문·출고"]]
       .filter(([tab])=>labels[tab]).map(([tab,title])=>`<button data-route="${tab}" class="${tab===mode?"active":""}">${title}</button>`).join("")+
       (labels.stock?"<h3>창고별 조회</h3>"+["",...warehouses].map(w=>`<button data-wh="${esc(w)}" class="${v.warehouse===w?"active":""}">${esc(w||"전체 창고")}</button>`).join(""):"");
+    if(itemBranch&&labels.moves)bindMovementItems(box,data,v);
   }
   filterTree();
 }
@@ -4753,6 +4849,41 @@ export function journalDateTarget(source,current,from,to){
 }
 
 export function findJournalDate(v,source,apply,scope=""){
+  const listId=scope?"finList":"dayList";
+  // An empty filtered ledger may still remember a previous ID.
+  const current=$(listId)?.querySelector("tr.selected,.cards .active")?journalDateRow(source,v):null;
+  const counts=journalDateCounts(source,Boolean(scope));
+  const status=scope&&v.drafts?"초안":"확정";
+  let message=scope?scope+" · 날짜를 선택하면 검색 조건을 초기화합니다.":"확정 거래일을 선택하면 해당 날짜로 이동합니다.";
+  if(!scope&&(v.query||Object.values(v.filters||{}).some(Boolean)))message+=" · 조회하면 검색 조건을 초기화합니다.";
+  openDateSearch(v,counts,current?.effective_on,message,count=>
+    status+" "+fmt(count.vouchers)+"건"+(count.lines!==count.vouchers?" · 상세 "+fmt(count.lines)+"행":""),
+    status+" 거래가 없습니다.",selectDate);
+  function selectDate(from,to,period){
+    const selected=journalDateTarget(source,current,from,to);
+    Object.assign(v,{from,to,scroll:0,query:"",filters:{},id:selected?.id??null,factor:selected?.factor});
+    if(!scope)v.period=period;
+    apply();
+    // Applying a date replaces the dialog opener and both lists. Keep arrow
+    // navigation on the rendered row (a card on narrow ledgers).
+    const target=$(listId);
+    const row=target&&selectedLedgerRow(target);
+    if(row&&(!selected||v.id===selected.id&&v.factor===selected.factor)){
+      row.focus({preventScroll:true});
+      alignLedgerSelection(target);
+      v.scroll=target.scrollTop;
+    }else{
+      (scope?document.querySelector('[data-fin="findDate"]'):$("dayPick"))?.focus();
+    }
+  }
+}
+
+export function findMovementDate(v,counts,anchor,scope,apply){
+  openDateSearch(v,counts,anchor,scope+" · 최근 수불 500건 범위 · 품목·창고와 거래처는 유지하고 검색어와 열 필터는 초기화합니다.",
+    count=>"수불 "+fmt(count)+"건","해당 조건의 수불내역이 없습니다.",apply);
+}
+
+function openDateSearch(v,counts,selectedDate,message,formatCount,empty,apply){
   if(document.querySelector("dialog[open]"))return;
   const modal=document.createElement("dialog"),today=dateKst();
   modal.className="ledgerPicker";
@@ -4764,16 +4895,14 @@ export function findJournalDate(v,source,apply,scope=""){
     </div>
     <div class="buttons"><button type="button" data-period="today">오늘</button><button type="button" data-period="last">지난달</button>
       <button type="button" data-period="month">이번 달</button><button type="button" data-period="all">전체 기간</button></div>
-    <p role="status">${scope?esc(scope)+" · 날짜를 선택하면 검색 조건을 초기화합니다.":"확정 거래일을 선택하면 해당 날짜로 이동합니다."}</p>
+    <p role="status">${esc(message)}</p>
     <div class="pickerList"></div>
     <div class="buttons"><button type="button" data-close>닫기</button><button type="submit" class="primary">기간 조회</button></div>
     </form>`;
   const form=modal.querySelector("form"),f=form.elements;
   f.start.value=v.from||"";f.end.value=v.to||"";
-  const counts=journalDateCounts(source,Boolean(scope));
-  const status=scope&&v.drafts?"초안":"확정";
   modal.querySelector(".pickerList").innerHTML=[...counts].sort(([a],[b])=>b.localeCompare(a)).map(([date,count])=>
-    `<button type="button" data-date="${esc(date)}">${esc(date)}<span>${status} ${fmt(count.vouchers)}건${count.lines!==count.vouchers?" · 상세 "+fmt(count.lines)+"행":""}</span></button>`).join("")||status+" 거래가 없습니다.";
+    `<button type="button" data-date="${esc(date)}">${esc(date)}<span>${esc(formatCount(count))}</span></button>`).join("")||esc(empty);
   const list=modal.querySelector(".pickerList");
   const days=Array.from(list.querySelectorAll("button[data-date]"));
   if(days.length){
@@ -4797,11 +4926,8 @@ export function findJournalDate(v,source,apply,scope=""){
     form.addEventListener("input",updateLinks);
     updateLinks();
   }
-  const listId=scope?"finList":"dayList";
-  // An empty filtered ledger may still remember a previous ID.
-  const current=$(listId)?.querySelector("tr.selected,.cards .active")?journalDateRow(source,v):null;
   if(days.length){
-    const anchor=current?.effective_on||(v.from===v.to?v.from:null);
+    const anchor=selectedDate||(v.from===v.to?v.from:null);
     let active=days.find(button=>button.dataset.date===anchor)||days[0];
     for(const button of days)button.tabIndex=button===active?0:-1;
     active.autofocus=true;
@@ -4820,7 +4946,6 @@ export function findJournalDate(v,source,apply,scope=""){
     modal.querySelector("[role=status]").textContent+=" ↑↓ 이동 · Home 최신 · End 가장 오래된 날 · Enter 선택";
   }
   const hint=modal.querySelector("[role=status]");
-  if(!scope&&(v.query||Object.values(v.filters||{}).some(Boolean)))hint.textContent+=" · 조회하면 검색 조건을 초기화합니다.";
   const instruction=hint.textContent;
   form.addEventListener("input",()=>{
     if(f.end.hasAttribute("aria-invalid")){
@@ -4836,21 +4961,7 @@ export function findJournalDate(v,source,apply,scope=""){
       return;
     }
     modal.close();
-    const selected=journalDateTarget(source,current,from,to);
-    Object.assign(v,{from,to,scroll:0,query:"",filters:{},id:selected?.id??null,factor:selected?.factor});
-    if(!scope)v.period=period;
-    apply();
-    // Applying a date replaces the dialog opener and both lists. Keep arrow
-    // navigation on the rendered row (a card on narrow ledgers).
-    const target=$(listId);
-    const row=target&&selectedLedgerRow(target);
-    if(row&&(!selected||v.id===selected.id&&v.factor===selected.factor)){
-      row.focus({preventScroll:true});
-      alignLedgerSelection(target);
-      v.scroll=target.scrollTop;
-    }else{
-      (scope?document.querySelector('[data-fin="findDate"]'):$("dayPick"))?.focus();
-    }
+    apply(from,to,period);
   }
   form.onclick=e=>{
     const button=e.target.closest("button");

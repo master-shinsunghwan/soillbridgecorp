@@ -4,7 +4,7 @@ import {orderInputLimit,checkedInventoryHolds,ledgerUI,setParentVouchers,ledgerE
 import {alignLedgerSelection,menus,tree,daybook,journalActionKey,focusJournalTree,setPeriod,bindSearchInput,bindColumns,columnRow,matchesColumns,slipSearch,productPrint,productTypeMatch,itemReport,checkedPartyBalances,productAliasIndex,productAliases,productBrandMatch,productCatalogMatch,openBookFavorites,ledgerMatcher,bindLookupSteps} from "./desktop.js";
 import {componentPreview,componentFulfilment,orderVouchers,voucherReview,journalVoucherReview,sortVoucherReview,voucherAmounts,shippingState,orderMatches,orderRowSearch,transferRowSearch,orderStatus,orderStateMarkup,orderReturnLimit,reviewedOrderReturn,sortOrderRows,copyOrder,
   movementPostingTone,movementPreferences,movementScope,movementPrintRows,movementFields,movementField,movementSortFields,movementSort,isMovementPrice,movementMeasure} from "./stock.js";
-import {rankPreview,gradeSettingsDialog,suggestedGrades,productLeadFields,productColumnOrder,movementColumnOrder,bindMovementColumns} from "./desktop.js";
+import {rankPreview,gradeSettingsDialog,suggestedGrades,productLeadFields,productColumnOrder,movementItemsDialog,findMovementDate,movementColumnOrder,bindMovementColumns} from "./desktop.js";
 import {stockReport,journalReceipt,journalStatements,statement,statementStatusLookup,compareStatements} from "./reports.js";
 import {orderImport} from "./order-import.js";
 import {holdRetry, openReports, signals, signalMatch, holdLabel, levelLabel, updateTime, downloadStockSheet, openingDialog, openingBatch, warehouseDialog, warehouseReport, categoryDialog, forecastDialog, productDisplayFields} from "./stock.js";
@@ -210,17 +210,19 @@ function navigate(tab,task,value,factor=1,ledgerStockId=null){
     return go(tab);
   }
   if(tab==="moves"&&["transfers","losses","allMoves"].includes(task))return go(tab,"",task);
-  if(tab==="moves"&&(task==="moveParty"||task==="moveSku"))state.transfers=state.losses=false;
   if(task==="date"){
     setPeriod(state,value);
     state.warehouse="";state.exactStock=null;state.moveParty="";
   }
-  if(task==="moveParty"||task==="moveSku"){
-    setPeriod(state,"2");
-    state.moveParty=task==="moveParty"?value:"";
-    state.exactStock=task==="moveSku"?value:null;
-    state.query=task==="moveSku"?stockById.get(value)?.code||"":db.parties.find(p=>p.id===value)?.code||"";
-    state.warehouse=task==="moveSku"?stockById.get(value)?.warehouse||"":"";
+  if(tab==="moves"&&(task==="moveParty"||task==="moveSku")){
+    const keep=active==="moves"&&!state.transfers&&!state.losses;
+    const stock=stockById.get(task==="moveSku"?value:keep?state.exactStock:null);
+    if(task==="moveSku"&&value&&!stock)return;
+    if(!keep)setPeriod(state,"2");
+    Object.assign(state,{transfers:false,losses:false,filters:{},id:null,scroll:0,printSelection:null,
+      moveParty:task==="moveParty"?value:keep?state.moveParty:"",
+      exactStock:stock?.id||null,warehouse:stock?.warehouse||"",
+      query:stock?.code||(task==="moveParty"?db.parties.find(p=>p.id===value)?.code||"":"")});
   }
   if(task==="scope"||task==="drafts"){
     Object.assign(state,{scope:value||"",query:"",drafts:task==="drafts",filters:{},from:"",to:"",scroll:0});
@@ -711,6 +713,50 @@ function drawFilteredList(){
     view().scroll=list.scrollTop;
   }
 }
+function bindMovementHeading(v){
+  const title=$("title");
+  title.textContent=labels.moves;
+  if(v.transfers||v.losses)return;
+  const stock=stockById.get(v.exactStock),party=db.parties.find(p=>p.id===v.moveParty);
+  const profile=stock&&profileOf(stock);
+  const product=stock?[stock.code,stock.name,profile.alias,profile.brand].filter(Boolean).join(" · "):"";
+  const partner=party?party.name+" · "+party.code:"";
+  const period=v.from&&v.from===v.to?v.from:v.from||v.to?(v.from||"처음")+" ~ "+(v.to||"현재"):"전체 기간";
+  const heading=document.createElement("button");
+  heading.id="moveHeading";
+  const base=document.createElement("span");
+  base.className="moveBase";
+  base.textContent=labels.moves+" · ";
+  heading.append(base,product||partner||period);
+  heading.title=heading.textContent+" · "+(stock?"품목 선택":party?"거래처 선택":"자료일자 찾기");
+  heading.setAttribute("aria-label",heading.title);
+  title.replaceChildren(heading);
+  const dates=$("moveDatePick");
+  dates.onclick=()=>{
+    const counts=new Map();
+    for(const row of db.moves){
+      if(v.exactStock&&row.stock_id!==v.exactStock)continue;
+      if(v.warehouse&&stockById.get(row.stock_id)?.warehouse!==v.warehouse)continue;
+      if(v.moveParty&&row.party_id!==v.moveParty)continue;
+      const day=kst(row.created_at).slice(0,10);
+      counts.set(day,(counts.get(day)||0)+1);
+    }
+    const scope=[product,v.warehouse,partner].filter(Boolean).join(" · ")||"전체 수불";
+    findMovementDate(v,counts,selected&&kst(selected.created_at).slice(0,10),scope,(from,to,period)=>{
+      Object.assign(v,{from,to,period,scroll:0,id:null,filters:{},query:stock?.code||"",printSelection:null});
+      draw();
+      $("moveDatePick")?.focus({preventScroll:true});
+    });
+  };
+  heading.onclick=()=>{
+    const select=$("movePartner");
+    if(stock)$("moveItemOpen").click();
+    else if(party&&select){
+      select.focus();
+      try{select.showPicker?.();}catch{}
+    }else dates.click();
+  };
+}
 function draw(){
   const v=view(), warehouses=[...new Set(db.stock.map(s=>s.warehouse))];
   if(active==="products"&&v.productLead===undefined){
@@ -1080,6 +1126,12 @@ function draw(){
     $("moveTo").onchange=e=>{v.to=e.target.value;v.period="2";draw();};
     $("commands").insertAdjacentHTML("afterbegin",`<select id="moveScope" aria-label="수불 구분"><option value="all">전체 수불</option><option value="transfer">창고이동내역</option><option value="losses">분실폐기장</option></select>`);
     $("moveScope").value=v.transfers?"transfer":v.losses?"losses":"all";
+    if(!v.transfers&&!v.losses){
+      $("commands").insertAdjacentHTML("beforeend",button("품목별 조회",'id="moveItemOpen" aria-haspopup="dialog"'));
+      $("moveItemOpen").onclick=()=>movementItemsDialog(db,v,navigate);
+      $("commands").insertAdjacentHTML("beforeend",button("자료일자 찾기",'id="moveDatePick" aria-haspopup="dialog"'));
+    }
+    bindMovementHeading(v);
     $("commands").insertAdjacentHTML("beforeend",button("물류거래내역",'id="movementReport"'));
     $("movementReport").onclick=()=>movementReport(v,warehouses);
     $("moveScope").onchange=e=>{

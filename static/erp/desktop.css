@@ -117,6 +117,22 @@ body:has(#daybook:not([hidden])) #moneyTitle{position:sticky;top:0;z-index:1}
 #dayList tr.selected td{background:var(--leaf);color:white}
 #tree button[hidden]{display:none}
 #treeFindBook[hidden]{display:none}
+#title:has(#moveHeading){min-width:0;overflow:hidden}
+header:has(#moveHeading)>button{flex:none}
+@media(max-width:760px){
+ #moveHeading{font-size:14px}
+ #moveHeading .moveBase{display:none}
+}
+#moveHeading{display:block;max-width:100%;font:inherit;color:inherit;background:none;border:0;padding:0;text-align:left;text-decoration:underline;text-underline-offset:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#tree [data-move-label]{width:calc(100% - 12px);margin:4px 6px;font-size:inherit;padding:3px}
+#tree [data-move-rows] button{padding-left:16px;white-space:normal;overflow-wrap:anywhere}
+#movementItems h2{margin:14px 16px;font-size:16px}
+#movementItems :is(input,select){display:block;margin:0 16px 8px;width:calc(100% - 32px)}
+#movementItems [data-move-rows]{margin:0 16px 12px;max-height:46dvh;overflow:auto;border:1px solid var(--line)}
+#movementItems [data-pick]{display:block;width:100%;text-align:left;white-space:normal;overflow-wrap:anywhere;border:0;border-bottom:1px solid var(--line);border-radius:0;padding:10px}
+#movementItems [data-pick]:is([aria-current],:hover,:focus){background:var(--selected);color:var(--green)}
+#movementItems p{margin:12px}
+#movementItems .buttons{justify-content:space-between}
 #commands #movePartner{min-width:0;max-width:min(240px,100%)}
 #commands #productBrand{min-width:0;max-width:min(200px,100%)}
 #list th[draggable="true"]{cursor:grab}

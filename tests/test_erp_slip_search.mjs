@@ -1162,7 +1162,25 @@ import {productBrandMatch,productCatalogMatch} from "../static/erp/desktop.js";
   assert.ok(productBrandMatch("empty","brand:empty"));
   console.log("PASS exact brand filter and unassigned items");
 }
-import {productColumnOrder,movementColumnOrder,moveColumn,columnRow} from "../static/erp/desktop.js";
+import {movementItemRows,productColumnOrder,movementColumnOrder,moveColumn,columnRow} from "../static/erp/desktop.js";
+{
+  const data={stock:[
+    {id:"a1",code:"PAN",name:"팬",warehouse:"본창고"},
+    {id:"a2",code:"PAN",name:"팬",warehouse:"외부"},
+    {id:"b",code:"PAN-2",name:"팬",warehouse:"본창고"}
+  ],itemProfiles:[{code:"PAN",alias:"출고용 <팬>",brand:"브랜드",purchase_price:12345},
+    {code:"PAN-2",alias:" ",brand:"",purchase_price:56789}]};
+  const rows=movementItemRows(data,"alias");
+  assert.deepEqual(rows.map(r=>r.id),["a1","a2","b"]);
+  assert.deepEqual(rows.map(r=>r.text),["PAN · 출고용 <팬> · 본창고","PAN · 출고용 <팬> · 외부","PAN-2 · 팬 · 본창고"]);
+  assert.deepEqual(movementItemRows(data,"only").map(r=>r.text),["PAN · 팬 · 본창고","팬 · 외부","PAN-2 · 팬 · 본창고"]);
+  assert.equal(movementItemRows(data,"brand")[0].text,"PAN · 브랜드 · 본창고");
+  assert.equal(movementItemRows(data,"purchase_price")[0].text,"PAN · 팬 · 본창고");
+  assert.ok(rows[1].search.includes("브랜드")&&rows[1].search.includes("pan"));
+  assert.doesNotMatch(JSON.stringify(rows),/12345|56789/);
+  assert.deepEqual(movementItemRows({stock:[]},"name"),[]);
+  console.log("PASS movement item labels preserve stock IDs and distinguish same-name products");
+}
 {
   const base=Object.freeze([0,1,2,3]);
   const locked=Object.freeze([1]);
