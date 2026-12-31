@@ -2204,15 +2204,25 @@ export function cashDateLimit(opening="",original="",label="원거래일",lastUn
 
 // remaining already reflects every posted allocation. Explain it without
 // counting a return's unallocated credit or a pending draft twice.
+function settlementPartLabel(source,entry){
+  if(!source.cost_type||entry.kind!==source.kind+"_return")return kinds[entry.kind];
+  const charge=historyCharge(entry,new Map([[source.id,source]]));
+  return charge?charge+" 감액":"";
+}
+
 function settlementParts(row,entries,state,expected){
-  const sale=row.kind==="sale",cash=sale?"receipt":"payment";
+  const cash=row.kind==="sale"?"receipt":"payment";
   const parts=new Map([[cash,0n],[row.kind+"_return",0n],[row.kind+"_credit",0n]]);
+  const labels=new Map();
   for(const e of entries){
     if(e.target_id!==row.id||e.state!==state||e.reversal_id||!parts.has(e.kind))continue;
+    const label=settlementPartLabel(row,e);
+    if(!label)return [];
+    labels.set(e.kind,label);
     parts.set(e.kind,parts.get(e.kind)+BigInt(e.gross)-BigInt(e.credit_amount||0));
   }
   if([...parts.values()].reduce((a,b)=>a+b,0n)!==expected)return [];
-  return [...parts].filter(([,amount])=>amount>0n);
+  return [...parts].filter(([,amount])=>amount>0n).map(([kind,amount])=>[labels.get(kind),amount]);
 }
 
 function draftAllocations(rows){
@@ -2229,7 +2239,7 @@ export function returnDraftHint(row,entries,pending){
   if(!(pending>0n)||row.remaining==null)return "";
   const amount=BigInt(pending),free=BigInt(row.remaining)-amount;
   const parts=settlementParts(row,entries,"draft",amount);
-  const detail=parts.map(([kind,value])=>kinds[kind]+" "+money(value)+"원").join(" / ");
+  const detail=parts.map(([label,value])=>label+" "+money(value)+"원").join(" / ");
   const action=row.kind==="sale"?"수금":"지급";
   return (detail||"미확정 차감 "+money(amount)+"원")+" · "+(free<0n?
     "초안이 미결액을 "+money(-free)+"원 초과합니다. 초안을 확인하세요.":
@@ -2262,7 +2272,9 @@ export function settlementDraftLines(row,entries,books,html=false){
     if(!net)continue;
     total+=net;
     const book=e.book_id&&(books.find(b=>b.id===e.book_id)?.name||"장부 확인 필요");
-    const label=[e.trade_date,kinds[e.kind],recentVoucherLabel(e),book].filter(Boolean).join(" · ");
+    const action=settlementPartLabel(row,e);
+    if(!action)return [];
+    const label=[e.trade_date,action,recentVoucherLabel(e),book].filter(Boolean).join(" · ");
     lines.push((html?esc(label):label)+" · 미결 차감 "+(html?amountHTML(net,true):money(net)+"원"));
   }
   return total===BigInt(row.draft)?lines:[];
@@ -2282,8 +2294,8 @@ export function settlementBreakdown(row,entries){
   const pending=row.draft>0n?settlementParts(row,entries,"draft",BigInt(row.draft)):[];
   const text=[originalTotalLabel(row)];
   if(applied&&!posted.length)text.push("확정 차감 합계 "+money(applied)+"원");
-  for(const [kind,value] of posted)text.push("확정 "+kinds[kind]+" "+money(value)+"원");
-  if(pending.length)text.push("초안 제외 내역 "+pending.map(([kind,value])=>kinds[kind]+" "+money(value)+"원").join(" / "));
+  for(const [label,value] of posted)text.push("확정 "+label+" "+money(value)+"원");
+  if(pending.length)text.push("초안 제외 내역 "+pending.map(([label,value])=>label+" "+money(value)+"원").join(" / "));
   const amounts=[row.gross,row.remaining,row.free,row.draft||null,applied||null,
     ...posted.map(([,amount])=>amount),...pending.map(([,amount])=>amount)];
   return {text:text.join(" · "),terms:originalAmountTerms(...amounts)};
@@ -2693,7 +2705,7 @@ export function voucherAppliedDetails(lines,entries){
     const applied=BigInt(line.gross)-BigInt(line.remaining);
     if(!applied)continue;
     const parts=settlementParts(line,byTarget.get(line.id),"posted",applied);
-    if(parts.length)details.set(line.id,parts.map(([kind,value])=>kinds[kind]+" "+money(value)+"원").join(" / "));
+    if(parts.length)details.set(line.id,parts.map(([label,value])=>label+" "+money(value)+"원").join(" / "));
   }
   return details;
 }
@@ -2798,6 +2810,29 @@ export function originalAmountTerms(...amounts){
   return amounts.filter(value=>value!=null).flatMap(value=>[String(value),money(value)+"원"]);
 }
 
+
+export function originalChargeTerms(row){
+  const charge=returnCharge(row);
+  return charge?tradeSearchNames("",charge):[];
+}
+
+export function returnPickerStatus(matches,scoped){
+  if(!scoped.length)return "선택한 거래처의 원전표가 없습니다. 거래처 조건을 확인하세요.";
+  if(!matches.length)return "검색 결과가 없습니다. 검색어를 지우면 원전표를 다시 볼 수 있습니다.";
+  let items=0,charges=0,itemDates=0,chargeDates=0;
+  for(const {entry,blocked,dateIssue} of matches){
+    if(blocked)continue;
+    if(entry.cost_type){
+      if(dateIssue)chargeDates++;
+      else charges++;
+    }else if(dateIssue)itemDates++;
+    else items++;
+  }
+  const excluded=returnExclusions(matches);
+  return [items&&"반품 가능 "+items+"건",charges&&"감액 가능 "+charges+"건",
+    itemDates&&"반품일 확인 "+itemDates+"건",chargeDates&&"감액일 확인 "+chargeDates+"건",
+    excluded||(!itemDates&&!chargeDates&&"완납 전표도 선택할 수 있습니다.")].filter(Boolean).join(" · ");
+}
 
 export function returnExclusions(candidates){
   const counts=new Map();
@@ -13736,7 +13771,11 @@ export function returnPickerReview(db,quickDay,journalDay,today,recoveries,prefe
       min=dates.min;
       reason=dates.reason;
     }
-    if(day<min)return "반품일 "+day+"은 "+reason+" "+min+"보다 이릅니다. "+reason+" 당일 또는 이후로 입력하세요.";
+    if(day<min){
+      const charge=returnCharge(row);
+      if(charge)return charge+" 감액일 "+day+" 입력 불가 · "+reason+" "+min+" 당일 또는 이후로 입력하세요.";
+      return "반품일 "+day+"은 "+reason+" "+min+"보다 이릅니다. "+reason+" 당일 또는 이후로 입력하세요.";
+    }
     return tradeDateReview(closed.get(row.party_id),row.party_id,row.kind+"_return",day).warning;
   };
 }
@@ -20060,7 +20099,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       const basis=settlementBreakdown(r,linked);
       const amounts={합계:r.gross,미결:r.remaining,초안:r.draft??0n,가능:limit};
       return {entry:searchEntry(r),skuCode:skuCodes.get(r.sku_id),option:[r.id,label],amounts,movementLine:journalMovementLine(r,movementById),
-        search:[label,r.reference,r.memo,...internalSearchValues(r),appliedPrivateName(r,false),basis.text,...basis.terms,...scheduleFor(r).terms]};
+        search:[label,...originalChargeTerms(r),r.reference,r.memo,...internalSearchValues(r),appliedPrivateName(r,false),basis.text,...basis.terms,...scheduleFor(r).terms]};
     });
     // Allow searching by order and line to explain the exclusion without
     // offering a selectable option or quoting a payable balance.
@@ -20133,24 +20172,20 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       if(balance)Object.assign(quantities,{잔여공급가:balance.supply,잔여세액:balance.tax,잔여합계:balance.total});
       const warehouse=hasManualWarehouse(e)?warehouses.get(e.manual_stock_id):null;
       const reason=blocked(e),dateIssue=reason?"":dateReview(e);
-      return {entry:searchEntry(e),dateIssue,skuCode:skuCodes.get(e.sku_id),option:[e.id,(dateIssue?"반품일 확인 · ":"")+label],quantities,warehouse,stockSource:stockSource(e),movementLine:journalMovementLine(e,movementById),
-        search:[label,e.reference,e.memo,...internalSearchValues(e),appliedPrivateName(e,false),...scheduleFor(e).terms,
+      return {entry:searchEntry(e),dateIssue,skuCode:skuCodes.get(e.sku_id),option:[e.id,(dateIssue?(e.cost_type?"감액일 확인 · ":"반품일 확인 · "):"")+label],quantities,warehouse,stockSource:stockSource(e),movementLine:journalMovementLine(e,movementById),
+        search:[label,...originalChargeTerms(e),e.reference,e.memo,...internalSearchValues(e),appliedPrivateName(e,false),...scheduleFor(e).terms,
         ...(returns.get(e.id)||[]).map(({row})=>row.reference),
         ...originalAmountTerms(e.price,e.gross,left>0&&left<e.quantity?balance?.total:undefined)],blocked:reason};
     });
     showOriginals({op:"pickOriginal",kind,quickDay,preferredRecovery:restore?.preferredRecovery},kinds[kind]+" · 원전표 선택",candidates,(f,info,id,scoped)=>{
       const matches=scoped.filter(returnLookup(f.lookup.value));
       const options=matches.filter(c=>!c.blocked).map(c=>c.option);
-      const checkDates=matches.filter(c=>c.dateIssue).length,excluded=returnExclusions(matches);
       f.original.innerHTML='<option value="">선택</option>'+opts(originalOptions(options,entries,f.originalOrder.value),id);
       const current=entries.get(f.original.value);
       info.textContent=current?[current.party_code,recentVoucherLabel(current),products.get(current.sku_id),freight.has(current.id)?"":current.memo,
         currentSpecs.get(current.sku_id),
         source(current),!current.cost_type&&"원수량 "+money(current.quantity),room(current),pendingLabel(current)].filter(Boolean).join(" · "):
-        !scoped.length?"선택한 거래처의 원전표가 없습니다. 거래처 조건을 확인하세요.":
-        !matches.length?"검색 결과가 없습니다. 검색어를 지우면 반품 가능한 전표를 볼 수 있습니다.":
-        checkDates?["잔여 수량이 있는 전표 "+options.length+"건","반품일 확인 "+checkDates+"건",excluded].filter(Boolean).join(" · "):
-        "반품 가능 "+options.length+"건 · "+(excluded||"완납 전표도 선택할 수 있습니다.");
+        returnPickerStatus(matches,scoped);
       if(current){
         const issue=matches.find(c=>c.entry.id===current.id)?.dateIssue;
         if(issue){
@@ -20202,6 +20237,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         }
       }
       if(restore?.availabilityChange&&!restore.sourceChanged&&!restore.recoveryChanged&&
+          !matches.some(c=>c.entry.id===restore.id&&c.blocked===restore.availabilityChange)&&
           (current?current.id===restore.id:f.lookup.value===restore.query))
         info.prepend(restore.availabilityChange+" · ");
     },selected?.id,returns,restore);
@@ -20264,7 +20300,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     $("moneyTitle").textContent=title+(request.quickDay?" · "+request.quickDay:"");
     $("moneyFields").innerHTML='<label class="slipNote">원전표 검색 (F12)<input type="search" name="lookup" aria-keyshortcuts="F12" autocomplete="off" placeholder="전표 · 거래처 · 품목 · 주문번호 · 주문행"></label>'+
       '<small>검색어를 띄어 쓰고 Enter 또는 ↓를 누르면 결과로 이동합니다. 한 건이면 선택 후 내용을 보여줍니다.</small>'+
-      '<details class="originalHelp"><summary>검색 조건과 예시</summary><small>정확히 찾으려면 대소문자를 구분해 거래처코드:S1 품목코드:PAN 전표번호:SB-01처럼 입력하세요. 다품목은 전표행:2 또는 엑셀의 전표행번호:SB-01-02, 발주모아는 주문번호:SO-01 주문행:ROW-10으로 좁힐 수 있습니다. 주문번호만 입력하면 연결된 택배비도 표시합니다. 주문행을 지정하면 품목만 표시합니다. '+
+      '<details class="originalHelp"><summary>검색 조건과 예시</summary><small>정확히 찾으려면 대소문자를 구분해 거래처코드:S1 품목코드:PAN 전표번호:SB-01처럼 입력하세요. 다품목은 전표행:2 또는 엑셀의 전표행번호:SB-01-02, 발주모아는 주문번호:SO-01 주문행:ROW-10으로 좁힐 수 있습니다. 주문번호만 입력하면 연결된 택배비도 표시합니다. 운임은 배송비 또는 택배비로 찾을 수 있습니다. 주문행을 지정하면 품목만 표시합니다. '+
       '공백을 포함한 번호는 전표번호:"QA 123" 또는 전표행번호:"QA 123-02"처럼 입력하세요. '+
       (["sale_return","receipt"].includes(request.kind)?"출고 물류행은 물류행:SB-TEST-001로 찾을 수 있습니다. ":"")+
       (request.op==="pickOriginal"&&canMove()?"원전표 구분은 재고처리:장부만, 재고처리:창고, 재고처리:연동으로 검색하세요. ":"")+
@@ -24215,6 +24251,8 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         const impact=showImpact?returnImpactHTML(initial,gross,number("tax"),false,
           number("qty"),unit,r):null;
         if(impact&&!max)$("gross").innerHTML=impact.total;
+        else if(chargeReturn&&used&&returnWarning&&returnWarning===chargeReturnBlock(r,used))
+          $("gross").textContent=reselect?"저장할 수 없습니다. 원전표를 다시 선택하세요.":"저장할 수 없습니다. 원전표의 감액 내역을 확인하세요.";
         else $("gross").textContent=max?qty.validationMessage:issue?.message||warning||dateIssue||periodIssue;
         panel.querySelector("small").innerHTML=impact?.detail||"";
         const remainder=panel.querySelector("[data-return-remainder]");

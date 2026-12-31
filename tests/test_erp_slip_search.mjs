@@ -5277,7 +5277,39 @@ import {returnReversalLimits,lastReturnActivity} from "../static/erp/ledger.js";
   assert.equal(lastReturnActivity(trade,[{...receipt,reversed_on:"2026-12-06"},
     {...receipt,state:"draft",trade_date:"2026-12-07"},{...receipt,target_id:"Z",trade_date:"2026-12-08"}]),"2026-12-06");
 }
-import {returnExclusions} from "../static/erp/ledger.js";
+import {returnExclusions,returnPickerStatus,originalChargeTerms} from "../static/erp/ledger.js";
+{
+  const shipping={kind:"sale",id:"freight",cost_type:"shipping",quantity:1,price:2961,tax:296,gross:3257,
+    party_id:"S",trade_date:"2026-12-20",reference:"PORT",freightOrder:"SO-1"};
+  const candidate=entry=>({entry,search:originalChargeTerms(entry),amounts:{합계:entry.gross},quantities:{원합계:entry.gross}});
+  const charge=candidate(shipping),fee=candidate({...shipping,id:"fee",cost_type:"fee",freightOrder:null});
+  const product=candidate({...shipping,id:"item",sku_id:"pan",cost_type:null,freightOrder:null,balju_line:"U1"});
+  for(const lookup of [returnLookup,settlementLookup]){
+    for(const label of ["배송비","택배비"]){
+      assert.ok(lookup("주문번호:SO-1 "+label)(charge));
+      assert.ok(lookup("전표번호:PORT "+label)(candidate({...shipping,freightOrder:null})));
+      assert.ok(!lookup("주문행:U1 "+label)(charge));
+      assert.ok(!lookup(label)(product));
+      assert.ok(!lookup(label)(fee));
+      assert.ok(!lookup(label)(candidate({...shipping,gross:3260})));
+    }
+  }
+  assert.ok(returnLookup("택배비 원합계:3257")(charge));
+  assert.ok(settlementLookup("배송비 합계:3257")(charge));
+  assert.ok(!returnLookup("원수량:1")(charge));
+  const status=rows=>returnPickerStatus(rows,rows);
+  assert.equal(status([charge]),"감액 가능 1건 · 완납 전표도 선택할 수 있습니다.");
+  assert.equal(status([product,fee]),"반품 가능 1건 · 감액 가능 1건 · 완납 전표도 선택할 수 있습니다.");
+  assert.equal(status([{...fee,dateIssue:"마감"}]),"감액일 확인 1건");
+  const blocked={...charge,blocked:"택배비 감액 가능액 0원 · 감액 초안 있음"};
+  assert.equal(status([blocked]),blocked.blocked+" 1건");
+  assert.equal(status([product,{...fee,dateIssue:"마감"},blocked]),"반품 가능 1건 · 감액일 확인 1건 · "+blocked.blocked+" 1건");
+  const check=returnPickerReview({finance:{entries:[]}},"2026-12-19",null,"2026-12-21");
+  assert.match(check(shipping),/^택배비 감액일 2026-12-19 입력 불가 · 원전표 거래일 2026-12-20/);
+  assert.match(check(fee.entry),/^수수료 감액일/);
+  assert.match(check(product.entry),/^반품일/);
+  console.log("PASS source pickers match verified shipping aliases without treating charge credits as returned units");
+}
 import {settlementPlanChange} from "../static/erp/ledger.js";
 {
   const plan={method:"bank",book:"a"};
@@ -8449,6 +8481,22 @@ import {slipButtonStep} from "../static/erp/ledger.js";
   assert.deepEqual(read(3300n),["2026-12-26 · 수금 · RC1 · 본사 · 미결 차감 1,100원","반입 (매출 반품) · RET1 · 미결 차감 2,200원"]);
   assert.deepEqual(read(3400n),[]);
   console.log("PASS settlement draft detail reconciles only the target party and net allocation");
+  for(const [kind,cost_type,title] of [["sale","shipping","택배비 감액"],["purchase","fee","수수료 감액"]]){
+    const base={kind,cost_type,id:"original",state:"posted",reference:"ORIG",party_id:"c",trade_date:"2026-12-28",
+      price:2961,quantity:1,tax:296,gross:3257,remaining:3257,draft:3257n};
+    const entry={...base,id:"adjust",kind:kind+"_return",reference:"ADJ",cost_type:null,state:"draft",target_id:base.id};
+    assert.ok(returnDraftHint(base,[entry].values(),3257n).startsWith(title+" 3,257원 · "));
+    assert.deepEqual(settlementDraftLines(base,[entry],[]),["2026-12-28 · "+title+" · ADJ · 미결 차감 3,257원"]);
+    assert.equal(settlementBreakdown(base,[entry]).text,"원전표 합계 3,257원 · 초안 제외 내역 "+title+" 3,257원");
+    const done={...base,remaining:0,draft:0n},approved={...entry,state:"posted"};
+    assert.equal(settlementBreakdown(done,[approved]).text,"원전표 합계 3,257원 · 확정 "+title+" 3,257원");
+    assert.equal(voucherAppliedDetails([done],[approved]).get(base.id),title+" 3,257원");
+    for(const change of [{target_id:"other"},{party_id:"other"},{tax:295},{quantity:2},{sku_id:"S"},{movement_id:"M"},{reversal_id:"REV"}]){
+      assert.ok(returnDraftHint(base,[{...entry,...change}],3257n).startsWith("미확정 차감"));
+      assert.deepEqual(settlementDraftLines(base,[{...entry,...change}],[]),[]);
+    }
+  }
+  console.log("PASS pending and applied charge credits show amounts without a merchandise return label");
   const plain="반입 확정 2 · 공급가액 1,000원 · 잔여 세액 0원 · 잔여 합계 1,000원";
   const display=originalMoneyHTML(plain);
   assert.equal(display.replace(/<[^>]+>/g,""),plain);
