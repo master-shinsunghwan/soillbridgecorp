@@ -1651,6 +1651,9 @@ body:has(#daybook:not([hidden])) #moneyTitle{position:sticky;top:0;z-index:1}
 }
 #itemPicker.bulkPicker .buttons{position:sticky;bottom:0;background:var(--soft)}
 #itemPicker.bulkPicker .buttons [data-selected]{margin-right:auto}
+#itemPicker [data-bulk-supply],#itemPicker [data-line-supply]{text-align:right;line-height:1.45;font-size:13px;word-break:keep-all;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+#itemPicker [data-bulk-supply]{flex:1 0 100%;min-width:0}
+#itemPicker [data-line-supply]{grid-column:1/-1;margin-block:-6px;color:var(--muted)}
 #itemPicker.splitPicker{width:min(1200px,96vw)}
 #itemPicker.splitPicker .bulkPanels{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));border-block:1px solid var(--line)}
 #itemPicker.splitPicker .bulkPanels section+section{border-left:1px solid var(--control)}

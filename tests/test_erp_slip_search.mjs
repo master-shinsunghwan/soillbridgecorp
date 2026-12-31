@@ -823,7 +823,33 @@ import {emptyProductHistory} from "../static/erp/desktop.js";
   assert.equal(emptyProductHistory(db,[],"Z"),"");
   console.log("PASS empty product history distinguishes kits and filtered results");
 }
-import {bulkItemError,bulkItemCaption,bulkSlipLines,productPrintSelection,pickerPrintRows,productTypeMatch,productPrintPrices,printPriceHistory} from "../static/erp/desktop.js";
+import {bulkSupplyReview,bulkItemError,bulkItemCaption,bulkSlipLines,productPrintSelection,pickerPrintRows,productTypeMatch,productPrintPrices,printPriceHistory} from "../static/erp/desktop.js";
+{
+  const entries=new Map([["A",{qty:"3",price:"2961",itemNote:"private text"}],
+    ["B",{qty:"2",price:"1501",reference:{price:70000}}]]);
+  const before=structuredClone(entries);
+  const amounts=bulkSupplyReview(entries);
+  assert.equal(amounts.total,11885n);
+  assert.equal(amounts.ready,2);
+  assert.equal(amounts.details.get("A"),8883n);
+  assert.equal(amounts.details.get("B"),3002n);
+  assert.deepEqual(entries,before);
+  assert.equal(bulkSupplyReview(new Map([...entries].reverse())).total,11885n);
+  entries.set("C",{qty:"1",price:"",reference:{price:5000}});
+  entries.set("D",{qty:"0",price:"1"});
+  entries.set("E",{qty:"2",price:"500000000000"});
+  entries.set("F",{qty:"1",price:"0"});
+  const partial=bulkSupplyReview(entries);
+  assert.equal(partial.total,11885n);
+  assert.equal(partial.ready,2);
+  assert.equal(partial.blank,1);
+  assert.equal(partial.invalid,3);
+  assert.deepEqual([...partial.details.values()],[8883n,3002n,"blank","qty","price","price"]);
+  assert.equal(bulkSupplyReview(new Map()).ready,0);
+  const large=new Map(Array.from({length:10},(_,id)=>[id,{qty:"1",price:"999999999999"}]));
+  assert.equal(bulkSupplyReview(large).total,9999999999990n);
+  console.log("PASS selected item supplies use entered quantities and prices across the full selection, excluding blank and invalid rows");
+}
 {
   const row={id:"A",kind:"purchase",party_id:"P",sku_id:"item",factor:1,trade_date:"2026-12-01",state:"posted"};
   const basis={side:"purchase",party:"P",sku:"item",through:row.trade_date,entry:"A"};
