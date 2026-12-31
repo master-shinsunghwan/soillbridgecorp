@@ -1,4 +1,5 @@
 import {amountHTML,amountTone,highlightWon,markAmount,entryAmountIssue,roundItemGross} from "./amounts.js";
+import {tradeSearchNames,returnCharge,ledgerReportCharge} from "./desktop.js";
 export {roundItemGross};
 import {bookingAdjustment,bookingReviewAmount,dispatchFreightIndex,dispatchParcels,slipOrigin,ledgerVoucherCount,journalPartialNote,tradeTone,tradeAttribute,tradeLabel,slipPeriodError,cashOpeningHint,reportBookClass,alignLedgerSelection,ledgerSelectionTop,ledgerSearchStep,ledgerReferenceIndex,ledgerLineLookup,originalLookup,journalMovementLine,movementLineLookup} from "./desktop.js";
 export {bookingAdjustment,ledgerVoucherCount,ledgerSearchStep,ledgerReferenceIndex,ledgerLineLookup};
@@ -1182,13 +1183,6 @@ export function returnSourceLabel(original,row){
     ?" · "+original.voucher_line+"행":"";
   return "원전표 "+(voucher&&voucher!==original.reference?voucher+" · ":"")+original.reference+
     line+" · "+original.trade_date;
-}
-
-// Shipping and fee lines carry a bookkeeping quantity of one, never a product unit.
-function returnCharge(original){
-  if(!original?.cost_type||!Object.hasOwn(costs,original.cost_type)||original.quantity!==1||
-      original.sku_id||original.movement_id||original.manual_stock_id||!validQuickLine(original))return "";
-  return original.cost_type==="shipping"?"택배비":costs[original.cost_type];
 }
 
 function chargeReturnBlock(original,used){
@@ -8388,17 +8382,6 @@ export function ledgerItemAmounts(records){
     side.gross+=gross;
   }
   return totals;
-}
-
-function ledgerReportCharge(r,entries){
-  if(trades.includes(r.kind))return returnCharge(r);
-  if(!["sale_return","purchase_return"].includes(r.kind))return "";
-  const source=entries?.get(r.target_id);
-  // A filtered report can contain only the credit or its reversal. Resolve its
-  // immutable source, never a similar memo, order number or cash settlement.
-  if(source?.state!=="posted"||!returnSourceLabel(source,r)||r.sku_id||r.manual_stock_id||r.movement_id||
-      r.quantity!==1||r.price!==source.price||r.tax!==source.tax||r.gross!==source.gross)return "";
-  return returnCharge(source);
 }
 
 function ledgerReportKind(r,charge){
@@ -19105,7 +19088,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       if(!matchesColumns(values,view.filters))return false;
       if(!q)return true;
       const found=matchingSlipLine(r,view.id,e=>match({entry:searchEntry(e),skuCode:skuCodes?.get(e.sku_id),search:[e.reference,voucherNumber(e),e.memo,...internalSearchValues(e),priorityText(e),proofText(e),e.party,e.book,
-        e.target,e.party_code,e.reason,e.balju_line,e.balju_order||freight.get(e.id)?.freightOrder,e.bank_ref,e.booking_batch,voucherLabels(e),appliedPrivateName(e,false),products.get(e.sku_id)||chargeName(e),searchSpecs.get(e.sku_id)]}));
+        e.target,e.party_code,e.reason,e.balju_line,e.balju_order||freight.get(e.id)?.freightOrder,e.bank_ref,e.booking_batch,voucherLabels(e),appliedPrivateName(e,false),...tradeSearchNames(products.get(e.sku_id),e.sku_id?"":chargeName(e)),searchSpecs.get(e.sku_id)]}));
       if(found)listHits.set(r,found.id);
       return !!found;
     });

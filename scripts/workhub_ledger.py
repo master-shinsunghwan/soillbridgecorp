@@ -2345,6 +2345,12 @@ def journal_workbook(db, data):
                 "receipt": "외상매출", "payment": "외상매입", "income": "기타 입금", "expense": "기타 출금",
                 "sale_credit": "반품 이월", "purchase_credit": "반품 이월",
                 "sale_refund": "반품 환불", "purchase_refund": "반품 환불"}
+    def charge_caption(row):
+        name = {"shipping": "택배비", "fee": "수수료"}.get(row["cost_type"])
+        if not name:
+            return ""
+        return kinds[row["kind"]] + " · " + name + (" 감액" if row["kind"].endswith("_return") else "")
+
     book = Workbook()
     sheet = book.active
     if cash_book:
@@ -2432,9 +2438,8 @@ def journal_workbook(db, data):
             factor = r["factor"]
             label = {"receipt":"수금","payment":"지급","sale_return":"반입 (매출 반품)",
                      "purchase_return":"반출 (매입 반품)"}.get(r["kind"],kinds[r["kind"]])
-            charge = {"shipping":"택배비","fee":"수수료"}.get(r["cost_type"])
-            if charge:
-                label = kinds[r["kind"]]+" · "+charge+(" 감액" if r["kind"].endswith("_return") else "")
+            charge = charge_caption(r)
+            label = charge or label
             values = [r["effective_on"],r["party_code"],r["party"],r["reference"],
                       ("취소 · " if factor == -1 else "")+label]
             if items:
@@ -2472,7 +2477,8 @@ def journal_workbook(db, data):
         amount = factor * r["gross"]
         incoming = kind in ("purchase", "sale_return", "receipt", "income", "purchase_refund")
         credit = kind.endswith("_credit")
-        caption = ("취소 " if r["factor"] == -1 else "") + kinds[kind]
+        charge = charge_caption(r)
+        caption = ("취소 " if r["factor"] == -1 else "") + (charge or kinds[kind])
         if compact:
             label = " · ".join(filter(None, (r["party"] or r["book"], r["party_code"])))
             memo = " · ".join(dict.fromkeys(filter(None, (r["memo"], r["name"]))))
@@ -2484,7 +2490,10 @@ def journal_workbook(db, data):
         if detail:
             values += [accounts[kind], r["memo"], r["book"] if r["party"] and r["book"] else
                        r["reason"] or r["balju_order"]]
-            if r["code"] and not r["cost_type"] and kind in TRADES | {"sale_return", "purchase_return"}:
+            if charge:
+                tax = (r["tax"] or 0) * factor
+                values += [None] * 5 + [amount-tax, tax]
+            elif r["code"] and kind in TRADES | {"sale_return", "purchase_return"}:
                 tax = (r["tax"] or 0) * factor
                 values += [r["code"], r["name"], r["quantity"] * factor, r["unit"], r["price"], amount-tax, tax]
         sheet.append(values)

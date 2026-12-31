@@ -2753,6 +2753,20 @@ class Inventory(unittest.TestCase):
             self.assertEqual([lines["N"+str(i)].value for i in (2,3,4)], [3257,-3257,3257])
             self.assertEqual([lines["K3"].value,lines["L3"].value], [-2961,-296])
             self.assertEqual(list(lines.parent["순매입·순매출"].values)[1][1:], (4,5961,596,6557,1))
+            for compact, detail in ((False, True), (False, False), (True, False)):
+                with erp.connect() as db:
+                    raw, _ = journal_workbook(db, dict(op="journal_xlsx", rows=picks+[[paid,1]],
+                                                       detail=detail, compact=compact))
+                journal = load_workbook(BytesIO(raw)).active
+                base, payment = ("매출","입금") if side == "sale" else ("매입","출금")
+                self.assertEqual([journal.cell(i,3 if compact else 4).value for i in range(2,7)],
+                                 [base+" · "+name,credit,"취소 "+credit,base,payment])
+                self.assertEqual([journal.cell(i,6 if side == "sale" else 7).value for i in (3,4)],
+                                 [-3257,3257])
+                if detail:
+                    self.assertEqual([list(row)[11:] for row in list(journal.values)[1:4]],
+                                     [[None]*5+[2961,296], [None]*5+[-2961,-296], [None]*5+[2961,296]])
+                    self.assertIsNone(journal["R6"].value)
         self.quantity(100,0,0,100)
 
     def test_period_item_workbook(self):

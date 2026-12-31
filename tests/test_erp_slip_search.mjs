@@ -8485,8 +8485,22 @@ import {slipButtonStep} from "../static/erp/ledger.js";
     assert.deepEqual(print({...charge,cost_type:null,memo:"택배비 포함"}).slice(1,4),["코드 미지정 / 택배비 포함","1","2,961"]);
     for(const invalid of [{target_id:"other"},{party_id:"other"},{sku_id:"p"},{tax:295},{quantity:2},{movement_id:"m"}])
       assert.doesNotMatch(print({...row,...invalid})[0],/감액/);
+    const journal=(entry,opts={})=>journalReportRows([entry],new Map(),opts,null,new Set(),false,entries)[0];
+    assert.equal(journal(row).line[2],credit);
+    assert.equal(journal({...row,factor:-1}).line[2],"취소 "+credit);
+    assert.equal(journal(charge).line[2],(kind==="sale"?"매출":"매입")+" · "+label);
+    assert.equal(journal(row).detail,null);
+    assert.equal(journal(row,{itemSides:[kind]}),undefined);
+    assert.equal(journal({...row,kind:"payment",book_id:"b"}).line[2],"출금");
+    assert.equal(journal({...charge,cost_type:null,memo:"택배비 포함"}).charge,"");
+    assert.equal(journal(row).charge,label);
+    const indexed=slipIndex({products:[],entries:[charge,row],activity:[{id:"r",factor:1},{id:"c",factor:1}]});
+    assert.deepEqual(indexed.map(r=>r.reportCharge),[label,label]);
+    for(const invalid of [{target_id:"other"},{party_id:"other"},{sku_id:"p"},{tax:295},{quantity:2},{movement_id:"m"}])
+      assert.equal(journal({...row,...invalid}).line[2],action);
   }
   console.log("PASS ledger reports keep charge amounts but omit bookkeeping quantity and unit price, including reversals");
+  console.log("PASS journal print identifies validated fee and shipping credits outside the selection without adding merchandise");
   const desc=(mode,item="팬",memo="시연",missing="")=>ledgerDescription(mode,item,memo,missing);
   assert.equal(desc("fallback"),"팬");
   assert.equal(desc("fallback",null),"시연");
@@ -12218,6 +12232,12 @@ import {dispatchFreightIndex,slipOrigin,currentJournalContext} from "../static/e
   const ix=slipIndex({...finance,entries:rows,activity});
   const ids=q=>findSlips(ix,{baljuOrder:"SO-2",...q}).map(e=>e.id).sort();
   assert.deepEqual(ids({product:"주문 택배비"}),["f"]);
+  assert.deepEqual(ids({product:"배송비"}),["f"]);
+  assert.deepEqual(ids({product:"주문 배송비"}),["f"]);
+  assert.deepEqual(ids({product:"배송비 감액",includeReturns:true}),["refund"]);
+  assert.deepEqual(ids({product:"배송비",code:"PAN",includeReturns:true}),[]);
+  assert.deepEqual(ids({memo:"주문 배송비"}),[]);
+  assert.deepEqual(findSlips([{product:"배송비 포함 팬"}],{product:"택배비"}),[]);
   assert.deepEqual(ids({product:"택배비 감액",includeReturns:true}),["refund"]);
   assert.deepEqual(ids({product:"택배비 감액"}),[]);
   assert.deepEqual(ids({product:"택배비",code:"PAN",includeReturns:true}),[]);
