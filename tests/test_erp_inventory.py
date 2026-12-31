@@ -4947,6 +4947,26 @@ class Inventory(unittest.TestCase):
         self.entry("sale", False, tax=2000, separateReason="별도 납품", **source)
         self.quantity(100,0,0,100)
 
+    def test_charge_credit_preserves_original_won(self):
+        for side, charge in (("sale", "shipping"), ("purchase", "fee")):
+            original = self.entry(side, costType=charge, qty=1, price=2961, tax=296)
+            values = dict(target=original, qty=1, price=2961, tax=296)
+            before = self.ledger_state()["entries"]
+            for change in (dict(tax=299), dict(tax=295), dict(price=2962, tax=295), dict(qty=2)):
+                with self.subTest(side=side, change=change), self.assertRaises(erp.Invalid):
+                    self.entry(side+"_return", False, **dict(values, **change))
+            self.assertEqual(self.ledger_state()["entries"], before)
+            draft = self.entry(side+"_return", False, **values)
+            with self.assertRaises(erp.Invalid):
+                self.entry(side+"_return", False, **values)
+            self.write("post", entry=draft)
+            rows = {str(e["id"]): e for e in self.ledger_state()["entries"]}
+            for key in (original, draft):
+                self.assertEqual(tuple(rows[key][f] for f in ("quantity", "price", "tax", "gross")),
+                                 (1, 2961, 296, 3257))
+            self.assertEqual(str(rows[draft]["target_id"]), original)
+            self.quantity(100, 0, 0, 100)
+
     def test_charges(self):
         for bad in (dict(qty=2,costType="shipping"),dict(qty=1,costType="other")):
             with self.assertRaises(erp.Invalid):

@@ -1,5 +1,5 @@
 import {amountHTML,amountTone,highlightWon,markAmount,entryAmountIssue,roundItemGross} from "./amounts.js";
-import {tradeSearchNames,returnCharge,ledgerReportCharge,creditOriginLabel,linkedCreditCharge} from "./desktop.js";
+import {tradeSearchNames,returnCharge,ledgerReportCharge,chargeCreditIssue,creditOriginLabel,linkedCreditCharge} from "./desktop.js";
 export {roundItemGross};
 import {bookingAdjustment,bookingReviewAmount,dispatchFreightIndex,dispatchParcels,slipOrigin,ledgerVoucherCount,journalPartialNote,tradeTone,tradeAttribute,tradeLabel,slipPeriodError,cashOpeningHint,reportBookClass,alignLedgerSelection,ledgerSelectionTop,ledgerSearchStep,ledgerReferenceIndex,ledgerLineLookup,originalLookup,journalMovementLine,movementLineLookup} from "./desktop.js";
 export {bookingAdjustment,ledgerVoucherCount,ledgerSearchStep,ledgerReferenceIndex,ledgerLineLookup};
@@ -4204,7 +4204,7 @@ function historyCharge(row,entries){
 
 function ledgerCaption(r,entries){
   const charge=r.kind.endsWith("_return")&&ledgerReportCharge(r,entries);
-  return charge?(sign(r)<0?"취소 · ":"")+ledgerReportKind(r,charge):caption(r);
+  return charge||chargeCreditIssue(r,entries)?(sign(r)<0?"취소 · ":"")+ledgerReportKind(r,charge,entries):caption(r);
 }
 
 export function quickHistoryOrigin(row,entries,freight){
@@ -5404,7 +5404,7 @@ function quickHistory(db,day,onSaved,api,report,inputDay,drafts){
       const label=["income","expense"].includes(r.kind)?quickPaymentBook(r,books)?.name||"장부 재확인":
         [r.party,r.party_code].filter(Boolean).join(" · ");
       const charge=historyCharge(r,origins);
-      const values=[r.trade_date,label,charge?ledgerReportKind(r,charge):caption(r),voucherNumber(r),r.memo,gross-tax,tax,gross,
+      const values=[r.trade_date,label,charge||chargeCreditIssue(r,origins)?ledgerReportKind(r,charge,origins):caption(r),voucherNumber(r),r.memo,gross-tax,tax,gross,
         quickHistoryPayment(r,books),labels[status]];
       return "<tbody>"+reportRow(values,columns,r.kind)+"</tbody>";
     }).join("");
@@ -8442,7 +8442,8 @@ export function ledgerItemAmounts(records){
   return totals;
 }
 
-function ledgerReportKind(r,charge){
+function ledgerReportKind(r,charge,entries){
+  if(!charge&&chargeCreditIssue(r,entries))return (r.kind==="sale_return"?"반입":"반출")+" · 원전표 확인 필요";
   if(!charge)return kinds[r.kind]+(r.credit_source_id&&r.creditCharge?" · "+r.creditCharge:"");
   if(r.kind==="sale_return"||r.kind==="purchase_return")
     return (r.kind==="sale_return"?"반입":"반출")+" · "+charge+" 감액";
@@ -8452,11 +8453,12 @@ function ledgerReportKind(r,charge){
 // Detail shows the voucher's face value. Period lines show net trade effects.
 export function ledgerReportLine(r,entries,product,mode,period){
   const charge=ledgerReportCharge(r,entries);
-  const label=(sign(r)<0?"취소 · ":"")+ledgerReportKind(r,charge);
-  const description=ledgerDescription(mode,product,r.memo,period&&!charge?"코드 미지정":"");
+  const label=(sign(r)<0?"취소 · ":"")+ledgerReportKind(r,charge,entries);
+  const goods=!charge&&!chargeCreditIssue(r,entries);
+  const description=ledgerDescription(mode,product,r.memo,period&&goods?"코드 미지정":"");
   if(r.book_id||r.credit_source_id)return [label,description,"","",""];
   const direction=period?tradeDirection(r):BigInt(sign(r));
-  const fields=[label,description,charge?"":money(direction*BigInt(r.quantity)),charge?"":money(r.price)];
+  const fields=[label,description,goods?money(direction*BigInt(r.quantity)):"",goods?money(r.price):""];
   const tax=direction*BigInt(r.tax);
   if(!period)return [...fields,money(tax)];
   const gross=direction*BigInt(r.gross);
@@ -8466,7 +8468,7 @@ export function ledgerReportLine(r,entries,product,mode,period){
 function ledgerTypeTotals(records,entries){
   const groups=new Map();
   for(const r of records){
-    const label=ledgerReportKind(r,ledgerReportCharge(r,entries));
+    const label=ledgerReportKind(r,ledgerReportCharge(r,entries),entries);
     if(!groups.has(label))groups.set(label,{kind:r.kind,rows:[],gross:0n,ar:0n,ap:0n});
     const g=groups.get(label);
     g.rows.push(r);
@@ -19349,6 +19351,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
   }
   function linkedStatementSale(row){
     if(!row||row.factor!==1||row.state!=="posted"||row.reversal_id||!["sale","sale_return"].includes(row.kind))return;
+    if(chargeCreditIssue(row,entries))return;
     const sale=entries.get(row.kind==="sale"?row.id:row.target_id);
     if(sale?.kind==="sale"&&sale.state==="posted"&&!sale.reversal_id&&sale.party_id===row.party_id)return sale;
   }
@@ -19403,6 +19406,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     const r=selected;
     const product=db.finance.products.find(p=>p.id===r.sku_id);
     const originalTrade=entries.get(r.target_id);
+    const reviewCharge=chargeCreditIssue(r,entries);
     const charge=chargeName(r),creditLabel=creditOriginLabel(r,entries);
     const review=settlementPlanReview(r,originalTrade);
     const priorPrice=previousPrice(r);
@@ -19428,7 +19432,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       ["개별 명세서",!isCash()&&statementStatus(r)?.label],
       ["선택 행 반영",!view.drafts&&(isCash()?cashRowEffect(r):partyRowEffect(r))],
       ["원전표",r.target],["입력자","#"+r.author],["확정자",r.reviewer&&"#"+r.reviewer],
-      [r.kind.endsWith("_return")||r.factor===-1?"원금액 계산":"공급가 계산",!r.book_id&&!r.credit_source_id&&
+      [r.kind.endsWith("_return")||r.factor===-1?"원금액 계산":"공급가 계산",!reviewCharge&&!r.book_id&&!r.credit_source_id&&
         (charge?charge+" · 공급가액 ":money(r.quantity)+" × ")+money(r.price)+"원 + 세액 "+money(r.tax)+"원"],
       [creditLabel+" 처리",r.return_mode&&modeName(r)+" "+money(r.credit_amount)+"원"],
       [creditLabel+" 전표",entries.get(r.credit_source_id)?.reference],
@@ -19555,7 +19559,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       return ["선택 행 반영","공급가 계산","원금액 계산",creditLabel+" 처리","현재 미결","미처리","이 초안 확정 시"].includes(title)?
         highlightWon(esc(value)):esc(value);
     }
-    out.innerHTML=`<table class="lineItems">${slipLineTable(r,product,voucher,catalog,{cashBook:isCash(),detailDb:voucher?db:null,charge})}</table>
+    out.innerHTML=`<table class="lineItems">${slipLineTable(r,product,voucher,catalog,{cashBook:isCash(),detailDb:voucher?db:null,charge:reviewCharge?"원전표 확인 필요":charge})}</table>
       <div class="summary"><strong>${esc(r.voucher_ref||r.reference)}　${tradeLabel(r.kind,ledgerCaption(r,entries))}　${view.drafts?"초안":r.reversal_id?"취소 이력":"확정"}</strong>
       <span data-slip-display></span>
       <b data-amount="${amountTone(total)}">${voucher?"전표 합계 ":settlement.length?"결제 합계 ":""}${money(total)}원</b></div>
@@ -19569,7 +19573,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       ${itemNoteSummary(r)}
       ${slipNoteSummary(r)}
       ${dispatchHTML(dispatch,products,true)}${bookingAdjustment(r)}
-      ${returnSourceLabel(originalTrade,r)?dispatchReturnHTML(originalTrade,db.finance.entries,products):""}
+      ${!reviewCharge&&returnSourceLabel(originalTrade,r)?dispatchReturnHTML(originalTrade,db.finance.entries,products):""}
       ${links.length?`<div class="finlines linkedTrades"><strong>연결 내역</strong>
         ${links.map((e,i)=>linkedTradeButton(e,i,entries)).join("")}</div>`:""}
       <div class="buttons">${actions}</div>`;
@@ -19916,7 +19920,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         function detailLines(part){
           const result=part.map(r=>row([r.effective_on,r.party+" · "+r.party_code,printedVoucherNumber(r),
             ...(detail?ledgerReportLine(r,entries,products.get(r.sku_id),memoMode.value,false):
-              [(sign(r)<0?"취소 · ":"")+ledgerReportKind(r,ledgerReportCharge(r,entries))]),
+              [(sign(r)<0?"취소 · ":"")+ledgerReportKind(r,ledgerReportCharge(r,entries),entries)]),
             money(sign(r)*r.gross),money(r.ar),money(r.ap)],r.kind));
           const subtotals=ledgerSubtotals(part,Object.fromEntries([...sums.querySelectorAll("input")].map(c=>[c.name,c.checked])));
           for(const [i,parts] of subtotals){

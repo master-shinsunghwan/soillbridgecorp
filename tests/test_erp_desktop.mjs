@@ -112,6 +112,13 @@ import {checkedJournalTotals} from "../static/erp/desktop.js";
       heading+" · 공급가액 -2,961원 · 세액 -296원 · 합계 -3,257원"]);
     assert.deepEqual(summary([reversal]),[heading+" · 공급가액 2,961원 · 세액 296원 · 합계 3,257원"]);
     assert.deepEqual(summary([credit,reversal]),[heading+" · 공급가액 0원 · 세액 0원 · 합계 0원"]);
+    const different={...credit,gross:3260,tax:299};
+    assert.equal(journalRow(different,entries)[2],back+" · 원전표 확인 필요");
+    assert.deepEqual(summary([different,item]),[
+      back+" · -1 개 · 공급가액 -500원 · 세액 -50원 · 합계 -550원",
+      back+" · 원전표 확인 필요 · 공급가액 -2,961원 · 세액 -299원 · 합계 -3,260원"]);
+    assert.deepEqual(summary([different,{...different,factor:-1}]),[
+      back+" · 원전표 확인 필요 · 공급가액 0원 · 세액 0원 · 합계 0원"]);
     for(const change of [{party_id:"p2"},{price:2960},{quantity:2},{sku_id:"a"},{target_id:"other"},{manual_stock_id:"m"}]){
       const unknown={...credit,...change,reportCharge:cost};
       assert.equal(checkedJournalTotals([unknown],false,entries),back+" 3,257원");

@@ -8658,6 +8658,8 @@ import {slipButtonStep} from "../static/erp/ledger.js";
     const credit=action+" · "+label+" 감액";
     assert.deepEqual(print(row),[credit,"원본 비용","","","-2,961","-296","-3,257"]);
     assert.deepEqual(print(row,false,"hide"),[credit,"","","","296"]);
+    const mismatch={...row,tax:299,gross:3260};
+    assert.deepEqual(print(mismatch),[action+" · 원전표 확인 필요","원본 비용","","","-2,961","-299","-3,260"]);
     assert.deepEqual(print({...row,factor:-1}),["취소 · "+credit,"원본 비용","","","2,961","296","3,257"]);
     assert.deepEqual(print({...row,factor:-1},false).slice(2),["","","-296"]);
     assert.deepEqual(print(charge).slice(2),["","","2,961","296","3,257"]);
@@ -8705,7 +8707,7 @@ import {slipButtonStep} from "../static/erp/ledger.js";
         {movement_id:"m"},{balju_order:"SO-1"},{freight_key:"unknown"},{kind:"payment"},{state:"draft"}])
       assert.equal(search(charge,{...row,...change}).length,1);
     for(const invalid of [{target_id:"other"},{party_id:"other"},{sku_id:"p"},{tax:295},{quantity:2},{movement_id:"m"}])
-      assert.equal(journal({...row,...invalid}).line[2],action);
+      assert.equal(journal({...row,...invalid}).line[2],invalid.target_id?action:action+" · 원전표 확인 필요");
   }
   console.log("PASS ledger reports keep charge amounts but omit bookkeeping quantity and unit price, including reversals");
   console.log("PASS journal print identifies validated fee and shipping credits outside the selection without adding merchandise");
@@ -12541,6 +12543,28 @@ import {dispatchFreightIndex,slipOrigin,currentJournalContext} from "../static/e
   assert.equal(printContext(source,[source,source]),"원전표 확인 필요");
   console.log("PASS current voucher distinguishes canceled and copied rows, posted returns and shared freight without summing drafts");
   assert.deepEqual(origin(refund),{charge:"택배비 감액",order:"SO-2",line:""});
+  const emptyOrigin={charge:"",order:"",line:""};
+  for(const change of [{tax:1,gross:3901},{price:3899,tax:1},{quantity:2},{gross:3901},{movement_id:"M"},
+      {manual_stock_id:"W"},{book_id:"bank"},{target:"other"},{booking_batch:"other"}]){
+    const mismatch={...refund,...change};
+    assert.deepEqual(origin(mismatch),emptyOrigin);
+    assert.equal(tradeTarget(mismatch,entries,[{id:fee.id,factor:1}]),undefined);
+    const finance={entries:[item,other,fee,mismatch],products:[],activity:[{id:mismatch.id,factor:1}]};
+    const indexed=slipIndex(finance);
+    assert.equal(indexed[0].returnSource,"");
+    assert.equal(indexed[0].reportCharge,"");
+    assert.equal(indexed[0].chargeIssue,true);
+    for(const product of ["배송비 감액","택배비 감액"])assert.deepEqual(findSlips(indexed,{product}),[]);
+    assert.deepEqual(findSlips(indexed,{includeReturns:true,baljuOrder:"SO-2"}),[]);
+    assert.equal(findSlips(indexed,{ref:"R"})[0].id,mismatch.id);
+    assert.equal(printContext(mismatch,finance.entries),"원전표 확인 필요");
+  }
+  assert.deepEqual(origin(withoutTax),emptyOrigin);
+  assert.deepEqual(origin({...refund,state:"draft"}),origin(refund));
+  assert.deepEqual(origin({...refund,factor:-1,reversal_id:"undo"}),origin(refund));
+  assert.equal(origin({...refund,tax:1,balju_order:"DIRECT"}).order,"DIRECT");
+  assert.equal(origin({...refund,kind:"receipt",gross:1000}).order,"SO-2");
+  console.log("PASS charge credit searches, navigation and print reject contradictory source amounts without hiding direct references");
   assert.deepEqual(origin(item),{charge:"",order:"SO-2",line:"U2"});
   assert.deepEqual(origin({...refund,target_id:item.id,sku_id:item.sku_id}),origin(item));
   assert.deepEqual(origin({...refund,kind:"receipt",target_id:item.id}),origin(item));
@@ -12558,6 +12582,9 @@ import {dispatchFreightIndex,slipOrigin,currentJournalContext} from "../static/e
   for(const [cost_type,label] of [["fee","수수료 감액"],["shipping","배송비 감액"]]){
     const manual=new Map([["f",{...fee,cost_type,booking_batch:null,freight_key:null}]]);
     assert.deepEqual(slipOrigin(refund,manual,new Map()),{charge:label,order:"",line:""});
+    const mismatch={...refund,gross:3901,tax:1};
+    assert.deepEqual(slipOrigin(mismatch,manual,new Map()),emptyOrigin);
+    assert.ok(!findSlips(slipIndex({entries:[manual.get("f"),mismatch],activity:[{id:"refund",factor:1}],products:[]}),{product:label}).length);
     assert.equal(slipOrigin({...refund,party_id:"B"},manual,new Map()).charge,"");
     assert.equal(slipOrigin({...refund,kind:"receipt"},manual,new Map()).charge,"");
   }

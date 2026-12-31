@@ -851,6 +851,7 @@ export function tradeTarget(row,entries,activity){
   if(!side||!parent||parent.id!==row.target_id||parent.party_id!==row.party_id||
       parent.kind!==side||parent.state!=="posted"||!parent.reference||
       !activity.some(e=>e.id===parent.id&&e.factor===1))return;
+  if(parent.cost_type&&row.kind.endsWith("_return")&&!ledgerReportCharge(row,entries))return;
   const label=row.kind.endsWith("_credit")?"차감 대상":side==="sale"?"원매출":"원매입";
   return {id:parent.id,label:label+" · "+parent.reference+(parent.reversal_id?" (취소)":"")};
 }
@@ -991,10 +992,10 @@ function journalReturnLines(rows,products,html,entries){
   for(const row of rows){
     if(row.kind!=="sale_return"&&row.kind!=="purchase_return")continue;
     if(row.state==="draft"||row.state==="discarded")continue;
-    const key=statusTradeKind(row,entries,true);
+    const key=chargeCreditIssue(row,entries)?row.kind+":review":statusTradeKind(row,entries,true);
     const bucket=groups.get(key)??{units:new Map(),net:0n,tax:0n,gross:0n};
     const {quantity,net,tax,gross}=signedItem(row);
-    // The one on a verified cost credit is a bookkeeping quantity, not stock.
+    // An unresolved cost credit also has no verified stock quantity.
     if(key===row.kind){
       const unit=products.get(row.sku_id)?.unit||"단위 미지정";
       bucket.units.set(unit,(bucket.units.get(unit)??0n)+quantity);
@@ -1004,11 +1005,13 @@ function journalReturnLines(rows,products,html,entries){
     bucket.gross+=gross;
     groups.set(key,bucket);
   }
-  return ["sale_return","purchase_return",...journalAdjustments].filter(k=>groups.has(k)).map(k=>{
+  return ["sale_return","purchase_return",...journalAdjustments,"sale_return:review","purchase_return:review"].filter(k=>groups.has(k)).map(k=>{
     const b=groups.get(k);
     const quantities=Array.from(b.units,([unit,n])=>fmt(n)+" "+unit).join(" / ");
     const won=n=>html?amountHTML(n,true):fmt(n)+"원";
-    const label=html?tradeLabel(k.split(":")[0],statusKinds[k]):statusKinds[k];
+    const side=k.split(":")[0];
+    const text=k.endsWith(":review")?kinds[side]+" · 원전표 확인 필요":statusKinds[k];
+    const label=html?tradeLabel(side,text):text;
     const heading=label+(quantities?" · "+(html?esc(quantities):quantities):"");
     return heading+" · 공급가액 "+won(b.net)+" · 세액 "+won(b.tax)+" · 합계 "+won(b.gross);
   });
@@ -1034,7 +1037,7 @@ function journalChargeSuffix(r,charge){
 }
 
 function journalKindLabel(r,entries){
-  return kinds[r.kind]+journalChargeSuffix(r,entries&&ledgerReportCharge(r,entries));
+  return kinds[r.kind]+(chargeCreditIssue(r,entries)?" · 원전표 확인 필요":journalChargeSuffix(r,entries&&ledgerReportCharge(r,entries)));
 }
 
 export function journalRow(r,entries=null){
@@ -1122,6 +1125,7 @@ export function slipOrigin(row,entries,freight){
   if(source?.state!=="posted"||source.party_id!==row.party_id||!["sale","purchase"].includes(source.kind))return result;
   if(returned){
     if(row.kind!==source.kind+"_return"||(row.sku_id||null)!==(source.sku_id||null))return result;
+    if(source.cost_type&&!ledgerReportCharge(row,entries))return result;
   }else if(row.kind!==(source.kind==="sale"?"receipt":"payment")||row.sku_id&&row.sku_id!==source.sku_id)return result;
   const order=freight.get(source.id)?.freightOrder;
   if(order){
@@ -1202,7 +1206,7 @@ export function slipIndex(finance,entries=new Map(finance.entries.map(r=>[r.id,r
     const direction=line[6]?"in":line[7]?"out":"credit";
     return {...r,code:product?.code||"",product:product?.name||"",unit:product?.unit||"",
       originInfo:slipOrigin(r,entries,freight),creditCharge:linkedCreditCharge(r,entries,freight,returnReference),
-      reportCharge,
+      reportCharge,chargeIssue:chargeCreditIssue(r,entries),
       direction,account:line[3],type:line[2],journalNote:line[5],returnSource,returnLineRef,returnIdentity,
       amount:(r.factor===-1?-1:1)*(r.kind.endsWith("_return")?-1:1)*r.gross};
   });
@@ -1806,7 +1810,7 @@ function slipDirectionMatches(row,direction){
   return !direction||row.direction===direction;
 }
 
-const hasSlipGoods=row=>!row.book_id&&!row.credit_source_id&&!row.reportCharge;
+const hasSlipGoods=row=>!row.book_id&&!row.credit_source_id&&!row.reportCharge&&!row.chargeIssue;
 
 export function findSlips(index,query,specs){
   const origin=query.returnOrigin;
@@ -1880,7 +1884,7 @@ function sortSlipWindow(rows,order){
 // Ledger quantities use the business date of each posting or reversal.
 // Count each SKU voucher once even if inventory came from a separate shipment.
 const itemKinds=["sale","purchase","sale_return","purchase_return"];
-const isItemSlip=r=>r.sku_id&&itemKinds.includes(r.kind)&&!r.cost_type&&r.state!=="draft"&&r.state!=="discarded";
+const isItemSlip=r=>r.sku_id&&itemKinds.includes(r.kind)&&!r.cost_type&&!r.chargeIssue&&r.state!=="draft"&&r.state!=="discarded";
 // The selected row carries the reversal direction, even if its voucher lines
 // are the original records. Never use the outstanding balance as the gross.
 export function tradeDirection(row){
@@ -2824,7 +2828,7 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
     out.innerHTML=`<table data-slip-layout="${mode}"${single}>${caption}<thead><tr>`+
       titles.map(header).join("")+"<th>전표번호</th></tr></thead><tbody>"+
       shown.map((r,i)=>{
-        const extra=r.creditCharge||(r.reportCharge?r.reportCharge+(r.kind.endsWith("_return")?" 감액":""):"");
+        const extra=r.chargeIssue?"원전표 확인 필요":r.creditCharge||(r.reportCharge?r.reportCharge+(r.kind.endsWith("_return")?" 감액":""):"");
         const goods=hasSlipGoods(r);
         const cells={[productHistory?"거래일자":"날짜"]:r.effective_on,
           [productHistory?"거래처명":"장부명 · 코드"]:[r.party,r.party_code,r.book].filter(Boolean).join(" · "),
@@ -3713,9 +3717,15 @@ export function ledgerReportCharge(r,entries){
   // immutable source, never a similar memo, order number or cash settlement.
   if(source?.state!=="posted"||!source.id||source.id!==r.target_id||!source.reference||
       !source.party_id||source.party_id!==r.party_id||r.kind!==source.kind+"_return"||
-      r.sku_id||r.manual_stock_id||r.movement_id||
+      !standaloneLine(r)||r.cost_type||r.target!=null&&r.target!==source.reference||
+      r.party_code&&source.party_code&&r.party_code!==source.party_code||
+      r.trade_date&&source.trade_date&&r.trade_date<source.trade_date||
       r.quantity!==1||r.price!==source.price||r.tax!==source.tax||r.gross!==source.gross)return "";
   return returnCharge(source);
+}
+
+export function chargeCreditIssue(row,entries){
+  return !!(row?.kind?.endsWith("_return")&&entries?.get(row.target_id)?.cost_type&&!ledgerReportCharge(row,entries));
 }
 
 export function journalReportRows(rows,products,{scope,order,kind,vouchers,itemSides,excludeNoProof},current,checked,cash=false,entries=null){
@@ -3734,6 +3744,7 @@ export function journalReportRows(rows,products,{scope,order,kind,vouchers,itemS
     const detail=sku&&isItemSlip(r)?signedItem(r):null;
     const charge=cash?"":ledgerReportCharge(r,entries);
     if(charge)line[2]+=journalChargeSuffix(r,charge);
+    else if(!cash&&chargeCreditIssue(r,entries))line[2]+=" · 원전표 확인 필요";
     else if(r.credit_source_id&&r.creditCharge)line[2]+=" · "+r.creditCharge;
     output.push({line,sku,label,incoming,outgoing,detail,charge,entry:r});
   }
@@ -4206,7 +4217,12 @@ export function currentJournalContext(finance,row,detail=true){
   if(row.factor===-1)notes.push("취소분 · 원거래일 "+(entry.trade_date||"확인 필요"));
   else if(entry.reversal_id)notes.push("취소된 원거래 · 취소일 "+(entry.reversed_on||"확인 필요")+" · 취소 전 금액");
   if(!detail)return notes.join(" · ");
-  const target=tradeTarget(entry,index,finance.activity);
+  // Older print snapshots can omit zero tax. Match only an exact, untaxed
+  // original for the caption. Do not fill in the printed amounts or search data.
+  const parent=index.get(entry.target_id);
+  const identity=parent?.cost_type&&entry.kind===parent.kind+"_return"&&entry.tax===undefined&&
+    parent.tax===0&&entry.price===entry.gross?{...entry,tax:0}:entry;
+  const target=tradeTarget(identity,index,finance.activity);
   const returned=returnSource(entry,index,finance.activity);
   const isReturn=["sale_return","purchase_return"].includes(entry.kind);
   if(target&&(!isReturn||index.get(target.id).sku_id===entry.sku_id))notes.push(target.label);
@@ -4217,7 +4233,7 @@ export function currentJournalContext(finance,row,detail=true){
     if(original?.state==="posted"&&original.id!==entry.id&&original.reference)
       notes.push("복사 원본 "+printedVoucherNumber(original)+(original.reversal_id?" (취소)":""));
   }
-  const origin=slipOrigin(entry,index,entry.freight_key||entry.target_id?
+  const origin=slipOrigin(identity,index,entry.freight_key||entry.target_id?
     dispatchFreightIndex(finance.entries):new Map());
   if(origin.charge){
     notes.push(origin.charge);
@@ -7063,7 +7079,7 @@ export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,
     const info=r?.originInfo||slipOrigin(r,entries,freight),detail=r?.creditCharge||orderDetail(info);
     const archive=statementStatus?.(r);
     const adjustment=r?.sku_id?bookingAdjustment(r,true):"";
-    $("dayItems").innerHTML=`<table>${slipLineTable(r,product,voucher,products,{detailDb:db,charge:info.charge})}</table>
+    $("dayItems").innerHTML=`<table>${slipLineTable(r,product,voucher,products,{detailDb:db,charge:chargeCreditIssue(r,entries)?"원전표 확인 필요":info.charge})}</table>
       ${detail?`<div class="dayNoteHit" data-order-detail data-internal-note>${esc(detail)}</div>`:""}
       ${adjustment?`<div class="dayNoteHit" data-internal-note>${adjustment}</div>`:""}
       ${returnProgress(r,returns.get(r?.id),product?.unit,entries)}
