@@ -4708,6 +4708,17 @@ import {historyLineContext} from "../static/erp/ledger.js";
     quantity:2,price:2993,tax:604,gross:6590,sku_id:"p",party_id:"A",memo:"내부",slip_note:"비공개"};
   const product={id:"p",code:"P",name:"팬 <테스트>",unit:"개"};
   const show=(patch={},products=[product],html=false)=>historyLineContext({entries:[{...row,...patch}],products},"e",result,html);
+  {
+    const source={id:"original",kind:"sale",state:"posted",trade_date:"2026-02-01",party:"예시 <거래처>",reference:"A&B"};
+    const copied={...row,copy_origin_id:source.id};
+    const label=(entries,html=false)=>historyLineContext({entries:[copied,...entries]},"e",result,html);
+    assert.equal(label([source]),"복사 원본 · 2026-02-01 · 매출 · 예시 <거래처> · A&B");
+    assert.match(label([source],true),/예시 &lt;거래처&gt; · A&amp;B/);
+    assert.match(label([{...source,reversal_id:"later"}]),/원본 취소$/);
+    assert.match(label([{...source,id:"other"}]),/원전표 확인 필요$/);
+    assert.match(label([source,source]),/원전표 확인 필요$/);
+    console.log("PASS direct copy history resolves the original ID and escapes internal labels");
+  }
   for(const kind of ["purchase","sale"]){
     assert.equal(show({kind}),"P · 팬 <테스트> · 수량 2개 · 단가 2,993원 · 공급가액 5,986원 · 세액 604원 · 합계 6,590원");
     assert.match(show({kind},[product],true),/&lt;테스트&gt;.*data-amount="positive">2,993원.*6,590원/);

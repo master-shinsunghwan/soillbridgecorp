@@ -13840,9 +13840,22 @@ export function entryHistoryTable(db,events){
     <th scope="col">아이디</th><th scope="col">사용자</th></tr></thead><tbody>${rows.join("")}</tbody></table>`;
 }
 
+// Copy provenance is internal. Never substitute a matching reference for a missing source ID.
+function copyOriginLabel(line,source){
+  if(!line.copy_origin_id)return "";
+  if(!source||source.id!==line.copy_origin_id||source.id===line.id||source.state!=="posted"||
+      !source.reference||!source.trade_date)return "원전표 확인 필요";
+  return [source.trade_date,kinds[source.kind],source.party||source.book,source.reference,
+    source.reversal_id?"원본 취소":""].filter(Boolean).join(" · ");
+}
+
 export function historyLineContext(finance,id,result,html=false){
   const line=uniqueRecord(finance?.entries,id);
   if(!line||line.reference!==result.reference||line.serial!==result.serial||line.trade_date!==result.date)return "";
+  if(line.copy_origin_id){
+    const label="복사 원본 · "+copyOriginLabel(line,uniqueRecord(finance.entries,line.copy_origin_id));
+    return html?esc(label):label;
+  }
   const isReturn=line.kind==="sale_return"||line.kind==="purchase_return";
   const source=isReturn&&line.target_id&&uniqueRecord(finance.entries,line.target_id);
   if(isReturn&&line.quick_entry&&!quickOriginMatches(line,source))return line.target_id?quickOriginWarning:"";
@@ -18760,6 +18773,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       ["발주모아",r.balju_line&&r.balju_order+" · "+r.balju_line],
       ["일괄 기장",r.booking_batch?.slice(0,12)],["원본 출고일",r.source_shipped],
       ["별도 거래 사유",r.separate_reason],
+      ["복사 원본",copyOriginLabel(r,entries.get(r.copy_origin_id))],
       ["연결 전표",r.balju_link&&db.finance.entries.filter(e=>e.balju_link===r.balju_link).map(e=>e.reference).join(", ")],
       ["품목",products.get(r.sku_id)],
       [view.drafts?"확정 시 재고":"재고",!r.book_id&&movement(r,r.factor===-1)],
@@ -21508,6 +21522,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     });
     let copyHeading;
     if(copying){
+      if(!favorite&&!statementCopy)payload.copyOrigin=r.id;
       const f=form.elements;
       const sourceLine=copyReview&&!copyCharge?r:null;
       const product=sourceLine&&db.finance.products.find(p=>p.id===sourceLine.sku_id);

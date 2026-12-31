@@ -1298,7 +1298,7 @@ def discarded_list(db, data):
                      (d.payload ? 'manualGroup' OR (NOT (d.payload ? 'op') AND d.payload ? 'groupRequest'))
                      THEN 'manual'
                  ELSE 'single' END AS discard_method,
-            a.operation = 'copy_slips' AS copied
+            (a.operation = 'copy_slips' OR (a.operation='draft' AND a.payload ? 'copyOrigin')) AS copied
         FROM erp.ledger_entry e JOIN erp.action a ON a.id=e.id JOIN erp.action d ON d.id=e.decision_id
         LEFT JOIN erp.party p ON p.id=e.party_id LEFT JOIN erp.cash_book b ON b.id=e.book_id
         LEFT JOIN erp.sku s ON s.id=e.sku_id AND e.kind IN ('sale','purchase','sale_return','purchase_return')
@@ -1446,14 +1446,7 @@ def rounded_product_tax(db, row):
     return gross - supply
 
 
-def copy_slips(db, uid, data):
-    source_ids = data.get("sources")
-    if not isinstance(source_ids, list) or not 1 <= len(source_ids) <= 50:
-        raise Invalid("복사할 전표를 1~50건 선택하세요.")
-    ids = [ident({"id": v}, "id") for v in source_ids]
-    if len(set(ids)) != len(ids):
-        raise Invalid("중복된 전표는 복사할 수 없습니다.")
-    when = day(data).isoformat()
+def locked_copy_sources(db, ids):
     # Dispatch freight belongs to the booking even when it has no item-level order fields.
     sources = {r["id"]: r for r in db.execute("""SELECT e.* FROM erp.ledger_entry e
         JOIN erp.action a ON a.id=e.id
@@ -1464,6 +1457,18 @@ def copy_slips(db, uid, data):
         AND NOT (a.payload ? 'bookingBatch') ORDER BY e.id FOR UPDATE OF e""", (ids,)).fetchall()}
     if len(sources) != len(ids):
         raise Invalid("복사할 수 없는 전표가 있습니다. 연결·취소 여부를 다시 확인하세요.")
+    return sources
+
+
+def copy_slips(db, uid, data):
+    source_ids = data.get("sources")
+    if not isinstance(source_ids, list) or not 1 <= len(source_ids) <= 50:
+        raise Invalid("복사할 전표를 1~50건 선택하세요.")
+    ids = [ident({"id": v}, "id") for v in source_ids]
+    if len(set(ids)) != len(ids):
+        raise Invalid("중복된 전표는 복사할 수 없습니다.")
+    when = day(data).isoformat()
+    sources = locked_copy_sources(db, ids)
     prefix = copy_prefix(uid, data)
     for index, key in enumerate(ids, 1):
         r = sources[key]
@@ -1936,6 +1941,16 @@ def revise_quick(db, uid, data):
 
 def apply(db, uid, data, *, stock_allowed=True):
     op = data["op"]
+    if "copyOrigin" in data:
+        if (op != "draft" or data.get("kind") not in TRADES | {"income", "expense"}
+                or any(k in data for k in ("extraItems", "quickEntry", "replacesQuick", "movement", "target",
+                                           "baljuLine", "baljuOrder", "baljuAmount", "bookingBatch", "bankRef",
+                                           "creditSource", "groupRequest", "manualItem"))):
+            raise Invalid("수기 전표 한 건을 복사할 때만 원전표를 지정하세요.")
+        origin = ident(data, "copyOrigin")
+        source = locked_copy_sources(db, [origin])[origin]
+        if (source["kind"] in TRADES) != (data["kind"] in TRADES):
+            raise Invalid("복사할 원전표의 장부 종류를 확인하세요.")
     if "taxFreeBasis" in data or "taxFreeBases" in data:
         if (op != "draft" or data.get("kind") not in TRADES or not data.get("sku")
                 or any(k in data for k in ("movement", "target", "manualItem", "groupRequest",
@@ -2448,6 +2463,7 @@ def read(db):
                a.operation='draft' AND coalesce(a.payload->'quickEntry'='true'::jsonb,false) AS quick_entry,
                CASE WHEN a.operation='draft' AND e.state='draft' AND a.payload->'quickEntry'='true'::jsonb
                     THEN a.payload END AS edit_source,
+               CASE WHEN a.operation='draft' THEN a.payload->>'copyOrigin' END AS copy_origin_id,
                a.payload->>'separateReason' AS separate_reason,
                CASE WHEN a.operation='draft' THEN a.payload->>'itemNote' END AS item_note,
                CASE WHEN a.operation='draft' THEN a.payload->'itemMemos' END AS item_memos,

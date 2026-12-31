@@ -2968,6 +2968,29 @@ class Inventory(unittest.TestCase):
                              ("draft", 3255, 0, 6510))
         self.quantity(100,0,0,100)
 
+    def test_single_copy_rechecks_source_and_retains_origin_on_retry(self):
+        sku = str(next(p["id"] for p in self.ledger_state()["products"] if p["code"] == self.code.upper()))
+        source, target = str(uuid4()), str(uuid4())
+        base = dict(party=self.part, kind="sale", sku=sku, qty=1, price=1200, tax=120,
+                    memo="원본", date="2026-02-02")
+        self.write("draft", request=source, reference=source, **base)
+        copied = dict(base, copyOrigin=source, price=2961, tax=299, memo="복사", reference=target)
+        with self.assertRaisesRegex(erp.Invalid, "복사"):
+            self.write("draft", request=target, **copied)
+        self.write("post", entry=source)
+        for extra in (dict(baljuLine="mock"), dict(movement=str(uuid4())), dict(quickEntry=True),
+                      dict(kind="income"), dict(extraItems=[])):
+            with self.assertRaisesRegex(erp.Invalid, "복사"):
+                self.write("draft", **dict(copied, **extra))
+        self.write("draft", request=target, **copied)
+        self.write("reverse", entry=source, date=base["date"], reason="원본 취소")
+        with self.assertRaisesRegex(erp.Invalid, "취소"):
+            self.write("draft", **dict(copied, reference=str(uuid4())))
+        self.assertTrue(self.write("draft", request=target, **copied)["duplicate"])
+        row, = [r for r in self.ledger_state()["entries"] if r["reference"] == target]
+        self.assertEqual((row["copy_origin_id"], row["gross"], row["state"]), (source, 3260, "draft"))
+        self.quantity(100, 0, 0, 100)
+
     def test_quick_revision_checks_reviewed_tax_profile_in_both_directions(self):
         sku = str(next(p["id"] for p in self.ledger_state()["products"] if p["code"] == self.code.upper()))
         profile = dict(sku=sku, alias="", brand="", qty=None, price=None)
