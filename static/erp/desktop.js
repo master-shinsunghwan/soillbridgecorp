@@ -4984,7 +4984,9 @@ export function findLedgerRow(options,scope,type,actor,choose,db=null,field=null
   let selectedOnly=false,split=false;
   const bulkHint=`최대 ${batchLimit}개 선택 · 선택목록에서 수량·단가·내부 비고를 입력할 수 있습니다. 등록 후 세액과 재고 반영 여부를 확인하세요.`;
   const privateSku=item&&!bulk&&field?.matches("#privateItemBook[open] .privateEdit:not([hidden]) select[name=sku]:enabled");
-  const blocking=search?"dialog[open]:not(#slipSearch)":
+  const revision=cash&&field?.matches("#quickRevision[open] button[data-revision-book]:enabled");
+  const blocking=revision?"dialog[open]:not(#quickTrade,#tradePreview,#quickRevision)":
+    search?"dialog[open]:not(#slipSearch)":
     privateSku?"dialog[open]:not(#privateItemBook)":
     fileParty?"dialog[open]:not(#moneyDialog):not(#baljuDialog)":
     item||field?"dialog[open]:not(#moneyDialog)":"dialog[open]";

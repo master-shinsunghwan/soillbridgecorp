@@ -1223,6 +1223,8 @@ def _quick_revision_note(record, previous):
     if record[before+"trade_date"] != record[after+"trade_date"]:
         lines.append(f"거래일 {record[before+'trade_date']} → {record[after+'trade_date']}")
     if record["kind"] in TRADES:
+        if record["old_book_changed" if previous else "new_book_changed"]:
+            lines.append("결제 예정 장부 변경")
         for label, key, unit in (("수량", "quantity", ""), ("단가", "price", "원"),
                                  ("공급가액", "supply", "원"), ("세액", "tax", "원")):
             left, right = record[before+key], record[after+key]
@@ -1290,6 +1292,7 @@ def entry_history(db, data):
     record = get(db, """SELECT e.reference,e.serial,e.trade_date,e.state,e.reversed_on,e.reason,e.kind,
             e.gross,e.quantity,e.price,e.gross-e.tax AS supply,e.tax,
             old.trade_date AS old_trade_date,n.trade_date AS new_trade_date,
+            a.payload ? 'previousQuickBook' AS old_book_changed,d.payload ? 'previousQuickBook' AS new_book_changed,
             old.serial AS old_serial,old.gross AS old_gross,old.quantity AS old_quantity,old.price AS old_price,
             old.gross-old.tax AS old_supply,old.tax AS old_tax,old.memo IS DISTINCT FROM e.memo AS old_memo_changed,
             n.serial AS new_serial,n.gross AS new_gross,n.quantity AS new_quantity,n.price AS new_price,
@@ -1981,7 +1984,7 @@ def automatic_slip_reference(db, data):
 QUICK_BASE = {"op", "actor", "request", "date", "kind", "reference", "quickEntry",
               "replacesQuick", "previousQuickDate", "memo", "price", "noProof", "slipNote", "slipPriority",
               "slipCategory", "favoriteOrigin"}
-QUICK_TRADE = {"party", "sku", "qty", "tax", "proofBasis", "paymentPlan", "itemNote", "taxFreeBasis"}
+QUICK_TRADE = {"party", "sku", "qty", "tax", "proofBasis", "paymentPlan", "previousQuickBook", "itemNote", "taxFreeBasis"}
 
 
 def editable_quick(row, source):
@@ -2039,7 +2042,17 @@ def revise_quick(db, uid, data):
     # draft() checks that every version is still current under the category lock.
     if data.get("slipCategory", "") != source.get("slipCategory", ""):
         raise Invalid("거래범주와 선택 순서는 원래 초안과 같아야 합니다.")
-    fixed = ("slipPriority", "slipNote", "noProof", "itemNote", "proofBasis", "paymentPlan", "favoriteOrigin")
+    # validate_payment_plan checked the proposed book at the proposed date.
+    # Only an explicit comparison with this locked draft can replace its planned book.
+    old_plan, plan = source.get("paymentPlan"), data.get("paymentPlan")
+    book_changed = old_plan != plan
+    if book_changed or "previousQuickBook" in data:
+        if (not trade or not old_plan or not plan or plan["method"] != old_plan["method"]
+                or data.get("previousQuickBook") != old_plan["book"]
+                or ident(plan, "book") == ident(old_plan, "book")):
+            raise Invalid("결제방법을 유지하고 원래 결제 예정 장부와 변경할 장부를 확인하세요.")
+        check_payment_book(db, old_plan["method"], ident(old_plan, "book"), original)
+    fixed = ("slipPriority", "slipNote", "noProof", "itemNote", "proofBasis", "favoriteOrigin")
     if (data.keys() - QUICK_BASE - (QUICK_TRADE if trade else {"book"})
             or any(data.get(k) != source.get(k) for k in fixed)
             or (trade and (ident(data, "party") != row["party_id"] or ident(data, "sku") != row["sku_id"]))
@@ -2050,7 +2063,7 @@ def revise_quick(db, uid, data):
         check_manual_trade_tax(db, row["sku_id"], data)
     db.execute("UPDATE erp.ledger_entry SET state='discarded',decision_id=%s WHERE id=%s", (uid, previous))
     gross = draft(db, uid, data)
-    if (revised == original and row["gross"] == gross and row["price"] == data["price"]
+    if (not book_changed and revised == original and row["gross"] == gross and row["price"] == data["price"]
             and row["quantity"] == data.get("qty", 1) and row["memo"] == text(data, "memo", 160)):
         raise Invalid("변경한 내용이 없습니다.")
     return {"saved": True}
@@ -2116,6 +2129,8 @@ def apply(db, uid, data, *, stock_allowed=True):
         validate_payment_plan(db, data)
     if "paymentMethod" in data and op != "voucher_settlement":
         raise Invalid("실제 결제방법은 전표 전체 수금·지급에서 지정하세요.")
+    if "previousQuickBook" in data and "replacesQuick" not in data:
+        raise Invalid("기존 결제 예정 장부는 빠른전표 초안 수정에만 지정하세요.")
     if "previousQuickDate" in data and "replacesQuick" not in data:
         raise Invalid("기존 거래일은 빠른전표 초안 수정에만 지정하세요.")
     if "replacesQuick" in data:

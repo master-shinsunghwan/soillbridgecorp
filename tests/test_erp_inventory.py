@@ -3190,6 +3190,51 @@ class Inventory(unittest.TestCase):
                 with self.assertRaises(erp.Invalid):
                     self.write("discard", entry=key, quickDiscard=True)
 
+    def test_quick_revision_reselects_a_reviewed_payment_book_without_posting(self):
+        from workhub_ledger import entry_history
+        sku = str(next(p["id"] for p in self.ledger_state()["products"] if p["code"] == self.code.upper()))
+        old, new = str(uuid4()), str(uuid4())
+        self.write("cash_book", request=old, name=self.code, date="2026-02-01", opening=5000)
+        self.write("cash_book", request=new, name=self.code+"B", date="2026-02-14", opening=8000)
+        for kind, method in (("sale", "cash"), ("purchase", "bank")):
+            key, revised = str(uuid4()), str(uuid4())
+            base = dict(kind=kind, date="2026-02-23", reference=key, memo="결제장부 검산", quickEntry=True,
+                        price=2961, tax=296, party=self.part, sku=sku, qty=1)
+            first, second = dict(method=method, book=old), dict(method=method, book=new)
+            with self.assertRaises(erp.Invalid):
+                self.write("draft", **base, paymentPlan=first, previousQuickBook=new)
+            self.write("draft", request=key, paymentPlan=first, **base)
+            change = dict(base, replacesQuick=key, paymentPlan=second)
+            with self.assertRaises(erp.Invalid):
+                self.write("draft", **change)
+            change["previousQuickBook"] = old
+            for wrong in (dict(previousQuickBook=new), dict(paymentPlan=first, memo="수정"),
+                          dict(paymentPlan=dict(method="cash" if method=="bank" else "bank", book=new)),
+                          dict(paymentPlan=dict(method=method, book=old.replace("-", ""))),
+                          dict(actor=2), dict(baljuOrder="Q"), dict(paymentPlan=None),
+                          dict(date="2026-02-13", previousQuickDate=base["date"])):
+                with self.assertRaises(erp.Invalid):
+                    self.write("draft", **dict(change, **wrong))
+            self.assertTrue(self.write("draft", request=revised, **change)["saved"])
+            self.assertTrue(self.write("draft", request=revised, **change)["duplicate"])
+            with self.assertRaises(erp.Invalid):
+                self.write("draft", **change)
+            rows = [r for r in self.ledger_state()["entries"] if r["reference"] == key]
+            self.assertEqual(len(rows), 1)
+            row = rows[0]
+            self.assertEqual((str(row["id"]), row["payment_plan"], row["gross"], row["quick_editable"]),
+                             (revised, second, 3260, True))
+            with erp.connect() as db:
+                for event in (entry_history(db, dict(entry=key))["events"][-1],
+                              entry_history(db, dict(entry=revised))["events"][0]):
+                    self.assertIn("결제 예정 장부 변경", event["note"])
+                    self.assertNotIn("적요 변경", event["note"])
+                self.assertFalse(db.execute("SELECT id FROM erp.ledger_activity WHERE id IN (%s,%s)", (key,revised)).fetchall())
+            self.write("draft", **dict(base, replacesQuick=revised, paymentPlan=second, memo="적요만 수정"))
+            with erp.connect() as db:
+                event = entry_history(db, dict(entry=revised))["events"][-1]
+                self.assertNotIn("결제 예정 장부 변경", event["note"])
+
     def test_quick_revision_changes_only_the_day_within_the_reviewed_month(self):
         from workhub_ledger import entry_history
         sku = str(next(p["id"] for p in self.ledger_state()["products"] if p["code"] == self.code.upper()))

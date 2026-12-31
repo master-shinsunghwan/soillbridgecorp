@@ -2079,13 +2079,42 @@ import {manualReviewTotals,manualLineBreakdown,manualOrderRows,sortManualOrder,m
   console.log("PASS manual item order keeps original rows, units, stock, quotes, stable ties and missing tax apart from zero");
 }
 
-import {returnPostingIssue,quickHistoryItem,quickHistoryItemLabel,quickItemBreakdown,quickHistoryStock,quickPrivateReview,quickHistoryOrigin,quickHistoryPayment,quickHistoryError,quickReversalDate,quickHistoryMonth,quickMonthDrafts,quickHistoryPeriods,quickHistoryShifts,quickRevisionField,quickRevisionData,quickRevisionPayment,quickRevisionBalanceError,quickDraftReviewError,quickDiscardError,quickReviewHolds,quickReviewStops,revisionDescriptionError,reportRow} from "../static/erp/ledger.js";
+import {returnPostingIssue,quickHistoryItem,quickHistoryItemLabel,quickItemBreakdown,quickHistoryStock,quickPrivateReview,quickHistoryOrigin,quickHistoryPayment,quickHistoryError,quickReversalDate,quickHistoryMonth,quickMonthDrafts,quickHistoryPeriods,quickHistoryShifts,quickRevisionField,quickRevisionData,quickRevisionPayment,quickRevisionBalanceError,quickRevisionBookError,quickDraftReviewError,quickDiscardError,quickReviewHolds,quickReviewStops,revisionDescriptionError,reportRow} from "../static/erp/ledger.js";
 {
   const book={id:"b",name:"본사 금고",balance:"10000",opening_date:"2026-01-01"};
   const source={id:"s",quick_entry:true,quick_editable:true,state:"draft",author:5,kind:"sale",trade_date:"2026-12-30",
     quantity:1,price:2961,tax:299,gross:3260,memo:"원거래",sku_id:"pan",payment_plan:{method:"cash",book:"b"}};
   const result=quickRevisionData(source,{qty:"2",price:"2993",tax:"599",memo:"검토"},5,"next");
   const pay=(row=source,books=[book],input=result)=>quickRevisionPayment(row,books,input);
+  const nextBook={...book,id:"other",name:"지점 금고",balance:9900,opening_date:"2026-12-15"};
+  const choose=(revisionBook,day="30",row=source)=>quickRevisionData(row,
+    {qty:"1",price:"2961",tax:"296",memo:source.memo,revisionBook,day},5,"next",false,"2026-12-31");
+  const moved=choose("other"),target=moved.data.paymentPlan;
+  assert.equal(moved.data.previousQuickBook,"b");
+  assert.deepEqual(target,{book:"other",method:"cash"});
+  assert.equal(source.payment_plan.book,"b");
+  assert.equal(moved.gross,3260);
+  assert.equal(quickRevisionField(source,5,"결제장부"),"revisionBook");
+  assert.equal(quickRevisionField({...source,payment_plan:null},5,"결제장부"),"qty");
+  assert.equal(choose("b").unchanged,true);
+  assert.ok(choose("other","30",{...source,payment_plan:null}).error);
+  for(const invalid of [""," other","other ",null,1])assert.ok(choose(invalid).error);
+  const withBooks=(r=moved,b=nextBook)=>pay(source,[book,b],r);
+  assert.match(withBooks().label,/본사 금고 → 지점 금고/);
+  assert.match(withBooks().preview,/13,160원/);
+  assert.equal(withBooks(choose("other","14")).field,"day");
+  assert.match(withBooks(choose("other","15")).preview,/13,160원/);
+  assert.ok(pay(source,[book],moved).error);
+  assert.ok(pay(source,[book,nextBook,nextBook],moved).error);
+  for(const wrong of [{balance:"?"},{feed:{bank:"B"}},{opening_date:"2026-12-31"}])
+    assert.ok(withBooks(moved,{...nextBook,...wrong}).error);
+  const checkBook=(current,strict)=>quickRevisionBookError([book,nextBook],current,target,strict);
+  assert.equal(checkBook([{...nextBook,balance:"9900"}]),"");
+  assert.ok(checkBook([{...nextBook,balance:10100}]));
+  assert.equal(checkBook([{...nextBook,balance:10100}],false),"");
+  for(const invalid of [[],[nextBook,nextBook],[{...nextBook,feed:{bank:"B"}}],[{...nextBook,name:"다른 장부"}]])
+    assert.ok(checkBook(invalid,false));
+  console.log("PASS F9 planned book revision keeps method, verifies identity and previews one adjusted total");
   assert.match(pay().label,/현금 · 본사 금고/);
   assert.match(pay().preview,/전액 수금 시 예상 16,590원 · 결제 미반영/);
   assert.match(pay({...source,kind:"purchase"}).preview,/전액 지급 시 예상 3,410원/);

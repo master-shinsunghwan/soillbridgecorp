@@ -4733,6 +4733,7 @@ export function quickRevisionField(row,actor,column){
       row.manual_group||row.manual_stock_id||row.movement_id||row.balju_order||row.balju_link||
       row.balju_line||row.booking_batch||row.bank_ref||row.target_id||row.private_basis||row.due_plan||
       row.receipt_group||row.settlement_group||row.credit_source_id||row.reversal_id||row.cost_type)return "";
+  if(column==="결제장부"&&trade&&row.payment_plan?.book)return "revisionBook";
   if(column==="날짜")return "day";
   if(column==="적요")return "memo";
   if(!trade)return "price";
@@ -4771,7 +4772,12 @@ export function quickRevisionData(row,values,actor,request,exempt=false,today=ks
   const rounding=trade?roundItemGross(qty,price,tax,exempt):null;
   if(rounding?.error)return {field:exempt?"price":"tax",error:rounding.error};
   const adjusted=rounding?.tax??Number(tax),supply=Number(qty)*Number(price);
-  if(date===row.trade_date&&Number(qty)===row.quantity&&Number(price)===row.price&&adjusted===row.tax&&memo===row.memo)
+  const plan=row.payment_plan,book=values.revisionBook;
+  const changeBook=book!==undefined&&book!==plan?.book;
+  if(changeBook&&(!trade||!plan?.book||!["cash","bank"].includes(plan.method)||
+      typeof book!=="string"||!book||book!==book.trim()))
+    return {error:"기존 결제방법과 결제 예정 장부를 확인하세요."};
+  if(!changeBook&&date===row.trade_date&&Number(qty)===row.quantity&&Number(price)===row.price&&adjusted===row.tax&&memo===row.memo)
     return {error:"변경한 내용이 없습니다.",unchanged:true,rounding};
   const data={op:"draft",request,actor,quickEntry:true,replacesQuick:row.id,kind:row.kind,date,
     reference:row.reference,memo,price:Number(price)};
@@ -4781,19 +4787,34 @@ export function quickRevisionData(row,values,actor,request,exempt=false,today=ks
   for(const [key,value] of Object.entries({slipCategory:row.quick_category_version,slipNote:row.slip_note,slipPriority:row.slip_priority,
     itemNote:row.item_note,noProof:row.no_proof,proofBasis:row.proof_basis,paymentPlan:row.payment_plan,favoriteOrigin:row.copy_origin_id}))
     if(value!=null)data[key]=value;
+  if(changeBook){
+    data.previousQuickBook=plan.book;
+    data.paymentPlan={method:plan.method,book};
+  }
   return {data,gross:supply+adjusted,supply,adjusted,rounding};
 }
 
 // A draft is absent from posted balances. Apply the proposed total once,
 // not the difference from the earlier draft or a second settlement.
 export function quickRevisionPayment(row,books,result){
-  const trade=trades.includes(row.kind),plan=row.payment_plan;
+  const trade=trades.includes(row.kind),changed=result.data?.previousQuickBook;
+  const plan=changed?result.data.paymentPlan:row.payment_plan;
   if(trade&&!plan)return {label:manualPreviewPayment(row.kind,true,"credit"),preview:""};
-  const book=quickPaymentBook(row,uniqueRowsById(books));
+  const index=uniqueRowsById(books);
+  const original=quickPaymentBook(row,index);
+  if(changed){
+    const target=index.get(plan.book);
+    if(!original||changed!==row.payment_plan.book||plan.method!==row.payment_plan.method||!target||!knownCashBalance(target))
+      return {error:"변경할 결제 예정 장부와 잔액을 확인하세요."};
+    if(result.data.date<target.opening_date)
+      return {error:"장부 기초 기준일 "+target.opening_date+"부터 입력하세요.",field:"day"};
+  }
+  const book=changed?quickPaymentBook({...row,trade_date:result.data.date,payment_plan:plan},index):original;
   if(!book)return {error:"거래일과 장부 정보를 확인할 수 없습니다. 발행내역에서 다시 조회하세요."};
   if(result.data?.previousQuickDate&&result.data.date<book.opening_date)
     return {error:"장부 기초 기준일 "+book.opening_date+"부터 입력하세요.",field:"day"};
-  const label=trade?quickPaymentLabel(plan,book):"입출금 장부 · "+bookLabel(book);
+  const label=changed?quickPaymentLabel(row.payment_plan,original)+" → "+bookLabel(book):
+    trade?quickPaymentLabel(plan,book):"입출금 장부 · "+bookLabel(book);
   if(!result.data&&!result.unchanged)return {label,preview:""};
   if(!knownCashBalance(book))return {label,preview:"잔액 확인 필요"};
   const line=result.unchanged?{qty:row.quantity,price:row.price,tax:row.tax}:
@@ -4974,6 +4995,13 @@ function quickMetadataError(row,next){
     "초안이 변경되었습니다. 발행내역에서 다시 조회하세요.":"";
 }
 
+export function quickRevisionBookError(books,current,plan,compareBalance=true){
+  const old=uniqueRowsById(books).get(plan.book),book=uniqueRowsById(current).get(plan.book);
+  if(!sameCashBook(old,book)||!paymentBooks([book],plan.method,"").length)
+    return "결제 예정 장부 정보가 변경되었습니다. 발행내역에서 다시 조회하세요.";
+  return compareBalance&&String(old.balance)!==String(book.balance)?"결제 예정 장부 잔액이 바뀌었습니다. 잔액을 다시 조회하세요.":"";
+}
+
 export function quickRevisionBalanceError(db,fresh,row){
   return quickRevisionError(db,fresh,row)||(!row.payment_plan?.book&&!row.book_id?"결제 장부를 확인하세요.":"");
 }
@@ -5152,7 +5180,8 @@ function editQuickDraft(db,api,row,done,column){
         <button type="button" data-revision-description aria-haspopup="dialog">적요 찾기 (F12)</button></div>
       <button type="button" id="revisionNumber" data-revision-number aria-live="polite" tabindex="-1" hidden></button>
       <p data-change></p>
-      <p><span data-quick-payment></span>
+      <p><span data-quick-payment aria-live="polite"></span>
+        ${trade&&row.payment_plan?.book?'<button type="button" name="revisionBook" data-revision-book aria-keyshortcuts="F12" aria-haspopup="dialog">결제장부 찾기 (F12)</button>':""}
         <button type="button" data-slip-book-info aria-haspopup="dialog">장부 정보</button>
         <button type="button" data-quick-balance>잔액 다시 조회</button></p>
       <p>같은 전표번호로 새 초안을 저장합니다. 이전 초안은 폐기 내역에 남고 장부와 재고는 확정 전까지 바뀌지 않습니다.</p>
@@ -5174,7 +5203,30 @@ function editQuickDraft(db,api,row,done,column){
     select:source=>{selectedMemo=source;if(source)review();}
   });
   const details=form.querySelector("[data-slip-book-info]");
-  const bookId=row.payment_plan?.book||row.book_id;
+  const lookup=f.revisionBook;
+  let bookId=row.payment_plan?.book||row.book_id;
+  const proposed=()=>lookup&&bookId!==row.payment_plan.book?{...row.payment_plan,book:bookId}:null;
+  if(lookup)lookup.onclick=()=>{
+    if(!ready()||uncertain||checkError)return;
+    const day=f.day.value,date=row.trade_date.slice(0,8)+day.padStart(2,"0");
+    if(!/^\d{1,2}$/.test(day)||!tradeWeekday(date)||date>kstDate()){
+      f.day.focus();
+      return;
+    }
+    const current=bookId;
+    const options=paymentBooks(books,row.payment_plan.method,date).filter(b=>knownCashBalance(b)&&b.name?.trim());
+    if(!options.length){
+      alert.textContent="거래일에 선택할 수 있는 결제장부가 없습니다. 기초일과 잔액을 확인하세요.";
+      alert.hidden=false;
+      return;
+    }
+    findLedgerRow(paymentBookOptions(options,db.finance.partyPrimaryBooks,row.party_id),current,"cash",db.actor,id=>{
+      if(!modal.open||!lookup.isConnected||lookup.disabled||bookId!==current||f.day.value!==day||!options.some(b=>b.id===id))return;
+      bookId=id;
+      review();
+      lookup.focus();
+    },{...db,finance:{...db.finance,books}},lookup,null,{reviewCurrent:true});
+  };
   details.hidden=!bookId;
   details.onclick=()=>{
     if(!busy&&!details.disabled&&bookId)cashBookInfo({...db,finance:{...db.finance,books}},bookId,null,null,modal);
@@ -5209,10 +5261,13 @@ function editQuickDraft(db,api,row,done,column){
   };
   let previousPrice=row.price;
   function review(){
-    let result=quickRevisionData(row,Object.fromEntries(new FormData(form)),db.actor,request,exempt);
+    const values=Object.fromEntries(new FormData(form));
+    if(lookup)values.revisionBook=bookId;
+    let result=quickRevisionData(row,values,db.actor,request,exempt);
     if(result.data?.previousQuickDate&&closedTradePeriod(db.finance.closedPeriods,row.party_id,row.kind,result.data.date))
       result={field:"day",error:"마감된 거래일입니다. 같은 달의 다른 일자를 확인하세요."};
-    const info=quickRevisionPayment(row,books,result);
+    const info=proposed()&&!result.data?
+      {label:"결제 예정 장부 변경 검토 중",preview:""}:quickRevisionPayment(row,books,result);
     if(info.field)result={error:info.error,field:info.field};
     const error=checkError||info.error;
     const basis=asOf&&info.preview?String(asOf).slice(0,19).replace("T"," ")+" 기준":"";
@@ -5220,6 +5275,7 @@ function editQuickDraft(db,api,row,done,column){
     reload.textContent=proofError?(bookId?"증빙 기준·잔액 다시 조회":"증빙 기준 다시 조회"):"잔액 다시 조회";
     reload.disabled=checking||!!uncertain;
     find.disabled=checking;
+    if(lookup)lookup.disabled=checking||!!uncertain||!!checkError;
     details.disabled=checking||!!error;
     payment.innerHTML=checking?"초안 정보 조회 중…":error?(bookId?"잔액 미확인":"초안 미확인"):
       [esc(info.label),originalMoneyHTML(info.preview),esc(basis)].filter(Boolean).join(" · ");
@@ -5247,6 +5303,7 @@ function editQuickDraft(db,api,row,done,column){
       const fresh=await api();
       if(!modal.open)return;
       checkError=bookId?quickRevisionBalanceError(db,fresh,row):quickRevisionError(db,fresh,row);
+      if(!checkError&&proposed())checkError=quickRevisionBookError(books,fresh.finance.books,proposed(),false);
       if(!checkError){
         proofError=quickRevisionProofError(fresh,row);
         books=fresh.finance.books;
@@ -5271,7 +5328,7 @@ function editQuickDraft(db,api,row,done,column){
     if(e.key==="F12"&&plainEntryKey(e,true)){
       e.preventDefault();
       e.stopPropagation();
-      if(!e.repeat)find.click();
+      if(!e.repeat)(e.target===lookup?lookup:find).click();
       return;
     }
     if(e.key==="Enter"&&e.target.tagName==="INPUT"){
@@ -5312,7 +5369,8 @@ function editQuickDraft(db,api,row,done,column){
         const saved=retry&&fresh.finance.entries.some(r=>r?.author===db.actor&&r.quick_entry&&
           typeof r.id==="string"&&r.id.replaceAll("-","")===retry.replaceAll("-",""));
         if(!saved){
-          const changed=quickRevisionError(db,fresh,row);
+          const changed=quickRevisionError(db,fresh,row)||
+            (data.previousQuickBook&&quickRevisionBookError(books,fresh.finance.books,data.paymentPlan));
           if(changed)throw new Error(changed);
         }
       }
@@ -5324,6 +5382,7 @@ function editQuickDraft(db,api,row,done,column){
     }catch(err){
       if(err.uncertainDraft){
         uncertain=payload;
+        if(lookup)lookup.disabled=true;
         reload.disabled=true;
       }
       busy=false;
@@ -5349,7 +5408,7 @@ function editQuickDraft(db,api,row,done,column){
   const start=field==="tax"&&fixedTax?f.qty:f[field];
   start.autofocus=true;
   modal.showModal();
-  start.select();
+  start.select?.();
 }
 
 // Keep the refreshed report across openings without replacing in-progress form data.
@@ -5404,6 +5463,7 @@ function quickHistory(db,day,onSaved,api,report,inputDay,drafts){
     <button type="button" data-history-today title="상태를 유지하고 거래일을 오늘로 설정">오늘 거래</button>
     <button type="button" data-history-month title="시작일이 속한 달의 첫날부터 말일까지 선택합니다. 이번 달은 오늘까지입니다.">시작일 기준 월 선택</button>
     <button type="button" data-history-refresh>다시 조회</button>
+    <button type="button" data-history-insert aria-keyshortcuts="Insert" title="조회 기간과 별개로 입력 중인 거래일로 돌아갑니다." hidden>자료입력 (Insert)</button>
     ${onSaved?'<label title="매입·매출과 반품의 품목코드, 품목명과 수량을 적요 아래에 인쇄합니다."><input type="checkbox" name="printItems" autocomplete="off">품목·수량 인쇄</label>':""}
     <small role="status" data-history-status></small>
     <button type="button" data-close>닫기</button><button type="submit" class="primary">인쇄</button>
@@ -5417,6 +5477,23 @@ function quickHistory(db,day,onSaved,api,report,inputDay,drafts){
   const print=form.querySelector("[type=submit]");
   const reload=form.querySelector("[data-history-refresh]"),status=form.querySelector("[data-history-status]");
   const month=form.querySelector("[data-history-month]");
+  // Return to the original entry controls. Never copy a report date or submit a partially filled favorite.
+  const parentInsert=onSaved&&db.permissions.includes("erp_finance_write")&&
+    $("quickTrade")?.querySelector("[data-quick-insert]");
+  const enter=form.querySelector("[data-history-insert]");
+  const canEnter=()=>parentInsert?.isConnected&&!parentInsert.hidden&&!parentInsert.disabled&&
+    parentInsert.closest("dialog[open]")&&!loading&&!section.inert&&!report.error&&!report.printIssue;
+  enter.onclick=()=>{
+    if(!modal.open||!canEnter())return;
+    modal.close();
+    parentInsert.click();
+  };
+  modal.onkeydown=e=>{
+    if(quickEntryKey(e,false)!=="day"||!canEnter())return;
+    e.preventDefault();
+    e.stopPropagation();
+    enter.click();
+  };
   const period=form.querySelector("[data-history-period]");
   const presets=day=>quickHistoryPeriods(day,lastQuickPreview?.actor===db.actor?lastQuickPreview:null);
   const shifts=day=>quickHistoryShifts(f.from.value,f.to.value,day);
@@ -5446,6 +5523,7 @@ function quickHistory(db,day,onSaved,api,report,inputDay,drafts){
     print.disabled=true;
     month.disabled=!f.from.validity.valid;
     reload.disabled=loading||!form.checkValidity()||from>to;
+    enter.hidden=!canEnter();
     const basis=report.error?"":historyTime(report.asOf)+" 기준";
     section.toggleAttribute("data-history-unverified",!!report.printIssue);
     status.textContent=loading?"다시 조회 중…":report.error||report.printIssue||basis;
@@ -5680,6 +5758,7 @@ function quickHistory(db,day,onSaved,api,report,inputDay,drafts){
   function holdReport(issue){
     // Keep the review action available, but do not print a disputed snapshot.
     report.printIssue="인쇄 보류 · "+issue;
+    enter.hidden=true;
     status.textContent=report.printIssue;
     section.setAttribute("data-history-unverified","");
     section.querySelector("[data-review-summary]")?.remove();
