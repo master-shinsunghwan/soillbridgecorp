@@ -3410,7 +3410,17 @@ function journalCheckScope(v){
 function journalCheckValue(r){
   return JSON.stringify([r.effective_on,r.kind,r.reference,r.party_id,r.book_id,r.sku_id,r.quantity,
     r.price,r.tax,r.gross,r.reversal_id,r.manual_group,r.voucher_line,r.settlement_group,r.target_id,
-    r.balju_order,r.balju_line,r.memo]);
+    r.balju_order,r.balju_line,r.memo,r.voucher_ref,r.voucher_count,r.settlement_count,r.cost_type,
+    r.booking_batch,r.freight_key,r.balju_link,r.movement_id,r.copy_origin_id,r.no_proof]);
+}
+// The same search can show a whole voucher in trade view but only its
+// matching line in journal view. Never use a partial selection for actions.
+export function journalCheckVisibility(rows,selection){
+  if(!selection.size)return {checked:selection,pending:null};
+  const visible=new Set(rows.map(slipKey));
+  let missing=0;
+  for(const key of selection)if(!visible.has(key))missing++;
+  return missing?{checked:new Set(),pending:{selection,missing}}:{checked:selection,pending:null};
 }
 export function journalCheckSnapshot(rows,checked){
   return new Map(rows.filter(r=>checked.has(slipKey(r))).map(r=>[slipKey(r),journalCheckValue(r)]));
@@ -6526,12 +6536,18 @@ export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,
   $("tree").querySelector("button.active")?.setAttribute("title","목록에서 F5 후 Tab으로 장부 검색 · F2 또는 Insert 선택 행으로 이동");
   $("dayOrder").value=v.order||"";
   $("dayOrder").onchange=e=>{v.order=e.target.value;redisplaySelection();};
-  let checked=new Set(),reviewChecks=false;
+  let checked=new Set(),reviewChecks=false,pendingChecks=null;
   function syncArrange(){
     const current=rows.find(r=>r.id===v.id&&r.factor===v.factor);
-    const count=dayPrintScope(rows,current,checked).length;
     const button=$("dayArrange");
-    button.disabled=reviewChecks||count<2;
+    if(reviewChecks){
+      button.disabled=true;
+      button.title="체크한 전표를 다시 확인하세요.";
+      button.textContent="일자별 출력순서";
+      return;
+    }
+    const count=dayPrintScope(rows,current,checked).length;
+    button.disabled=count<2;
     button.title=(current?current.effective_on+" · ":"")+(checked.size?"체크한 전표 ":"조회 전표 ")+count+"건 · 같은 날 2건 이상 (Ctrl+Backspace)";
     button.textContent="일자별 출력순서 ("+count+")";
     if(rows.length!==listRows.length)button.title+=" · 출력은 품목별 상세 기준";
@@ -6542,7 +6558,9 @@ export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,
     }
   }
   const syncChecks=()=>{
-    journalChecks.set(list,{scope:journalCheckScope(v),saved:journalCheckSnapshot(rows,checked),reviewChecks});
+    if(!reviewChecks)pendingChecks=null;
+    const saved=pendingChecks?journalCheckSnapshot(source,pendingChecks.selection):journalCheckSnapshot(rows,checked);
+    journalChecks.set(list,{scope:journalCheckScope(v),saved,reviewChecks:reviewChecks&&!pendingChecks});
     syncItemChecks();
     const boxes=list.querySelectorAll("[data-print-day]");
     const master=list.querySelector("[data-check-page]");
@@ -6577,7 +6595,9 @@ export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,
       if(reviewChecks){
         line.dataset.checkReview="";
         line.setAttribute("role","alert");
-        line.textContent="체크한 전표가 변경되거나 조회에서 빠졌습니다. 다시 체크하거나 선택을 초기화하세요.";
+        line.textContent=pendingChecks?
+          "체크한 "+fmt(pendingChecks.selection.size)+"행 중 "+fmt(pendingChecks.missing)+"행이 숨겨졌습니다. 이전 보기나 검색 조건으로 돌아가거나 새로 체크하세요.":
+          "체크한 전표가 변경되거나 조회에서 빠졌습니다. 다시 체크하거나 선택을 초기화하세요.";
         summary.prepend(line);
       }else{
         line.dataset.selectedTotals="";
@@ -6824,11 +6844,26 @@ export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,
           syncChecks();
         };
         detail.cells[0].prepend(input);
+        // Keyboard focus can move independently from the current line.
+        // Consume F6 even for an excluded sibling so the list cannot open
+        // the journal of a different item.
+        detail.addEventListener("keydown",e=>{
+          if(e.key!=="F6"||!plainTradeKey(e,true))return;
+          e.preventDefault();
+          if(e.repeat||at<0||!detail.isConnected||document.querySelector("dialog[open]")||
+              !rowContains(listRows[at],id,r.factor))return;
+          if(id!==r.id){
+            choose(at,id);
+            const current=$("dayItems").querySelector("tr.voucherCurrent");
+            (e.target===input?current?.querySelector("[data-check-item]"):current)?.focus({preventScroll:true});
+          }
+          if(v.id===id&&v.factor===r.factor)$("dayCheckJournal")?.click();
+        });
       }
       if(at<0)continue;
       detail.tabIndex=0;
-      detail.setAttribute("aria-keyshortcuts","Shift+F10");
-      detail.title="전표 메뉴 · 오른쪽 클릭 또는 Shift+F10";
+      detail.setAttribute("aria-keyshortcuts","Shift+F10 F6");
+      detail.title="전표 메뉴 · 오른쪽 클릭 또는 Shift+F10 · 분개 확인 F6";
       function openDetailMenu(point){
         if(!detail.isConnected||!rowContains(listRows[at],id,r.factor))return;
         if(id!==r.id)choose(at,id);
@@ -6945,13 +6980,16 @@ export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,
       }
     }
     if(previousChecks?.scope===journalCheckScope(v)){
-      const restored=restoreJournalChecks(rows,previousChecks.saved);
+      // Revalidate hidden rows against the complete refreshed activity set.
+      const restored=restoreJournalChecks(source,previousChecks.saved);
       reviewChecks=previousChecks.reviewChecks||!restored;
       checked=restored??new Set();
     }
     previousChecks=null;
-    const visible=new Set(rows.map(slipKey));
-    for(const key of checked)if(!visible.has(key))checked.delete(key);
+    if(pendingChecks||checked.size){
+      ({checked,pending:pendingChecks}=journalCheckVisibility(rows,pendingChecks?.selection??checked));
+      reviewChecks=!!pendingChecks;
+    }
     syncChecks();
     const exact=searchChanged===true?ledgerReferenceIndex(listRows,q):-1;
     const index=exact>=0?exact:Math.max(0,listRows.findIndex(r=>rowContains(r,v.id,v.factor)));

@@ -466,7 +466,7 @@ import {slipMemoCell} from "../static/erp/desktop.js";
   console.log("PASS show full memo from 18 characters without rendering markup");
 }
 import {journalRow, journalOrderRow, journalSides, journalLinks, slipAccountIndex, orderDayRows, matchesColumns, columnRow, setPeriod, tradePeriods, chartValue, tradeChartYears, inOutRows, inOutDetail, dayPrintScope} from "../static/erp/desktop.js";
-import {journalCheckSnapshot,restoreJournalChecks} from "../static/erp/desktop.js";
+import {journalCheckSnapshot,journalCheckVisibility,restoreJournalChecks} from "../static/erp/desktop.js";
 {
   const first={id:"A",factor:1,reference:"S1",manual_group:"A",voucher_line:1,gross:3260};
   const second={...first,id:"B",reference:"S1-02",voucher_line:2,gross:1100,balju_order:"ORD",balju_line:"2"};
@@ -485,6 +485,23 @@ import {journalCheckSnapshot,restoreJournalChecks} from "../static/erp/desktop.j
     assert.equal(restoreJournalChecks([first,{...second,...change},reversal],saved),null);
   }
   console.log("PASS journal reload retains only the same checked detail lines and original or reversal direction");
+  for(const change of [{voucher_ref:"S"},{voucher_count:5},{settlement_count:2},{cost_type:"shipping"},
+    {booking_batch:"b"},{freight_key:"fee"},{movement_id:"m"},{balju_link:"link"},{copy_origin_id:"v"},{no_proof:true}]){
+    assert.equal(restoreJournalChecks([first,{...second,...change},reversal],saved),null);
+  }
+  const keys=new Set(["B:1","C:-1"]);
+  assert.deepEqual(journalCheckVisibility(rows,keys),{checked:keys,pending:null});
+  assert.deepEqual(journalCheckVisibility([],new Set()),{checked:new Set(),pending:null});
+  for(const [subset,missing] of [[[first,second,original],1],[[original,first],2],[[],2]]){
+    const paused=journalCheckVisibility(subset,keys);
+    assert.equal(paused.checked.size,0);
+    assert.equal(paused.pending.missing,missing);
+    const snapshot=journalCheckSnapshot(rows,paused.pending.selection);
+    assert.deepEqual(snapshot,saved);
+    const restored=restoreJournalChecks(rows,snapshot);
+    assert.deepEqual(journalCheckVisibility(rows,restored),{checked:keys,pending:null});
+  }
+  console.log("PASS filtered journal selections wait for all checked lines and never substitute the opposite posting");
 }
 {
   const entry={id:1,kind:"sale_return",party:"고객",memo:"<img>",reference:"R&1",gross:6514,tax:592,factor:1};
