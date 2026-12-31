@@ -2191,6 +2191,8 @@ import {returnPostingIssue,quickHistoryItem,quickHistoryItemLabel,quickItemBreak
     reference:"AP-1",no_proof:false,proof_basis:false,slip_note:"메모",payment_plan:{book:"B",method:"cash"}};
   const values={qty:"2",price:"2993",tax:"599",memo:" 수정 "};
   const change=(entry=row,edits=values)=>quickRevisionData(entry,edits,3,"new");
+  assert.equal(change({...row,copy_origin_id:"source"}).data.favoriteOrigin,"source");
+  console.log("PASS quick revisions retain the saved favorite source");
   const {data,gross,supply,adjusted}=change();
   assert.deepEqual([gross,supply,adjusted],[6590,5986,604]);
   assert.deepEqual(data,{op:"draft",actor:3,request:"new",quickEntry:true,replacesQuick:"first",kind:"purchase",
@@ -4714,6 +4716,11 @@ import {historyLineContext} from "../static/erp/ledger.js";
     const label=(entries,html=false)=>historyLineContext({entries:[copied,...entries]},"e",result,html);
     assert.equal(label([source]),"복사 원본 · 2026-02-01 · 매출 · 예시 <거래처> · A&B");
     assert.match(label([source],true),/예시 &lt;거래처&gt; · A&amp;B/);
+    const favorite={...copied,quick_favorite:true};
+    const html=historyLineContext({entries:[favorite,source],products:[product]},"e",result,true);
+    assert.match(html,/복사 원본.*A&amp;B<br>P · 팬 &lt;테스트&gt; · 수량 2개 · 단가 .*2,993원.*세액 .*604원.*합계 .*6,590원/);
+    assert.doesNotMatch(html,/비공개|내부/);
+    console.log("PASS favorite copy history keeps quick item amounts and original together");
     const voucher={...source,voucher_ref:"V<1>",voucher_line:"2",voucher_count:3};
     assert.equal(label([voucher]),"복사 원본 · 2026-02-01 · 매출 · 예시 <거래처> · V<1> · 2/3 (A&B)");
     assert.ok(label([voucher],true).endsWith("V&lt;1&gt; · 2/3 (A&amp;B)"));

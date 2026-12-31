@@ -3012,6 +3012,29 @@ class Inventory(unittest.TestCase):
         self.assertEqual([r["copy_origin_id"] for r in discarded], [source])
         self.quantity(100, 0, 0, 100)
 
+    def test_favorite_origin_recheck_retry_and_revision(self):
+        source = self.entry("sale")
+        old, new = str(uuid4()), str(uuid4())
+        sku = str(next(p["id"] for p in self.ledger_state()["products"] if p["code"] == self.code.upper()))
+        fields = dict(quickEntry=True, party=self.part, kind="sale", sku=sku, qty=1, price=2961, tax=299,
+                      memo="빠른 복사", date="2026-02-02", reference=old, favoriteOrigin=source)
+        for extra in (dict(quickEntry=False), dict(copyOrigin=source), dict(baljuOrder="test")):
+            with self.assertRaisesRegex(erp.Invalid, "복사"):
+                self.write("draft", **dict(fields, **extra))
+        self.write("draft", request=old, **fields)
+        self.write("reverse", entry=source, date=fields["date"], reason="원본 취소")
+        self.assertTrue(self.write("draft", request=old, **fields)["duplicate"])
+        with self.assertRaisesRegex(erp.Invalid, "취소"):
+            self.write("draft", **dict(fields, reference=str(uuid4())))
+        changes = dict(fields, replacesQuick=old, memo="검토 수정")
+        with self.assertRaises(erp.Invalid):
+            self.write("draft", **dict(changes, favoriteOrigin=str(uuid4())))
+        self.write("draft", request=new, **changes)
+        row, = [r for r in self.ledger_state()["entries"] if r["reference"] == old]
+        self.assertTrue(row["quick_favorite"])
+        self.assertEqual((row["copy_origin_id"], row["quick_editable"], row["gross"]), (source,True,3260))
+        self.quantity(100,0,0,100)
+
     def test_quick_revision_checks_reviewed_tax_profile_in_both_directions(self):
         sku = str(next(p["id"] for p in self.ledger_state()["products"] if p["code"] == self.code.upper()))
         profile = dict(sku=sku, alias="", brand="", qty=None, price=None)

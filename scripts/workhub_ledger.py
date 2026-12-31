@@ -1231,7 +1231,8 @@ def entry_history(db, data):
             n.gross-n.tax AS new_supply,n.tax AS new_tax,n.memo IS DISTINCT FROM e.memo AS new_memo_changed,
             a.actor AS author,a.created_at,a.operation,d.actor AS reviewer,d.created_at AS decided_at,
             r.actor AS canceled_by,r.created_at AS canceled_at,
-            CASE WHEN a.operation IN ('draft','copy_slips') THEN a.payload->>'copyOrigin' END AS copy_origin_id
+            CASE WHEN a.operation IN ('draft','copy_slips') THEN
+                 coalesce(a.payload->>'copyOrigin',a.payload->>'favoriteOrigin') END AS copy_origin_id
         FROM erp.ledger_entry e JOIN erp.action a ON a.id=e.id
         LEFT JOIN erp.ledger_entry old ON old.decision_id=e.id AND old.state='discarded'
         LEFT JOIN erp.ledger_entry n ON n.id=e.decision_id AND e.state='discarded'
@@ -1308,8 +1309,10 @@ def discarded_list(db, data):
                      (d.payload ? 'manualGroup' OR (NOT (d.payload ? 'op') AND d.payload ? 'groupRequest'))
                      THEN 'manual'
                  ELSE 'single' END AS discard_method,
-            CASE WHEN a.operation IN ('draft','copy_slips') THEN a.payload->>'copyOrigin' END AS copy_origin_id,
-            (a.operation = 'copy_slips' OR (a.operation='draft' AND a.payload ? 'copyOrigin')) AS copied
+            CASE WHEN a.operation IN ('draft','copy_slips') THEN
+                 coalesce(a.payload->>'copyOrigin',a.payload->>'favoriteOrigin') END AS copy_origin_id,
+            (a.operation = 'copy_slips' OR (a.operation='draft' AND
+             (a.payload ? 'copyOrigin' OR a.payload ? 'favoriteOrigin'))) AS copied
         FROM erp.ledger_entry e JOIN erp.action a ON a.id=e.id JOIN erp.action d ON d.id=e.decision_id
         LEFT JOIN erp.party p ON p.id=e.party_id LEFT JOIN erp.cash_book b ON b.id=e.book_id
         LEFT JOIN erp.sku s ON s.id=e.sku_id AND e.kind IN ('sale','purchase','sale_return','purchase_return')
@@ -1882,7 +1885,7 @@ def automatic_slip_reference(db, data):
 # Only standalone quick drafts can be superseded. Unknown source fields may
 # represent a linked workflow. Reject those rather than dropping its metadata.
 QUICK_BASE = {"op", "actor", "request", "date", "kind", "reference", "quickEntry",
-              "replacesQuick", "memo", "price", "noProof", "slipNote", "slipPriority", "slipCategory"}
+              "replacesQuick", "memo", "price", "noProof", "slipNote", "slipPriority", "slipCategory", "favoriteOrigin"}
 QUICK_TRADE = {"party", "sku", "qty", "tax", "proofBasis", "paymentPlan", "itemNote", "taxFreeBasis"}
 
 
@@ -1934,7 +1937,7 @@ def revise_quick(db, uid, data):
     # draft() checks that every version is still current under the category lock.
     if data.get("slipCategory", "") != source.get("slipCategory", ""):
         raise Invalid("거래범주와 선택 순서는 원래 초안과 같아야 합니다.")
-    fixed = ("slipPriority", "slipNote", "noProof", "itemNote", "proofBasis", "paymentPlan")
+    fixed = ("slipPriority", "slipNote", "noProof", "itemNote", "proofBasis", "paymentPlan", "favoriteOrigin")
     if (data.keys() - QUICK_BASE - (QUICK_TRADE if trade else {"book"})
             or any(data.get(k) != source.get(k) for k in fixed)
             or (trade and (ident(data, "party") != row["party_id"] or ident(data, "sku") != row["sku_id"]))
@@ -1953,16 +1956,21 @@ def revise_quick(db, uid, data):
 
 def apply(db, uid, data, *, stock_allowed=True):
     op = data["op"]
-    if "copyOrigin" in data:
+    if "copyOrigin" in data or "favoriteOrigin" in data:
+        favorite = "favoriteOrigin" in data
         if (op != "draft" or data.get("kind") not in TRADES | {"income", "expense"}
-                or any(k in data for k in ("extraItems", "quickEntry", "replacesQuick", "movement", "target",
-                                           "baljuLine", "baljuOrder", "baljuAmount", "bookingBatch", "bankRef",
-                                           "creditSource", "groupRequest", "manualItem"))):
+                or (favorite and (data.get("quickEntry") is not True or "copyOrigin" in data))
+                or (not favorite and ("quickEntry" in data or "replacesQuick" in data))
+                or any(k in data for k in ("extraItems", "movement", "target", "baljuLine", "baljuOrder",
+                                           "baljuAmount", "bookingBatch", "bankRef", "creditSource",
+                                           "groupRequest", "manualItem"))):
             raise Invalid("수기 전표 한 건을 복사할 때만 원전표를 지정하세요.")
-        origin = ident(data, "copyOrigin")
-        source = locked_copy_sources(db, [origin])[origin]
-        if (source["kind"] in TRADES) != (data["kind"] in TRADES):
-            raise Invalid("복사할 원전표의 장부 종류를 확인하세요.")
+        origin = ident(data, "favoriteOrigin" if favorite else "copyOrigin")
+        # Edits retain the already saved origin (checked in revise_quick).
+        if "replacesQuick" not in data:
+            source = locked_copy_sources(db, [origin])[origin]
+            if (source["kind"] in TRADES) != (data["kind"] in TRADES):
+                raise Invalid("복사할 원전표의 장부 종류를 확인하세요.")
     if "taxFreeBasis" in data or "taxFreeBases" in data:
         if (op != "draft" or data.get("kind") not in TRADES or not data.get("sku")
                 or any(k in data for k in ("movement", "target", "manualItem", "groupRequest",
@@ -2475,7 +2483,9 @@ def read(db):
                a.operation='draft' AND coalesce(a.payload->'quickEntry'='true'::jsonb,false) AS quick_entry,
                CASE WHEN a.operation='draft' AND e.state='draft' AND a.payload->'quickEntry'='true'::jsonb
                     THEN a.payload END AS edit_source,
-               CASE WHEN a.operation IN ('draft','copy_slips') THEN a.payload->>'copyOrigin' END AS copy_origin_id,
+               CASE WHEN a.operation IN ('draft','copy_slips') THEN
+                    coalesce(a.payload->>'copyOrigin',a.payload->>'favoriteOrigin') END AS copy_origin_id,
+               a.operation='draft' AND a.payload ? 'favoriteOrigin' AS quick_favorite,
                a.payload->>'separateReason' AS separate_reason,
                CASE WHEN a.operation='draft' THEN a.payload->>'itemNote' END AS item_note,
                CASE WHEN a.operation='draft' THEN a.payload->'itemMemos' END AS item_memos,

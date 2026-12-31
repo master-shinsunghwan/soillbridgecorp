@@ -4552,7 +4552,7 @@ export function quickRevisionData(row,values,actor,request,exempt=false){
   if(trade)Object.assign(data,{sku:row.sku_id,party:row.party_id,qty:Number(qty),tax:Number(tax)});
   else data.book=row.book_id;
   for(const [key,value] of Object.entries({slipCategory:row.quick_category_version,slipNote:row.slip_note,slipPriority:row.slip_priority,
-    itemNote:row.item_note,noProof:row.no_proof,proofBasis:row.proof_basis,paymentPlan:row.payment_plan}))
+    itemNote:row.item_note,noProof:row.no_proof,proofBasis:row.proof_basis,paymentPlan:row.payment_plan,favoriteOrigin:row.copy_origin_id}))
     if(value!=null)data[key]=value;
   return {data,gross:supply+adjusted,supply,adjusted,rounding};
 }
@@ -13853,12 +13853,25 @@ function copyOriginLabel(line,source,history){
     current?.canceled||source.reversal_id?"원본 취소":""].filter(Boolean).join(" · ");
 }
 
+function quickHistoryLineAmounts(finance,line,html){
+  if(!isManualQuickTrade(line)||line.manual_group||!line.sku_id||!line.party_id||
+      ![line.quantity,line.price,line.tax,line.gross].every(Number.isSafeInteger)||!validQuickLine(line))return "";
+  const product=uniqueRecord(finance.products,line.sku_id);
+  const text=value=>html?esc(value):value;
+  const won=n=>html?amountHTML(n,true):money(n)+"원";
+  const total="합계 "+won(line.gross);
+  const name=product?.code&&product.name?[product.code,product.name].map(text).join(" · "):"품목 정보 없음";
+  return [name,"수량 "+money(line.quantity)+text(product?.unit||""),"단가 "+won(line.price),
+    "공급가액 "+won(line.gross-line.tax),"세액 "+won(line.tax),html?"<strong>"+total+"</strong>":total].join(" · ");
+}
+
 export function historyLineContext(finance,id,result,html=false){
   const line=uniqueRecord(finance?.entries,id);
   if(!line||line.reference!==result.reference||line.serial!==result.serial||line.trade_date!==result.date)return "";
   if(line.copy_origin_id){
     const label="복사 원본 · "+copyOriginLabel(line,uniqueRecord(finance.entries,line.copy_origin_id),result);
-    return html?esc(label):label;
+    const item=line.quick_favorite?quickHistoryLineAmounts(finance,line,html):"";
+    return [html?esc(label):label,item].filter(Boolean).join(html?"<br>":" · ");
   }
   const isReturn=line.kind==="sale_return"||line.kind==="purchase_return";
   const source=isReturn&&line.target_id&&uniqueRecord(finance.entries,line.target_id);
@@ -13870,17 +13883,7 @@ export function historyLineContext(finance,id,result,html=false){
   const manual=sameItem&&returnStockSource(source)!=="연동"&&returnStockSource(line)!=="연동";
   const linked=ordered||manual;
   const order=orderReference(ordered?source:line);
-  if(!line.voucher_ref&&!order&&!manual){
-    if(!isManualQuickTrade(line)||line.manual_group||!line.sku_id||!line.party_id||
-        ![line.quantity,line.price,line.tax,line.gross].every(Number.isSafeInteger)||!validQuickLine(line))return "";
-    const product=uniqueRecord(finance.products,line.sku_id);
-    const text=value=>html?esc(value):value;
-    const won=n=>html?amountHTML(n,true):money(n)+"원";
-    const total="합계 "+won(line.gross);
-    const name=product?.code&&product.name?[product.code,product.name].map(text).join(" · "):"품목 정보 없음";
-    return [name,"수량 "+money(line.quantity)+text(product?.unit||""),"단가 "+won(line.price),
-      "공급가액 "+won(line.gross-line.tax),"세액 "+won(line.tax),html?"<strong>"+total+"</strong>":total].join(" · ");
-  }
+  if(!line.voucher_ref&&!order&&!manual)return quickHistoryLineAmounts(finance,line,html);
   const product=uniqueRecord(finance.products,line.sku_id);
   const fields=[line.voucher_line&&line.voucher_count?"품목 "+line.voucher_line+"/"+line.voucher_count:"",
     linked&&(line.kind==="sale_return"?"원매출 ":"원매입 ")+source.reference,product?.code,product?.name,
@@ -21527,7 +21530,8 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     });
     let copyHeading;
     if(copying){
-      if(!favorite&&!statementCopy)payload.copyOrigin=r.id;
+      if(favorite&&payload.quickEntry)payload.favoriteOrigin=r.id;
+      else if(!favorite&&!statementCopy)payload.copyOrigin=r.id;
       const f=form.elements;
       const sourceLine=copyReview&&!copyCharge?r:null;
       const product=sourceLine&&db.finance.products.find(p=>p.id===sourceLine.sku_id);
