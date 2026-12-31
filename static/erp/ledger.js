@@ -24255,15 +24255,21 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       }
     }
     if(checkTotal&&!checkTotal(true))return;
-    // Send the same catalog status used to round this single quick line, including an explicit false.
-    if(data.op==="draft"&&data.quickEntry&&trades.includes(data.kind)&&data.sku&&!data.extraItems&&
+    // Preserve the reviewed catalog status in screen order, including explicit false values.
+    if(data.op==="draft"&&data.quickEntry&&trades.includes(data.kind)&&data.sku&&
         !data.movement&&!data.target&&!data.costType&&db.permissions.includes("erp_view")&&Array.isArray(db.itemProfiles)){
-      data.taxFreeBasis=taxFreeItems.has(data.sku);
-      if(data.taxFreeBasis&&Number(data.tax)>0){
-        $("moneyError").textContent="면세 품목입니다. 품목대장의 면세 표시와 입력 세액을 확인하세요.";
+      const lines=[data,...(data.extraItems||[])];
+      const bases=lines.map(line=>taxFreeItems.has(line.sku));
+      const invalid=lines.findIndex((line,i)=>bases[i]&&Number(line.tax)>0);
+      if(invalid!==-1){
+        if(data.extraItems)batch.edit(invalid);
+        $("moneyError").textContent=(data.extraItems?(invalid+1)+"번째 품목 · ":"")+
+          "면세 품목입니다. 품목대장의 면세 표시와 입력 세액을 확인하세요.";
         focusSlipField(form.elements.tax);
         return;
       }
+      if(data.extraItems)data.taxFreeBases=bases;
+      else data.taxFreeBasis=bases[0];
     }
     if(data.op==="draft"&&form.elements.planBook){
       if(data.paymentMethod&&data.paymentMethod!=="credit")

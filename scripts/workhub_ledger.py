@@ -1691,21 +1691,44 @@ def draft_items(db, uid, data, stock_allowed):
     single = data.get("oneVoucher", False)
     if (type(single) is not bool or not isinstance(items, list) or not 1 <= len(items) <= 9
             or text(data, "kind") not in TRADES
-            or data.keys() - shared - fields - {"op", "actor", "request", "reference", "extraItems", "oneVoucher", "duePlan"}):
+            or data.keys() - shared - fields - {"op", "actor", "request", "reference", "extraItems",
+                                                "oneVoucher", "duePlan", "taxFreeBases"}):
         raise Invalid("수기 상품 매입·매출만 2~10개 품목으로 입력하세요.")
     base = text(data, "reference", 61)
     common = {k: data[k] for k in shared if k in data}
     first = {k: data[k] for k in fields if k in data}
+    lines = [first, *items]
+    if "taxFreeBases" in data:
+        bases = data["taxFreeBases"]
+        if not isinstance(bases, list) or len(bases) != len(lines):
+            raise Invalid("품목별 과세 구분을 다시 확인하세요.")
+        # Two editors can enter the same products in opposite orders. Lock once
+        # in stable SKU order, then report errors in the original screen order.
+        skus = []
+        for index, item in enumerate(lines, 1):
+            try:
+                if not isinstance(item, dict):
+                    raise Invalid("수기 상품 정보만 입력하세요.")
+                skus.append(ident(item, "sku"))
+            except Invalid as exc:
+                raise Invalid(f"{index}번째 품목 · {exc}") from exc
+        locked = {r["id"] for r in db.execute(
+            "SELECT id FROM erp.sku WHERE id=ANY(%s) ORDER BY id FOR UPDATE", (skus,))}
     seen = set()
     total = 0
-    for index, item in enumerate([first, *items], 1):
+    for index, item in enumerate(lines, 1):
         try:
             if not isinstance(item, dict) or item.keys() - fields:
                 raise Invalid("수기 상품 정보만 입력하세요.")
             if not stock_allowed and item.get("manualStock"):
                 raise Invalid("재고 반영에는 재고 관리 권한이 필요합니다.")
             sku = ident(item, "sku")
-            get(db, "SELECT id FROM erp.sku WHERE id=%s", (sku,))
+            if "taxFreeBases" in data:
+                if sku not in locked:
+                    raise Invalid("선택한 품목을 다시 확인하세요.")
+                validate_quick_tax(dict(item, taxFreeBasis=bases[index - 1]), product_tax_exempt(db, sku))
+            else:
+                get(db, "SELECT id FROM erp.sku WHERE id=%s", (sku,))
             warehouse = ident(item, "manualStock") if item.get("manualStock") else None
             if (sku, warehouse) in seen:
                 raise Invalid("같은 품목과 재고 처리 방식이 중복됩니다. 수량을 확인하세요.")
@@ -1863,7 +1886,10 @@ def check_quick_tax(db, sku, data):
     # save_item_profile locks this same SKU for updates. Read the current
     # profile after acquiring the lock, even if the total is already rounded.
     get(db, "SELECT id FROM erp.sku WHERE id=%s FOR UPDATE", (sku,))
-    exempt = product_tax_exempt(db, sku)
+    validate_quick_tax(data, product_tax_exempt(db, sku))
+
+
+def validate_quick_tax(data, exempt):
     # Old clients have no profile to compare. Never treat 0/1 or a missing value as a reviewed boolean.
     if "taxFreeBasis" in data and data["taxFreeBasis"] is not exempt:
         raise Invalid("품목의 과세 구분이 변경되었습니다. 다시 조회하고 면세 여부를 확인하세요.")
@@ -1910,6 +1936,9 @@ def revise_quick(db, uid, data):
 
 def apply(db, uid, data, *, stock_allowed=True):
     op = data["op"]
+    if "taxFreeBases" in data and (op != "draft" or data.get("quickEntry") is not True
+            or "extraItems" not in data or "replacesQuick" in data):
+        raise Invalid("품목별 과세 구분은 빠른전표 여러 품목 입력에만 적용합니다.")
     if "taxFreeBasis" in data and (op != "draft" or data.get("quickEntry") is not True
             or data.get("kind") not in TRADES or not data.get("sku")
             or any(k in data for k in ("extraItems", "movement", "target", "manualItem", "groupRequest"))):

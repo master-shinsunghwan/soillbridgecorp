@@ -4141,6 +4141,33 @@ class Inventory(unittest.TestCase):
         self.write("private_item", **dict(new,revision=3))
         self.quantity(100,0,0,100)
 
+    def test_quick_batch_tax_basis_is_atomic_and_follows_item_order(self):
+        self.write("sku", code=self.code+"B", name="뚜껑", unit="개", warehouse="본창고", safety=0)
+        skus = {p["code"]: str(p["id"]) for p in self.ledger_state()["products"]}
+        sku, lid = skus[self.code.upper()], skus[self.code.upper()+"B"]
+        self.write("item_profile", sku=lid, revision=0, taxFree=True, alias="", brand="", qty=None, price=None)
+        second = dict(sku=lid, qty=2, price=1000, tax=0, memo="뚜껑")
+        base = dict(kind="sale", party=self.part, sku=sku, qty=1, price=2961, tax=299, memo="팬",
+                    date="2026-02-01", reference=str(uuid4()), extraItems=[second])
+        before = self.ledger_state()["entries"]
+        with self.assertRaisesRegex(erp.Invalid, "과세 구분"):
+            self.write("draft", taxFreeBases=[False, True], **base)
+        base["quickEntry"] = True
+        for bad in (None, [False], [False, True, False], "01", [True, False], [False, 1]):
+            with self.assertRaisesRegex(erp.Invalid, "과세 구분"):
+                self.write("draft", taxFreeBases=bad, **base)
+        for single in (False, True):
+            with self.assertRaisesRegex(erp.Invalid, "2번째 품목 · .*과세 구분"):
+                self.write("draft", oneVoucher=single, taxFreeBases=[False, False], **base)
+            with self.assertRaisesRegex(erp.Invalid, "2번째 품목 · .*면세"):
+                self.write("draft", oneVoucher=single, taxFreeBases=[False, True],
+                           **dict(base, extraItems=[dict(second, tax=200)]))
+        self.assertEqual(self.ledger_state()["entries"], before)
+        self.write("draft", taxFreeBases=[False, True], **base)
+        added = [r for r in self.ledger_state()["entries"] if r["reference"].startswith(base["reference"])]
+        self.assertEqual(sorted((r["gross"], r["state"]) for r in added), [(2000, "draft"), (3260, "draft")])
+        self.quantity(100, 0, 0, 100)
+
     def test_manual_batch_private_terms_checked_for_each_item(self):
         self.write("sku", code=self.code+"B", name="뚜껑", unit="개", warehouse="본창고", safety=0)
         skus = {p["code"]: str(p["id"]) for p in self.ledger_state()["products"]}
