@@ -4,7 +4,7 @@ import {orderInputLimit,checkedInventoryHolds,ledgerUI,setParentVouchers,ledgerE
 import {alignLedgerSelection,menus,tree,daybook,journalActionKey,focusJournalTree,setPeriod,bindSearchInput,bindColumns,columnRow,matchesColumns,slipSearch,productPrint,productTypeMatch,itemReport,checkedPartyBalances,productAliasIndex,productAliases,productBrandMatch,productCatalogMatch,openBookFavorites,ledgerMatcher,bindLookupSteps} from "./desktop.js";
 import {componentPreview,componentFulfilment,orderVouchers,voucherReview,journalVoucherReview,sortVoucherReview,voucherAmounts,shippingState,orderMatches,orderRowSearch,transferRowSearch,orderStatus,orderStateMarkup,orderReturnLimit,reviewedOrderReturn,sortOrderRows,copyOrder,
   movementPostingTone,movementPreferences,movementScope,movementPrintRows,movementFields,movementField,movementSortFields,movementSort,isMovementPrice,movementMeasure} from "./stock.js";
-import {rankPreview,gradeSettingsDialog,suggestedGrades,movementColumnOrder,bindMovementColumns} from "./desktop.js";
+import {rankPreview,gradeSettingsDialog,suggestedGrades,productLeadFields,productColumnOrder,movementColumnOrder,bindMovementColumns} from "./desktop.js";
 import {stockReport,journalReceipt,journalStatements,statement,statementStatusLookup,compareStatements} from "./reports.js";
 import {orderImport} from "./order-import.js";
 import {holdRetry, openReports, signals, signalMatch, holdLabel, levelLabel, updateTime, downloadStockSheet, openingDialog, openingBatch, warehouseDialog, warehouseReport, categoryDialog, forecastDialog, productDisplayFields} from "./stock.js";
@@ -257,7 +257,7 @@ function go(key, query, movementScope="allMoves",productSearch="both",selectedSt
   if (!tabs.has(key)) tabs.set(key,{query:"",warehouse:"",id:null,scroll:0});
   if (query !== undefined) Object.assign(view(),{query,warehouse:"",id:null,scroll:0,signal:"",filters:{},from:"",to:"",period:"2",exactStock:null,moveParty:""});
   if(key==="products"&&query!==undefined)view().registrationOrigin=null;
-  if(key==="products"&&query!==undefined)Object.assign(view(),{id:selectedStock,searchBy:productSearch,aliasScope:"",category:"",brandFilter:"",itemType:"",hasStock:false,limit:0,reportFilter:"",showItemDetail:false,itemFirst:"1",itemSecond:"purchase"});
+  if(key==="products"&&query!==undefined)Object.assign(view(),{id:selectedStock,searchBy:productSearch,aliasScope:"",category:"",brandFilter:"",itemType:"",hasStock:false,limit:0,reportFilter:"",showItemDetail:false});
   if(key==="parties"&&query!==undefined)Object.assign(view(),{partySide:"",partySort:"name"});
   if(key==="orders"&&query!==undefined)Object.assign(view(),{shipping:"",orderSort:"",reviewSelection:null});
   if(key==="moves"&&query!==undefined)Object.assign(view(),{transfers:movementScope==="transfers",losses:movementScope==="losses",showHiddenTransfers:false,printSelection:null});
@@ -300,21 +300,54 @@ function transferDestination(row){
 }
 const nameOf = r => item(r)?.name || r.name;
 const stockView = () => ["stock","products"].includes(active);
-// Store only the layout flag and column keys. Product searches and registration links can
-// temporarily show the compact columns without changing this preference.
+// Preserve the original per-user keys for the default (code) view.
+const productSorts=["code","name","brand","category","type"];
+function productLayoutKey(field,sort){
+  return "erp.product"+field+"."+db.actor+(sort&&sort!=="code"?"."+sort:"");
+}
+function loadProductLayout(v){
+  Object.assign(v,{productLead:"",itemFirst:"1",itemSecond:"purchase"});
+  if(db.actor==null)return;
+  try{
+    const lead=localStorage.getItem(productLayoutKey("Lead",v.sort));
+    if(productLeadFields.has(lead))v.productLead=lead;
+    if(!db.finance)return;
+    const keys=JSON.parse(localStorage.getItem(productLayoutKey("Columns",v.sort)));
+    const fields=productDisplayFields(db.finance);
+    if(Array.isArray(keys)&&keys.length===2&&keys[0]!==keys[1]&&
+        fields.some(f=>!f.second&&f.key===keys[0])&&fields.some(f=>f.key===keys[1]))
+      [v.itemFirst,v.itemSecond]=keys;
+  }catch{}
+}
+function resetProductLayout(){
+  Object.assign(view(),{sort:"code",productLead:"",itemFirst:"1",itemSecond:"purchase"});
+  if(db.actor==null)return;
+  try{
+    localStorage.removeItem(productLayoutKey("Detail"));
+    localStorage.removeItem(productLayoutKey("Sort"));
+    for(const sort of productSorts){
+      localStorage.removeItem(productLayoutKey("Columns",sort));
+      localStorage.removeItem(productLayoutKey("Lead",sort));
+    }
+  }catch{}
+}
 function rememberProductDetail(enabled){
   if(db.actor==null)return;
   try{
-    const key="erp.productDetail."+db.actor;
-    const columns="erp.productColumns."+db.actor;
+    const key=productLayoutKey("Detail");
     if(enabled){
-      if(db.finance)localStorage.setItem(columns,JSON.stringify(displayFields().map(f=>f.key)));
+      if(db.finance)localStorage.setItem(productLayoutKey("Columns",view().sort),JSON.stringify(displayFields().map(f=>f.key)));
       localStorage.setItem(key,"1");
-    }
-    else{
-      localStorage.removeItem(key);
-      localStorage.removeItem(columns);
-    }
+    }else localStorage.removeItem(key);
+  }catch{}
+}
+function setProductLead(key){
+  view().productLead=productLeadFields.has(key)?key:"";
+  if(db.actor==null)return;
+  try{
+    const pref=productLayoutKey("Lead",view().sort);
+    if(view().productLead)localStorage.setItem(pref,key);
+    else localStorage.removeItem(pref);
   }catch{}
 }
 function displayFields(){
@@ -402,22 +435,25 @@ function kitCapacityText(stock,detail=false){
 function remainingHoldText(r,unit){
   return r.status==="approved"?" · 확정 잔량 "+fmt(r.remaining)+unit:"";
 }
-function card(r,i,fields,measure) {
+function card(r,i,fields,measure,lead) {
   const s = item(r);
   const posting=active==="moves"&&movementPostingTone(r);
   let title = nameOf(r), sub = "", value = "";
   if (stockView()) {
-    sub = `${r.code} · ${r.warehouse} · 실물 ${fmt(r.actual)} · 홀딩 ${fmt(r.held)}`;
+    const key=active==="products"?view().productLead:"";
+    const identity=key==="code"?r.name:key&&key!=="name"?r.name+" · "+r.code:r.code;
+    sub = `${identity} · ${r.warehouse} · 실물 ${fmt(r.actual)} · 홀딩 ${fmt(r.held)}`;
     const kit=kitCapacityText(r);
     if(kit)sub+=" · "+kit;
     value = (kit?"본품 가용 ":"가용 ")+fmt(r.available)+r.unit;
     if(r.level!=="ok")sub+=" · "+levelLabel[r.level]+" · 권장발주 "+fmt(r.recommended);
     if(active==="products"){
       const p=profileOf(r);
-      if(p.alias)sub+=" · "+p.alias;
-      if(p.brand)sub+=" · "+p.brand;
+      if(key)title=productLeadFields.get(key)+" "+(lead||"미등록");
+      if(p.alias&&key!=="alias")sub+=" · "+p.alias;
+      if(p.brand&&key!=="brand")sub+=" · "+p.brand;
       if(p.specification)sub+=" · 규격 "+p.specification;
-      if(categories.has(p.category))sub+=" · "+categories.get(p.category).name;
+      if(key!=="category"&&categories.has(p.category))sub+=" · "+categories.get(p.category).name;
       if(view().showItemDetail){
         sub+=" · 품목구분 "+(p.item_type||"미지정");
         sub+=p.exclude_report?" · 보고서 미출력":" · 보고서 포함";
@@ -677,20 +713,17 @@ function drawFilteredList(){
 }
 function draw(){
   const v=view(), warehouses=[...new Set(db.stock.map(s=>s.warehouse))];
-  if(active==="products"&&v.showItemDetail===undefined){
-    v.showItemDetail=false;
+  if(active==="products"&&v.productLead===undefined){
+    v.sort="code";
     if(db.actor!=null){
       try{
-        v.showItemDetail=localStorage.getItem("erp.productDetail."+db.actor)==="1";
-        if(v.showItemDetail&&db.finance){
-          const keys=JSON.parse(localStorage.getItem("erp.productColumns."+db.actor));
-          const fields=productDisplayFields(db.finance);
-          if(Array.isArray(keys)&&keys.length===2&&keys[0]!==keys[1]&&
-              fields.some(f=>!f.second&&f.key===keys[0])&&fields.some(f=>f.key===keys[1]))
-            [v.itemFirst,v.itemSecond]=keys;
-        }
+        const sort=localStorage.getItem(productLayoutKey("Sort"));
+        if(productSorts.includes(sort))v.sort=sort;
+        v.showItemDetail??=localStorage.getItem(productLayoutKey("Detail"))==="1";
       }catch{}
     }
+    v.showItemDetail??=false;
+    loadProductLayout(v);
   }
   const {fieldSelect,measureSelect,measure}=prepareMovementFields(v);
   if(v.category&&v.category!=="none"&&!categories.has(Number(v.category)))v.category="";
@@ -898,7 +931,8 @@ function draw(){
         ${itemTypes.map(type=>`<option>${type}</option>`).join("")}<option value="kit">세트 · 구성 등록</option></select>
       <select id="reportFilter" aria-label="보고서 출력 설정 조회"><option value="">미출력 포함 전체</option>
         <option value="included">보고서 출력 품목만</option><option value="excluded">미출력 품목만</option></select>
-      <select id="productSort" aria-label="품목 정렬"><option value="code">품목코드순</option><option value="name">품목명순</option><option value="brand">브랜드순</option>
+      <select id="productLead" aria-label="품목대장 첫 표시 항목" title="목록의 첫 열과 모바일 카드 제목만 바꿉니다. 검색·정렬·인쇄는 유지됩니다."><option value="">기본 배치</option></select>
+      <select id="productSort" aria-label="품목 정렬" title="정렬별로 첫 칸과 상세 표시 열을 기억합니다. 초기화하면 모든 정렬이 기본 배치로 돌아갑니다."><option value="code">품목코드순</option><option value="name">품목명순</option><option value="brand">브랜드순</option>
         <option value="category">품목분류별</option><option value="type">품목구분별</option></select>
       <select id="productSearchBy" aria-label="품목 검색 범위"><option value="both">품목코드+품목명</option><option value="name">품목명만</option><option value="code">품목코드만</option></select>
       <select id="productLimit" aria-label="품목 최대 건수"><option value="0">전체 건수</option><option value="50">최대 50건</option><option value="100">최대 100건</option><option value="500">최대 500건</option></select>
@@ -997,6 +1031,15 @@ function draw(){
       drawFilteredList();
       $("list").scrollLeft=0;
     }
+    const lead=$("productLead");
+    for(const [key,label] of productLeadFields)lead.add(new Option("첫 칸 · "+label,key));
+    lead.value=v.productLead;
+    lead.onchange=()=>{
+      setProductLead(lead.value);
+      drawFilteredList();
+      $("list").scrollLeft=0;
+      $("productLead").focus({preventScroll:true});
+    };
     $("showItemDetail").onchange=e=>{
       v.showItemDetail=e.target.checked;
       rememberProductDetail(v.showItemDetail);
@@ -1020,7 +1063,15 @@ function draw(){
       }
     }
     $("productSort").value=v.sort||"code";
-    $("productSort").onchange=e=>{v.sort=e.target.value;drawFilteredList();};
+    $("productSort").onchange=e=>{
+      v.sort=e.target.value;
+      if(db.actor!=null){
+        try{localStorage.setItem(productLayoutKey("Sort"),v.sort);}catch{}
+      }
+      loadProductLayout(v);
+      changeProductColumns();
+      $("productSort").focus({preventScroll:true});
+    };
   }
   if(active==="moves"){
     $("commands").insertAdjacentHTML("afterbegin",`<input type="date" id="moveFrom" aria-label="수불 시작일" value="${v.from||""}"> ~
@@ -1098,10 +1149,24 @@ function draw(){
   }
   $("commands").insertAdjacentHTML("beforeend",button("초기화","data-reset-list"));
   const cardFields=active==="products"?displayFields():[];
-  const order=fieldSelect?movementColumnOrder(headers.length,v.columnOrder):null;
-  $("list").innerHTML=table(headers,rows,true,order)+(records.length?'<div class="cards">'+records.map((r,i)=>card(r,i,cardFields,measure)).join("")+"</div>":
+  const order=fieldSelect?movementColumnOrder(headers.length,v.columnOrder):
+    active==="products"?productColumnOrder(headers,v.productLead):null;
+  $("list").innerHTML=table(headers,rows,true,order)+(records.length?'<div class="cards">'+records.map((r,i)=>card(r,i,cardFields,measure,order&&rows[i][order[0]])).join("")+"</div>":
     '<div class="empty">'+(missingHolds?"업체별 홀딩 확인 필요":db.stock.length||!stockView()?"조건에 맞는 자료가 없습니다.":"품목과 창고를 등록한 뒤 입고 수량을 입력하세요.")+"</div>");
   bindColumns($("list"),v,drawFilteredList);
+  if(active==="products"){
+    const names=new Set(productLeadFields.values());
+    for(const th of $("list").querySelectorAll("thead tr:first-child th")){
+      if(!names.has(th.textContent))continue;
+      th.title="우클릭으로 첫 칸 선택";
+      th.oncontextmenu=e=>{
+        e.preventDefault();
+        const select=$("productLead");
+        select.focus();
+        try{select.showPicker?.();}catch{} // Keyboard selection remains available.
+      };
+    }
+  }
   if(fieldSelect){
     bindMovementSelection(v);
     const columns=$("list").querySelectorAll("thead tr:first-child th");
@@ -2669,7 +2734,7 @@ document.addEventListener("click",e=>{
     return;
   }
   if(d.resetList!==undefined){
-    if(active==="products")rememberProductDetail(false);
+    if(active==="products")resetProductLayout();
     view().hasStock=false;go(active,"");return;
   }
   if(active==="products"&&["itemType","category"].includes(d.productFilter)){

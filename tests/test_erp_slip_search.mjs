@@ -1162,7 +1162,7 @@ import {productBrandMatch,productCatalogMatch} from "../static/erp/desktop.js";
   assert.ok(productBrandMatch("empty","brand:empty"));
   console.log("PASS exact brand filter and unassigned items");
 }
-import {movementColumnOrder,moveColumn,columnRow} from "../static/erp/desktop.js";
+import {productColumnOrder,movementColumnOrder,moveColumn,columnRow} from "../static/erp/desktop.js";
 {
   const base=Object.freeze([0,1,2,3]);
   const locked=Object.freeze([1]);
@@ -1176,6 +1176,21 @@ import {movementColumnOrder,moveColumn,columnRow} from "../static/erp/desktop.js
   const row=columnRow([">처리량","창고"],{0:"본사",1:"2"},[1,0]);
   assert.match(row,/data-column="1" aria-label="처리량 검색"[^>]*value="2".*data-column="0" aria-label="창고 검색"[^>]*value="본사"/);
   console.log("PASS movement column locks, optional measure and filter identity");
+}
+{
+  for(const headers of [
+    ["품목코드","품목명","단위","창고","품목별칭","브랜드명","품목분류"],
+    ["품목코드","품목명","품목별칭","브랜드명","품목분류",">매입단가","창고"]
+  ]){
+    for(const [key,label] of Object.entries({alias:"품목별칭",brand:"브랜드명",category:"품목분류",name:"품목명",code:"품목코드"})){
+      const pos=headers.indexOf(label),order=productColumnOrder(headers,key);
+      assert.deepEqual(order.map(i=>headers[i]),[label,...headers.filter(h=>h!==label)]);
+      const search=columnRow(order.map(i=>headers[i]),{[pos]:"원본"},order);
+      assert.ok(search.includes('data-column="'+pos+'" aria-label="'+label+' 검색" placeholder="'+label+' 검색" value="원본"'));
+    }
+    for(const key of ["","purchase","__proto__",null])assert.equal(productColumnOrder(headers,key),null);
+  }
+  console.log("PASS product column choices preserve values and filter IDs across layouts");
 }
 import {tradeBasisDetails,tradeBasisNotice} from "../static/erp/ledger.js";
 {

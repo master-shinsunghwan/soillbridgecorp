@@ -569,6 +569,16 @@ export function tree(data,mode,v,labels,warehouses,types=[],navigate){
 export function matchesColumns(values, filters={}) {
   return Object.entries(filters).every(([i,q])=>!q||String(values[i]??"").toLowerCase().replaceAll(",","").includes(q.trim().toLowerCase().replaceAll(",","")));
 }
+// Keep the original column IDs for filters and printing, including when the
+// detail view changes the number of price columns.
+export const productLeadFields=new Map([
+  ["code","품목코드"],["name","품목명"],["alias","품목별칭"],["brand","브랜드명"],["category","품목분류"]
+]);
+export function productColumnOrder(headers,key){
+  const lead=headers.indexOf(productLeadFields.get(key));
+  return lead<0?null:movementColumnOrder(headers.length,[lead]);
+}
+
 // Layout only affects the PC grid. Filters, row data and print use original column ids.
 export function movementColumnOrder(count,saved=[]){
   const ids=Array.from({length:count},(_,i)=>i);
