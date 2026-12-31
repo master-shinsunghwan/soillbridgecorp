@@ -2471,6 +2471,7 @@ body:has(#moneyDialog[open] #moneyClose[aria-keyshortcuts],#slipMemos[open] form
  body:has(#slipSearch[open])>:not(#slipSearch),#slipSearch form{display:none!important}
  #slipSearch[open],#slipSearch section{position:static;inset:auto;margin:0;padding:0;max-height:none;max-width:none;width:100%;height:auto;overflow:visible;border:none}
  #slipSearch::backdrop{background:transparent}
+ #slipSearch[data-picker-history] :is(.ioStats,td small){display:none!important}
  #slipSearch caption{display:table-caption;color:black;font-weight:600;font-size:13pt;padding:0 0 10pt;overflow-wrap:anywhere}
  #slipSearch:has(caption) :is(h2,p[role=status],.ioStats,td small),
  #slipSearch :is([data-slip-layout="trade"],[data-slip-layout="item"]) [data-label="계정과목"],

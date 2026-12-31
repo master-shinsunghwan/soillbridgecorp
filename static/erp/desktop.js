@@ -1812,6 +1812,10 @@ function slipDirectionMatches(row,direction){
 
 const hasSlipGoods=row=>!row.book_id&&!row.credit_source_id&&!row.reportCharge&&!row.chargeIssue;
 
+function matchesVoucherParty(row,party){
+  return row.party_id===party.id&&(row.kind===party.side||row.kind===party.side+"_return");
+}
+
 export function findSlips(index,query,specs){
   const origin=query.returnOrigin;
   const identity=baljuIdentityMatcher(query);
@@ -1834,8 +1838,7 @@ export function findSlips(index,query,specs){
     (!query.historyAlias?.trim()||has(historyAlias(r),query.historyAlias))&&
     has(specs?.get(r.sku_id),query.currentSpec)&&
     (identity(r)||(query.includeReturns&&r.returnIdentity&&identity(r.returnIdentity)))&&
-    (!query.voucherParty||(r.party_id===query.voucherParty.id&&
-      (r.kind===query.voucherParty.side||r.kind===query.voucherParty.side+"_return")))&&
+    (!query.voucherParty||matchesVoucherParty(r,query.voucherParty))&&
     (!query.from||r.effective_on>=query.from)&&(!query.to||r.effective_on<=query.to)&&
     slipDirectionMatches(r,query.direction)&&(!query.kind||r.kind===query.kind)&&
     (limits.low==null||r.gross>=limits.low&&r.gross<=limits.high)&&
@@ -2176,19 +2179,19 @@ export function historyPrintScope(found,shown,query,orderLabel){
   const detail=slipVoucherScope(shown);
   const heading="["+title+"] 거래내역 · 검색 "+slipWindowRange(shown,found)+" 출력\n"+
     slipPrintConditions(query,orderLabel)+(detail?"\n출력분 · "+detail:"");
-  if(!query.productHistory||!query.count)return heading;
+  if(!(query.productHistory||query.pickerHistory)||!query.count)return heading;
   const limit=query.count==="custom"?query.limit:query.count;
   const {sales,purchases}=itemSlipTotals(shown);
   const amounts=[];
   if(sales.count)amounts.push("순매출 "+fmt(sales.gross)+"원");
   if(purchases.count)amounts.push("순매입 "+fmt(purchases.gross)+"원");
-  return heading+" · 자료 수 "+(limit==="0"?"모두":fmt(Number(limit))+"건")+
+  return (query.pickerHistory?"내부용 · ":"")+heading+" · 자료 수 "+(limit==="0"?"모두":fmt(Number(limit))+"건")+
     (amounts.length?"\n출력분 합계(세액 포함) · "+amounts.join(" · "):"");
 }
 
 export function slipPrintConditions(query,orderLabel){
   const period=query.from||query.to?(query.from||"처음")+" ~ "+(query.to||"끝"):"전체 기간";
-  const labels=query.productHistory?{out:"출고",in:"입고"}:{in:"입고·입금",out:"출고·출금",credit:"이월 차감"};
+  const labels=query.productHistory||query.pickerHistory?{out:"출고",in:"입고"}:{in:"입고·입금",out:"출고·출금",credit:"이월 차감"};
   const direction=(query.direction&&(query.itemTab?itemDirections.get(query.direction):labels[query.direction]))||"입출 전체";
   const filtered=["book","ref","memo","account","internalNote","category","categoryKind","amount","product"]
     .some(key=>query[key]?.trim());
@@ -2288,6 +2291,26 @@ export function slipColumns(mode,showNotes){
   if(mode==="productHistory")return ["거래일자","거래처명","구분",...prices,"참고사항 · 내부용",...detail,"적요","금액"];
   return mode==="item"?[...head,...prices,...notes,...detail,"적요"]:
     [...head,...notes,...detail,...(mode==="trade"?[]:prices),"적요","금액"];
+}
+
+// F8 pins a finance product by ID. Stock IDs belong to warehouses, so only
+// a unique, case-exact catalog code may connect it to a current recipe.
+export function selectedKitHint(db,item){
+  if(!item?.code||!item.id||!db.permissions?.includes("erp_view"))return "";
+  const products=db.finance.products.filter(p=>p.code===item.code);
+  if(products.length!==1||products[0].id!==item.id)return "";
+  const kit=db.stock?.some(s=>s.code===item.code&&db.componentRecipes?.[s.id]?.parts?.length);
+  return kit?"세트 구성 창고의 출고는 구성품별 수불내역에서 확인하세요.":"";
+}
+
+// Use the unfiltered, ID-pinned index, never the visible page of results.
+export function emptySelectedHistory(item,index,party){
+  if(!index.length)return "["+item.name+"]의 확정 거래내역이 없습니다.";
+  if(party&&!index.some(row=>matchesVoucherParty(row,party))){
+    const side=party.side==="sale"?"매출처":"매입처";
+    return "현재 "+side+"에 이 품목의 확정 거래내역이 없습니다. 조회 거래처를 전체 거래처로 바꿔 확인하세요.";
+  }
+  return "조건에 맞는 확정 전표가 없습니다. 이 품목의 거래내역은 있습니다. 기간과 검색 조건을 확인하세요.";
 }
 
 export function emptyProductHistory(db,index,code){
@@ -2427,6 +2450,8 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
   const tradeBasis=party&&view.fromVoucher&&view.tradeBasis;
   const returnOrigin=party&&view.fromReturn&&returnHistoryScope(db.finance.entries,view.returnEntry,party.id,view.side,pickerItem,view.recoveryInfo);
   const productHistory=itemHistory&&!pickerItem;
+  const kitHint=selectedKitHint(db,pickerItem);
+  const pickerHistory=!!(pickerItem&&view.fromItemPicker&&db.permissions?.includes("erp_finance_view"));
   const linkedAccounts=tabbed?slipAccountIndex(index):null;
   const settlementHeads=new Map();
   if(tabbed)for(const r of db.finance.entries)if(r.settlement_group===r.id)settlementHeads.set(r.id,r);
@@ -2532,8 +2557,14 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
       form.prepend(note);
     }
     form.elements.code.readOnly=true;
-    form.elements.remember.closest("label").hidden=true;
-    print.hidden=selectSlip.hidden=true;
+    form.elements.remember.closest("label").hidden=!pickerHistory;
+    selectSlip.hidden=true;
+    print.hidden=!pickerHistory;
+    if(pickerHistory){
+      modal.dataset.pickerHistory="";
+      print.textContent="내부 인쇄";
+      print.title="화면에 표시된 품목 거래내역과 단가를 내부 확인용으로 인쇄합니다.";
+    }
   }
   if(alias)form.elements.book.defaultValue=alias.party.code;
   if(code||moves){
@@ -2615,10 +2646,12 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
   };
   const orderKey="erp.slipSearch.historyOrder."+db.actor;
   const displayOrders=new Map();
-  // The nested picker has no direction-save checkbox. Never silently narrow its rows.
-  const historyFilters=productHistory;
-  if(historyFilters){
+  // Only windows with a visible opt-in may restore a direction. Keep a picker
+  // preference out of price checks, returns and the independent product ledger.
+  const historyFilters=productHistory||pickerHistory;
+  if(historyFilters)
     fields.direction.replaceChildren(new Option("모두","",true,true),new Option("출고","out"),new Option("입고","in"));
+  if(productHistory){
     const units=new Set(index.map(row=>row.unit).filter(Boolean));
     for(const unit of [...units].sort((a,b)=>a.localeCompare(b,"ko"))){
       fields.historyUnit.add(new Option(unit,unit));
@@ -2629,7 +2662,8 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
     printScope.className="historyPrintScope";
     summary.after(printScope);
   }
-  const itemKey=(historyFilters?"erp.slipSearch.historyFilters.":"erp.slipSearch.item.")+db.actor;
+  const itemKey=(pickerHistory?"erp.slipSearch.pickerHistory.":
+    productHistory?"erp.slipSearch.historyFilters.":"erp.slipSearch.item.")+db.actor;
   const generalKey=tabbed&&db.actor?"erp.slipSearch.trade."+origin+"."+db.actor:null;
   const generalHint=generalKey?"이 브라우저에서 내 계정의 같은 장부 화면에 적용합니다.":"현재 탭의 다음 검색에 적용합니다.";
   if(generalKey){
@@ -2684,7 +2718,8 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
     fields.direction.value=view.slipDirection;
     fields.remember.checked=true;
   }
-  fields.remember.title=historyFilters?"이 브라우저에서 내 계정의 다음 품목 거래내역 조회에 적용합니다.":generalHint;
+  fields.remember.title=pickerHistory?"이 브라우저에서 내 계정의 품목 선택창 F8에만 적용합니다.":
+    productHistory?"이 브라우저에서 내 계정의 다음 품목 거래내역 조회에 적용합니다.":generalHint;
   const readControls=()=>({count:fields.count.value,limit:fields.limit.value,
     direction:fields.direction.value,remember:fields.remember.checked});
   let generalControls=readControls();
@@ -2764,6 +2799,9 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
     if(tradeBasis&&followCutoff)fields.to.value=previous?.through||"";
     const q=Object.fromEntries(new FormData(form));
     if(productHistory)q.productHistory=true;
+    if(pickerHistory)q.pickerHistory=true;
+    const directionHint=pickerHistory&&q.direction?
+      " · "+(q.remember?"저장된 입출구분":"입출구분")+" "+fields.direction.selectedOptions[0].text:"";
     if(mode==="item")q.itemTab=true;
     q.amount=(q.amount||"").trim();
     if(!checkPeriod(submit))return;
@@ -2841,8 +2879,12 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
     if(!found.length){
       if(moves&&!stats.hidden)printScope.textContent+=" · 검색 전표 0건";
       const empty=previous&&!previous.entry?"거래일 기준으로 이 거래처와 품목의 이전 확정 단가가 없습니다.":
+        pickerItem&&!previous&&!q.returnOrigin&&(!priceBasis||q.priceScope==="all")?
+          emptySelectedHistory(pickerItem,index,q.voucherParty):
         productHistory&&emptyProductHistory(db,index,q.code);
       summary.textContent=(empty||"조건에 맞는 확정 전표가 없습니다.")+range+refHint+accountHint+(stats.hidden?"":" 아래 집계는 기간 전체입니다.");
+      if(directionHint)summary.textContent+=directionHint;
+      if(kitHint)summary.textContent+=" · "+kitHint;
       if(tradeBasis?.notice)summary.textContent="기존 조회 결과 · "+summary.textContent+" · "+tradeBasis.notice;
       showReturnScope();
       print.disabled=stats.hidden;
@@ -2880,6 +2922,8 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
     summary.textContent=`확정 내역 ${slipWindowRange(shown,found)} 표시${range}${refHint}${accountHint} · ${orderLabel}`+
       (pickerItem?` · 조회 전용 · 닫으면 ${view.fromJournal?"입출내역관리":view.fromLedger?"거래처원장":view.fromVoucher?"전표 입력":"품목 선택"}으로 돌아갑니다.`:" · ↑↓ 이동 · Enter 또는 전표번호로 원장 열기");
     if(itemHistory||tabbed)summary.textContent+=itemHistory||mode==="item"?" · 결과 행에서 Tab → 자료 수":" · 결과 행에서 Tab → 선택";
+    if(directionHint)summary.textContent+=directionHint;
+    if(kitHint)summary.textContent+=" · "+kitHint;
     if(productHistory&&q.order==="first"&&shown.length<found.length)
       summary.textContent+=" · 오래된 거래부터 표시합니다. 최신 거래는 거래일 내림순으로 확인하세요.";
     if(scopedMove)summary.textContent+=" · 선택한 거래처코드만 표시합니다.";
@@ -3009,7 +3053,7 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
     fields.priceScope,fields.includeReturns,fields.historyUnit]);
   form.oninput=e=>{
     if(!checkPeriod())return;
-    if(productHistory&&e.target===fields.limit&&!e.isComposing){
+    if(historyFilters&&e.target===fields.limit&&!e.isComposing){
       if(validLimit())saveItemOptions();
       redrawList();
       return;
@@ -5609,8 +5653,17 @@ export function findLedgerRow(options,scope,type,actor,choose,db=null,field=null
       input.focus();
     };
     layout();
-    wide.addEventListener("change",layout);
-    modal.addEventListener("close",()=>wide.removeEventListener("change",layout),{once:true});
+    function resizePicker(){
+      if(!modal.open||splitButton.hidden===!wide.matches)return;
+      // Printing F8 history can briefly change the viewport to paper width.
+      // Keep the original controls alive for focus restoration, then check
+      // the screen width again in case the user actually resized the window.
+      const historyDialog=document.querySelector("#slipSearch[open]");
+      if(historyDialog)historyDialog.addEventListener("close",resizePicker,{once:true});
+      else layout();
+    }
+    wide.addEventListener("change",resizePicker);
+    modal.addEventListener("close",()=>wide.removeEventListener("change",resizePicker),{once:true});
     selectedButton.onclick=()=>{
       selectedOnly=!selectedOnly;
       show();

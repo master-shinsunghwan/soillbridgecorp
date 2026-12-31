@@ -940,7 +940,24 @@ import {movementPreferences} from "../static/erp/stock.js";
   }
   console.log("PASS movement preferences keep only validated scope and row count");
 }
-import {emptyProductHistory} from "../static/erp/desktop.js";
+import {emptyProductHistory,emptySelectedHistory,selectedKitHint} from "../static/erp/desktop.js";
+{
+  const kit={id:"k",code:"KIT",name:"주방 세트"},other={id:"other",code:"kit",name:"단품"};
+  const db={permissions:["erp_view"],finance:{products:[kit,other]},
+    stock:[{id:"a",code:"KIT"},{id:"b",code:"KIT"},{id:"k",code:"kit"}],
+    componentRecipes:{b:{parts:[{qty:1}]}}};
+  assert.match(selectedKitHint(db,kit),/구성품별 수불/);
+  assert.equal(selectedKitHint(db,other),"");
+  assert.equal(selectedKitHint({...db,permissions:[]},kit),"");
+  assert.equal(selectedKitHint({...db,finance:{products:[kit,{...kit,id:"dup"}]}},kit),"");
+  const party={id:"seller",side:"sale"},rows=[{kind:"sale_return",party_id:"seller"}];
+  assert.match(emptySelectedHistory(kit,[],party),/주방 세트.*없습니다/);
+  assert.match(emptySelectedHistory(kit,rows,party),/검색 조건/);
+  assert.match(emptySelectedHistory(kit,rows),/검색 조건/);
+  assert.match(emptySelectedHistory(kit,rows,{...party,side:"purchase"}),/현재 매입처.*전체 거래처/);
+  assert.match(emptySelectedHistory(kit,rows,{...party,id:"second"}),/현재 매출처.*전체 거래처/);
+  console.log("PASS F8 separates no postings, party scope and hidden rows without guessing a kit by name");
+}
 {
   const db={stock:[{id:1,code:"A",name:"모음"},{id:2,code:"A",name:"모음"},{id:3,code:"AB",name:"단품"}],
     componentRecipes:{2:{parts:[{qty:1}]},3:{parts:[]}}};
@@ -13944,6 +13961,12 @@ const summary=itemSlipTotals(items);
   assert.match(reversal,/순매출 0원/);
   assert.doesNotMatch(reversal,/순매입/);
   assert.doesNotMatch(historyPrintScope(items,[item],{count:"1"},""),/출력분 합계/);
+  const picker=historyPrintScope(items,[purchase],{pickerHistory:true,count:"1",voucherParty:{side:"purchase"},
+    internalNote:"메모 원문",baljuLine:"private-id"},"거래일 내림순");
+  assert.match(picker,/^내부용 · .*거래내역/);
+  assert.match(picker,/현재 매입처.*발주모아 번호 조건 적용.*자료 수 1건/);
+  assert.match(picker,/순매입 5,500원/);
+  assert.doesNotMatch(picker,/순매출|메모 원문|private-id/);
   console.log("PASS F8 printed amount uses only shown rows and separates net sales and purchases");
 }
 assert.equal(summary.count,5);
