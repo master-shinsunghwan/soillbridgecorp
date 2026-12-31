@@ -2216,6 +2216,17 @@ import {returnPostingIssue,quickHistoryItem,quickHistoryItemLabel,quickItemBreak
   assert.match(change(row,{...values,tax:"0",price:"101"}).error,/음수/);
   assert.match(quickRevisionData(row,values,3,"new",true).error,/면세/);
   for(const kind of ["purchase","sale"]){
+    const exempt=(price,tax="0",prior=0)=>quickRevisionData({...row,kind,tax:prior},{...values,price,tax},3,"new",true);
+    assert.equal(exempt("3257").field,"price");
+    assert.equal(exempt("3257").data,undefined);
+    assert.equal(exempt("3250","299",299).field,"tax");
+    const adjusted=exempt("3250","0",299);
+    assert.equal(adjusted.gross,6500);
+    assert.equal(adjusted.data.tax,0);
+    assert.equal(exempt("3255").gross,6510);
+  }
+  console.log("PASS exempt quick revisions keep zero tax and route non-ten-won supplies to the price field");
+  for(const kind of ["purchase","sale"]){
     const trade={...row,kind};
     assert.equal(quickRevisionField(trade,3),"qty");
     assert.equal(quickRevisionField(trade,3,"적요"),"memo");

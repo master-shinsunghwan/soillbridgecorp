@@ -4541,9 +4541,9 @@ export function quickRevisionData(row,values,actor,request,exempt=false){
   }
   const memo=values.memo.trim();
   if(!memo||memo.length>160)return {error:"적요를 1~160자로 입력하세요."};
-  if(trade&&exempt&&Number(tax))return {field:"tax",error:"면세 품목의 세액을 확인하세요."};
+  if(trade&&exempt&&Number(tax))return {field:"tax",error:"품목대장은 면세입니다. 기존 세액을 확인한 뒤 수정하려면 세액에 0을 입력하세요."};
   const rounding=trade?roundItemGross(qty,price,tax,exempt):null;
-  if(rounding?.error)return {field:"tax",error:rounding.error};
+  if(rounding?.error)return {field:exempt?"price":"tax",error:rounding.error};
   const adjusted=rounding?.tax??Number(tax),supply=Number(qty)*Number(price);
   if(Number(qty)===row.quantity&&Number(price)===row.price&&adjusted===row.tax&&memo===row.memo)
     return {error:"변경한 내용이 없습니다.",unchanged:true,rounding};
@@ -4886,6 +4886,8 @@ function editQuickDraft(db,api,row,done,column){
   const modal=document.createElement("dialog"),trade=trades.includes(row.kind);
   const product=trade&&db.finance.products.find(p=>p.id===row.sku_id);
   const exempt=trade&&taxFreeProductIds(db).has(row.sku_id);
+  // Never erase a previously entered tax when the catalog now says exempt.
+  const fixedTax=exempt&&row.tax===0;
   const marks=quickRevisionMarks(row);
   modal.id="quickRevision";
   modal.className="ledgerPicker";
@@ -4899,7 +4901,7 @@ function editQuickDraft(db,api,row,done,column){
       <div class="pickerFields">
         ${trade?'<label>수량<input name="qty" inputmode="numeric" required></label>':""}
         <label>${trade?"단가":"금액"}<input name="price" inputmode="numeric" required></label>
-        ${trade?'<label>세액<input name="tax" inputmode="numeric" required></label>':""}
+        ${trade?`<label>세액${exempt?" (면세)":""}<input name="tax" inputmode="numeric" ${fixedTax?'readonly tabindex="-1"':"required"}></label>`:""}
       </div>
       <div class="pickerFields revisionMemo"><label>적요<input name="memo" maxlength="160" required aria-keyshortcuts="F12"></label>
         <button type="button" data-revision-description aria-haspopup="dialog">적요 찾기 (F12)</button></div>
@@ -5028,7 +5030,7 @@ function editQuickDraft(db,api,row,done,column){
       const expand=memoExpansions.get(e.target);
       if(expand){if(!e.ctrlKey&&!e.altKey&&!e.shiftKey&&!e.metaKey)expand();return;}
       if(review().field===e.target.name)return;
-      (f[({qty:"price",price:trade?"tax":"memo",tax:"memo"})[e.target.name]]||save).focus();
+      (f[({qty:"price",price:trade&&!fixedTax?"tax":"memo",tax:"memo"})[e.target.name]]||save).focus();
     }
   };
   form.onsubmit=async e=>{
@@ -5042,8 +5044,23 @@ function editQuickDraft(db,api,row,done,column){
     // A lost acknowledgement must still allow the identical request to be retried.
     const payload=JSON.stringify(data);
     try{
+      // Recheck the reviewed product and tax status on the same read as the
+      // memo. A retry may find the replacement already committed.
+      const retry=payload===uncertain?request:null;
+      let fresh;
+      if(trade){
+        fresh=await api();
+        const issue=quickSnapshotError(db,fresh);
+        if(issue)throw new Error(issue);
+        const saved=retry&&fresh.finance.entries.some(r=>r?.author===db.actor&&r.quick_entry&&
+          typeof r.id==="string"&&r.id.replaceAll("-","")===retry.replaceAll("-",""));
+        if(!saved){
+          const changed=quickRevisionError(db,fresh,row);
+          if(changed)throw new Error(changed);
+        }
+      }
       if(selectedMemo){
-        const issue=await revisionDescriptionError(db,api,selectedMemo,payload===uncertain?request:null);
+        const issue=await revisionDescriptionError(db,trade?()=>fresh:api,selectedMemo,retry);
         if(issue)throw new Error(issue);
       }
       await submitLedgerAction(api,data);
@@ -5072,7 +5089,7 @@ function editQuickDraft(db,api,row,done,column){
   modal.onclose=()=>modal.remove();
   document.body.append(modal);
   review();
-  const start=field==="tax"&&exempt?f.qty:f[field];
+  const start=field==="tax"&&fixedTax?f.qty:f[field];
   start.autofocus=true;
   modal.showModal();
   start.select();
