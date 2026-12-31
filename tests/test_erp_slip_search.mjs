@@ -11736,6 +11736,16 @@ import {filterRecentPrices,recentVoucherLabel,recentSupplyPreview,recentBookKey,
     assert.ok(compare.every(r=>r.live.charge===label&&r.saved.charge===label&&!r.reasons.length&&r.difference===0n));
     const period=tradePeriodStatements(data,{from:credit.trade_date,to:credit.trade_date});
     assert.deepEqual(period.documents[0].rows,[row.sheet.rows[1]]);
+    assert.equal(period.documents[0].period.adjustments,1);
+    const hiddenCredit=tradePeriodStatements(data,{from:credit.trade_date,to:credit.trade_date,excludeSaved:true});
+    assert.equal(hiddenCredit.excludedGross,-3257n);
+    assert.equal(hiddenCredit.documents.length,0);
+    assert.match(statementArchiveNote(statementRegisterRows(beforeCredit)),/보관 후 추가 비용 감액 1건/);
+    const reversedCredit={...data,entries:[original,{...credit,reversal_id:"void"}]};
+    assert.match(statementArchiveNote(statementRegisterRows(reversedCredit)),/현재 제외된 비용 감액 1건/);
+    const zero=tradePeriodStatements(data,{from:original.trade_date,to:credit.trade_date,excludeSaved:true});
+    assert.equal(zero.excludedGross,0n);
+    assert.equal(zero.excluded,2);
     const other={...original,id:"other",reference:"UNLISTED",cost_type:null,price:3000,tax:300,gross:3300};
     const combined=groupedStatements(statementRegisterRows({...data,entries:[...data.entries,other]}))[0];
     assert.equal(combined.subtotal+combined.tax,3300n);
@@ -11835,6 +11845,7 @@ import {filterRecentPrices,recentVoucherLabel,recentSupplyPreview,recentBookKey,
     const matched=register(second).filter(r=>r.sale.id==="s");
     assert.equal(journalStatementScope(matched,selection).count,2);
     assert.equal(journalStatementScope(matched,selection,"",true).excluded,1);
+    assert.deepEqual(journalStatementScope(matched,selection,"",true).reviewIds,matched.map(r=>r.sale.id));
     assert.equal(journalStatementScope(matched,selection,"",true).excludedGross,registerTotals(matched).gross);
     assert.equal(journalStatementScope(matched,selection,"none",true).excludedGross,0n);
     assert.equal(journalStatementScope(matched,selection).excludedGross,0n);
@@ -12068,6 +12079,33 @@ import {filterRecentPrices,recentVoucherLabel,recentSupplyPreview,recentBookKey,
     assert.equal(s1.period.last,back.trade_date);
     const fresh=range(original.trade_date,back.trade_date,{party:"p1",excludeSaved:true});
     assert.equal(fresh.excluded,1);
+    assert.equal(fresh.excludedGross,1100n);
+    const recent={...first,document:{...document,lines:[original,back]}};
+    const allSaved=tradePeriodStatements({...db,revisions:[recent]},
+      {party:"p1",from:original.trade_date,to:back.trade_date,excludeSaved:true});
+    assert.deepEqual(allSaved.documents,[]);
+    assert.equal(allSaved.excludedGross,880n);
+    assert.equal(allSaved.excluded,2);
+    const onlySavedReturn=tradePeriodStatements({...db,revisions:[recent]},
+      {party:"p1",from:back.trade_date,to:back.trade_date,excludeSaved:true});
+    assert.equal(onlySavedReturn.excludedGross,-220n);
+    assert.equal(onlySavedReturn.excluded,1);
+    const later={...back,id:"later",reference:"LATE",trade_date:"2026-12-03",quantity:4,tax:80,gross:880};
+    const justLater=(entry,earlier=back)=>tradePeriodStatements({...db,entries:[original,earlier,entry]},
+      {from:later.trade_date,to:later.trade_date,party:"p1"});
+    assert.deepEqual(justLater(later).documents[0].rows.map(r=>r[1]),["LATE"]);
+    for(const changed of [{quantity:5,gross:1080},{tax:81,gross:881},{tax:79,gross:879}]){
+      assert.ok(justLater({...later,...changed}).error);
+    }
+    assert.match(justLater(later,{...back,party_id:"p2"}).error,/거래처/);
+    assert.match(justLater({...later,quantity:5,gross:1080}).error,/누적 반입 수량/);
+    assert.match(justLater({...later,tax:81,gross:881}).error,/누적 반입 세액/);
+    assert.match(justLater({...later,tax:79,gross:879}).error,/전량 반입 세액/);
+    const full={...later,quantity:5,gross:1100,tax:100};
+    assert.equal(justLater(full,{...back,reversal_id:"void"}).documents[0].tax,-100n);
+    assert.equal(justLater(full,{...back,state:"draft"}).documents[0].subtotal,-1000n);
+    assert.equal(justLater(full,{...back,target_id:"unrelated"}).documents.length,1);
+    console.log("PASS statement period checks cumulative returns outside date filters and sums signed exclusions");
     assert.equal(fresh.documents[0].period.archivedRows.size,0);
     assert.deepEqual(fresh.documents[0].rows,solo[0].rows);
     assert.equal(range(original.trade_date,original.trade_date,{excludeSaved:true}).documents.length,0);

@@ -274,9 +274,15 @@ export function statementLineScope(sale){
     `전체 ${count}개 중 ${line}번 품목만`:"선택 품목만";
 }
 
+// A fee credit reduces the statement but never returns a physical item.
+function deductionCounts(total,adjustments=0){
+  const returns=total-adjustments;
+  return [returns||!adjustments?"반입 "+returns+"건":"",adjustments?"비용 감액 "+adjustments+"건":""].filter(Boolean).join(" · ");
+}
+
 // A saved copy does not establish that the customer received a statement.
 export function statementArchiveNote(selected){
-  let archived=0,added=0,removed=0;
+  let archived=0,added=0,removed=0,addedCosts=0,removedCosts=0;
   for(const {sale,sheet,last} of selected){
     if(!last||sheet.canceled)continue;
     const saved=last.document?.lines;
@@ -285,13 +291,17 @@ export function statementArchiveNote(selected){
     archived++;
     const prior=new Set(saved.slice(1).map(e=>e.id));
     for(const line of sheet.lines){
-      if(line.kind==="sale_return"&&!prior.delete(line.id))added++;
+      if(line.kind==="sale_return"&&!prior.delete(line.id)){
+        added++;
+        if(sheet.charge)addedCosts++;
+      }
     }
     removed+=prior.size;
+    if(sheet.charge)removedCosts+=prior.size;
   }
   if(!archived)return "";
-  return `보관 이력 있는 매출 ${archived}건`+(added?` · 보관 후 추가 반입 ${added}건`:"")+
-    (removed?` · 현재 제외된 반입 ${removed}건`:"")+" · 발행 여부 별도 확인";
+  return `보관 이력 있는 매출 ${archived}건`+(added?` · 보관 후 추가 ${deductionCounts(added,addedCosts)}`:"")+
+    (removed?` · 현재 제외된 ${deductionCounts(removed,removedCosts)}`:"")+" · 발행 여부 별도 확인";
 }
 
 export function statementPrintScope(selected){
@@ -324,7 +334,8 @@ export function journalStatementScope(rows,selection,party="",excludeMatched=fal
   const linkedGross=linkedReturns.reduce((sum,line)=>sum+BigInt(line.gross),0n);
   const excludedGross=excludeMatched?scoped.reduce((sum,r)=>r.state==="보관 일치"?
     sum+r.sheet.subtotal+r.sheet.tax:sum,0n):0n;
-  return {selected,count:sources.length,focused:sources.length===1?sources[0]:undefined,partial,linkedReturns,linkedGross,
+  // An excluded sale can acquire a new return before printing.
+  return {selected,reviewIds:scoped.map(r=>r.sale.id),count:sources.length,focused:sources.length===1?sources[0]:undefined,partial,linkedReturns,linkedGross,
     excluded:scoped.length-selected.length,excludedGross};
 }
 
@@ -459,11 +470,11 @@ export function statementDateFor(previous,selection,initial=""){
   return {sources:new Set(selection),initial,value:initial,custom:false};
 }
 
-function drawJournalStatements(db,dialog,list,actions,{selected,count,focused,partial,linkedReturns,linkedGross},api){
+function drawJournalStatements(db,dialog,list,actions,{selected,reviewIds,count,focused,partial,linkedReturns,linkedGross},api){
   const single=originalManualOrder(selected)?.[0].sale.voucher_ref;
   const grouped=groupedStatements(selected);
   // Keep date edits local to this exact selection, including the blank date override.
-  const options={review:printReview(db,api,selected.map(r=>r.sale.id)),statementDate:statementDateFor(null,selected,focused?.trade_date),
+  const options={review:printReview(db,api,reviewIds),statementDate:statementDateFor(null,selected,focused?.trade_date),
     lineScope:statementPrintScope(selected)};
   if(!selected.length){
     add(list,"p","취소되지 않은 매출·반입 전표만 선택하세요. 원매출과 반입의 거래처·품목·주문행·수량·단가·세액을 다시 확인하세요.");
@@ -471,9 +482,26 @@ function drawJournalStatements(db,dialog,list,actions,{selected,count,focused,pa
     const {subtotal,tax,gross}=registerTotals(selected);
     add(list,"p",single?`전표 ${single} · ${selected.length}개 품목 · 합계 ${fmt(gross)}원`:
       `대상 전표 ${count}건 · 매출 ${selected.length}건 · 합계 ${fmt(gross)}원`);
-    const original=selected.reduce((sum,{sale})=>sum+BigInt(sale.gross),0n);
-    const returns=selected.reduce((n,{sheet})=>n+sheet.rows.length-1,0);
-    const deduction=returns?`매출 ${fmt(original)}원 − 반입 ${returns}건 ${fmt(original-gross)}원 · `:"";
+    const costs=new Map();
+    let returned=0,adjusted=0,returnGross=0n,adjustmentGross=0n;
+    for(const {sale,sheet} of selected){
+      const amount=BigInt(sale.gross)-sheet.subtotal-sheet.tax;
+      if(sheet.charge){
+        costs.set(sale.id,sheet.charge);
+        adjusted+=sheet.rows.length-1;
+        adjustmentGross+=amount;
+      }else{
+        returned+=sheet.rows.length-1;
+        returnGross+=amount;
+      }
+    }
+    const calculation=[];
+    if(returned||adjusted){
+      calculation.push("매출 "+fmt(gross+returnGross+adjustmentGross)+"원");
+      if(returned)calculation.push(`반입 ${returned}건 ${fmt(returnGross)}원`);
+      if(adjusted)calculation.push(`비용 감액 ${adjusted}건 ${fmt(adjustmentGross)}원`);
+    }
+    const deduction=calculation.length?calculation.join(" − ")+" · ":"";
     add(list,"p",deduction+`공급가액 ${fmt(subtotal)}원 · 세액 ${fmt(tax)}원`).dataset.statementAmounts="";
     if(grouped.length>1){
       const details=add(list,"details");
@@ -487,8 +515,8 @@ function drawJournalStatements(db,dialog,list,actions,{selected,count,focused,pa
     if(archiveNote)add(list,"p",archiveNote);
     if(focused?.kind==="sale_return"){
       const sale=selected[0].sale;
-      add(list,"p",`선택 반입 ${focused.reference} · ${focused.trade_date} → 원매출 ${sale.reference} · ${sale.trade_date}`);
-      add(list,"p","작성일자는 선택한 반입일입니다. 미리보기에서 날짜를 지우면 원매출일을 사용합니다.");
+      add(list,"p",`선택 ${statementKind(costs.get(sale.id),focused.kind,"반입")} ${focused.reference} · ${focused.trade_date} → 원매출 ${sale.reference} · ${sale.trade_date}`);
+      add(list,"p","작성일자는 선택한 거래일입니다. 미리보기에서 날짜를 지우면 원매출일을 사용합니다.");
     }
     const noted=new Set();
     for(const {sale} of selected){
@@ -497,13 +525,13 @@ function drawJournalStatements(db,dialog,list,actions,{selected,count,focused,pa
       noted.add(id);
       add(list,"p",`${sale.party_code} · 전표 ${sale.voucher_ref} 전체 ${sale.voucher_count}개 중 ${partial.get(id)}개 품목만 선택했습니다.`).className="partialStatement";
     }
-    add(list,"p","같은 매출과 반입은 한 번만 계산합니다. 조회 기간 밖의 반입도 원매출에 연결된 확정분은 모두 반영합니다.");
+    add(list,"p","원매출에 연결된 확정 반입과 비용 감액은 조회 기간 밖의 거래도 한 번씩 반영합니다.");
     if(linkedReturns.length){
       const details=add(list,"details");
       details.dataset.linkedReturns="";
-      add(details,"summary",`직접 선택하지 않은 확정 반입 ${linkedReturns.length}건 · 합계에서 ${fmt(linkedGross)}원 차감됨`);
+      add(details,"summary",`직접 선택하지 않은 확정 ${deductionCounts(linkedReturns.length,linkedReturns.filter(e=>costs.has(e.target_id)).length)} · 합계에서 ${fmt(linkedGross)}원 차감됨`);
       for(const line of linkedReturns){
-        add(details,"p",`${line.trade_date} · ${line.reference} · ${fmt(line.gross)}원`);
+        add(details,"p",`${line.trade_date} · ${line.reference} · ${statementKind(costs.get(line.target_id),line.kind,"반입")} · ${fmt(line.gross)}원`);
       }
     }
     if(selected.some(r=>r.last))add(list,"p","이미 보관한 명세서가 있습니다. 아래에서 보관본을 따로 볼 수 있습니다. 하단의 미리보기는 현재 내역입니다.");
@@ -512,7 +540,7 @@ function drawJournalStatements(db,dialog,list,actions,{selected,count,focused,pa
       const line=add(list,"p",single?`${sale.voucher_line}. ${sheet.rows[0][3]} · ${sale.party} · ${sale.party_code}`:
         `${sale.trade_date} · ${sale.party} · ${sale.party_code} · ${sale.reference}`);
       add(line,"br");
-      add(line,"strong",`${state} · 반입 ${sheet.rows.length-1}건 · ${fmt(sheet.subtotal+sheet.tax)}원`);
+      add(line,"strong",`${state} · ${statementKind(sheet.charge,"sale_return","반입")} ${sheet.rows.length-1}건 · ${fmt(sheet.subtotal+sheet.tax)}원`);
       const archive=journalArchive(row);
       if(archive){
         add(line,"br");
@@ -898,12 +926,12 @@ function printStatement(documents,options={},actor,asOf){
           (sets>1?"　"+set+" / "+sets:""));
         add(page,"p","공급자　소일브릿지　　 공급받는자　"+party+" 귀중");
         if(period?.byTrade){
-          add(page,"p",`거래일 기준 · ${period.code} · ${period.from} ~ ${period.to} · 매출 ${period.sales}건 · 반입 ${period.returns}건`);
+          add(page,"p",`거래일 기준 · ${period.code} · ${period.from} ~ ${period.to} · 매출 ${period.sales}건 · ${deductionCounts(period.returns,period.adjustments)}`);
           add(page,"p",(period.excludeSaved?"보관 행 제외 · ":"")+"기간 집계 검토용 · 발행 여부 미확인");
         }else if(period){
           add(page,"p",period.voucher?`전표번호 ${period.voucher} · ${period.count}개 품목 · ${period.from}`:
             "거래처별 집계 · "+period.code+" · 선택 매출 "+period.count+"건　"+period.from+" ~ "+period.to);
-          add(page,"p","선택 매출일 기준 · 조회 시점까지 확정된 반품 포함 · 집계 검토용 · 미발행");
+          add(page,"p","선택 매출일 기준 · 조회 시점까지 확정된 반입·비용 감액 포함 · 집계 검토용 · 미발행");
         }
         if(doc==="statement"&&written)add(page,"p","명세표 작성일자　"+(written.value||period?.last||period?.to||rows[0][0]));
         const state=add(page,"p",(canceled?"취소된 원전표 · ":"")+(revision?"보관본 "+revision+"차":"현재 내역"));
@@ -1436,10 +1464,18 @@ export function tradePeriodStatements(finance,{from,to,party="",excludeSaved=fal
   const ids=new Set(items.map(e=>e.id));
   if(ids.size!==items.length||ids.has(undefined)||ids.has(null))return invalid();
   const originals=new Set(items.map(e=>e.kind==="sale"?e.id:e.target_id));
-  const entries=finance.entries.filter(e=>ids.has(e.id)||originals.has(e.id));
-  if(!validStatementSources(entries,statementEntryIndex(finance.entries)))return invalid();
+  // Validate the entire return history of each relevant sale. Only the
+  // original in-period IDs below may contribute to the printed totals.
+  const entries=finance.entries.filter(e=>ids.has(e.id)||originals.has(e.id)||
+    e.kind==="sale_return"&&originals.has(e.target_id));
+  const issue=statementSourceIssue(entries,statementEntryIndex(finance.entries));
+  if(issue==="반입 수량"||issue==="반입 세액")
+    return fail("기간 밖의 확정분을 포함한 누적 "+issue+"이 원매출 한도를 초과해 집계를 중단했습니다.");
+  if(issue==="전량 반입 세액")
+    return fail("기간 밖의 확정분을 포함한 전량 반입 세액이 원매출 세액과 달라 집계를 중단했습니다.");
+  if(issue)return fail("원매출과 연결된 반입·비용 감액의 "+issue+" 항목을 확인하세요. 집계를 중단했습니다.");
   const groups=new Map();
-  let excluded=0;
+  let excluded=0,excludedGross=0n;
   for(const {sale,sheet,last} of statementRegisterRows({...finance,entries})){
     // An archive is evidence of a saved line, not proof of delivery or issuance.
     const history=last?.document?.lines;
@@ -1451,12 +1487,16 @@ export function tradePeriodStatements(finance,{from,to,party="",excludeSaved=fal
     if(last&&saved.size!==history.length)return fail("최근 보관본에 중복된 거래 행이 있습니다.");
     for(const [i,line] of sheet.lines.entries()){
       if(!ids.delete(line.id))continue;
-      if(excludeSaved&&saved.has(line.id)){excluded++;continue;}
+      if(excludeSaved&&saved.has(line.id)){
+        excluded++;
+        excludedGross+=BigInt(sheet.rows[i][8]);
+        continue;
+      }
       if(!groups.has(sale.party_id))groups.set(sale.party_id,{party:sheet.party,code:sale.party_code,lines:[]});
       const group=groups.get(sale.party_id);
       if(group.party!==sheet.party||group.code!==sale.party_code)return invalid();
       const row=sheet.rows[i];
-      group.lines.push({row,source:line,archived:saved.has(line.id),code:sheet.codes.get(row),
+      group.lines.push({row,source:line,adjustment:line.kind==="sale_return"&&!!sheet.charge,archived:saved.has(line.id),code:sheet.codes.get(row),
         label:sheet.itemLabels.get(row),original:line.kind==="sale_return"?sale.reference:""});
     }
   }
@@ -1470,13 +1510,13 @@ export function tradePeriodStatements(finance,{from,to,party="",excludeSaved=fal
     const sales=lines.filter(l=>l.source.kind==="sale").length;
     documents.push({party,rows,subtotal:sum(6),tax:sum(7),
       codes:new Map(lines.map(l=>[l.row,l.code])),itemLabels:new Map(lines.map(l=>[l.row,l.label])),
-      period:{byTrade:true,from,to,code,sales,returns:rows.length-sales,last:rows.at(-1)[0],
+      period:{byTrade:true,from,to,code,sales,returns:rows.length-sales,adjustments:lines.filter(l=>l.adjustment).length,last:rows.at(-1)[0],
         excludeSaved,archived:lines.filter(l=>l.archived).length,
         archivedRows:new Set(lines.filter(l=>l.archived).map(l=>l.row)),
         originals:new Map(lines.filter(l=>l.original).map(l=>[l.row,l.original]))}});
   }
   documents.sort((a,b)=>a.period.code.localeCompare(b.period.code,"ko",{numeric:true}));
-  return {documents,excluded};
+  return {documents,excluded,excludedGross};
 }
 
 export function groupedStatements(selected){
@@ -1819,7 +1859,7 @@ export function showTradePeriod(db,filters,seller=null,api){
       <label>매출처<select name="party"></select></label>
       <label class="exclude"><input type="checkbox" name="excludeSaved">최근 보관본에 포함된 행 제외</label>
     </form>
-    <p>기간 안의 매출과 반입만 계산합니다. 대장의 검색어와 선택은 적용하지 않습니다.</p>
+    <p>기간 안의 매출·반입·비용 감액만 계산합니다. 대장의 검색어와 선택은 적용하지 않습니다.</p>
     <div class="periodSearch">
       <input type="search" name="customerSearch" placeholder="거래처명 · 코드 검색" aria-label="집계 매출처 검색" maxlength="100">
       <button type="button" data-only aria-pressed="false">선택 보기</button>
@@ -1835,7 +1875,7 @@ export function showTradePeriod(db,filters,seller=null,api){
   const today=db.asOf.slice(0,10);
   if(seller){
     dialog.querySelector("h2").textContent="기간 내 거래명세표 하나로";
-    dialog.querySelector("p").textContent="이 매출처의 기간 내 확정 매출과 반입을 거래일 기준으로 합산합니다. 원장의 검색어·분류·품목 선택은 적용하지 않습니다.";
+    dialog.querySelector("p").textContent="이 매출처의 기간 내 확정 매출·반입·비용 감액을 거래일 기준으로 합산합니다. 원장의 검색어·분류·품목 선택은 적용하지 않습니다.";
     f.from.value=filters.from;
     f.to.value=filters.to;
     f.party.add(new Option(seller.name+" · "+seller.code,seller.id));
@@ -1885,13 +1925,13 @@ export function showTradePeriod(db,filters,seller=null,api){
     list.scrollTop=0;
     const result=tradePeriodStatements(db.finance,{from:f.from.value,to:f.to.value,party:seller?.id||f.party.value,
       excludeSaved:f.excludeSaved.checked});
-    const {documents,excluded}=result;
-    message=result.error||`매출처 ${documents.length}곳`+(excluded?" · 보관 행 "+excluded+"건 제외":"");
+    const {documents,excluded,excludedGross}=result;
+    message=result.error||`매출처 ${documents.length}곳`+(excluded?` · 보관 행 ${excluded}건 제외 · 제외 금액 ${fmt(excludedGross)}원`:"");
     if(!documents.length&&!result.error){
       const partyName=f.party.value?f.party.selectedOptions[0].textContent:"전체 매출처";
       add(list,"p",`${partyName} · ${f.from.value} ~ ${f.to.value} · `+(excluded?
-        `확정 매출·반입 ${excluded}건이 모두 최근 보관본에 포함되어 제외됐습니다.`:
-        "기간에 해당하는 확정 매출·반입이 없습니다."));
+        `확정 매출·반입·비용 감액 ${excluded}건이 모두 최근 보관본에 포함되어 제외됐습니다.`:
+        "기간에 해당하는 확정 매출·반입·비용 감액이 없습니다."));
     }
     for(const doc of documents){
       const {period,subtotal,tax}=doc;
@@ -1905,7 +1945,7 @@ export function showTradePeriod(db,filters,seller=null,api){
       add(label,"span",doc.party+" · "+period.code);
       add(label,"strong",fmt(subtotal+tax)+"원");
       const detail=add(article,"details");
-      add(detail,"summary",`매출 ${period.sales}건 · 반입 ${period.returns}건 · 보관 행 ${period.archived}건`);
+      add(detail,"summary",`매출 ${period.sales}건 · ${deductionCounts(period.returns,period.adjustments)} · 보관 행 ${period.archived}건`);
       for(const row of doc.rows){
         const line=add(detail,"div");
         const original=period.originals.get(row);
