@@ -1652,7 +1652,7 @@ export function baljuIdentityMatcher(query){
 
 // The return dialog is tied to one original item row. Other rows can share
 // its printed voucher number, party, SKU and even the same order number.
-export function returnHistoryScope(entries,id,party,side,product){
+export function returnHistoryScope(entries,id,party,side,product,recoveryInfo){
   if(!id||!party||!product?.id||!["sale","purchase"].includes(side))return;
   const source=entries.find(r=>r.id===id);
   const validAmounts=r=>Number.isSafeInteger(r.quantity)&&r.quantity>0&&Number.isSafeInteger(r.tax)&&r.tax>=0;
@@ -1660,15 +1660,26 @@ export function returnHistoryScope(entries,id,party,side,product){
       source.party_id!==party||source.sku_id!==product.id||!source.reference||!validAmounts(source))return;
   const returns=entries.filter(r=>r.target_id===id&&["sale_return","purchase_return"].includes(r.kind)&&
     !r.reversal_id&&["posted","draft"].includes(r.state));
-  if(returns.some(r=>r.kind!==side+"_return"||r.party_id!==party||r.sku_id!==product.id||!validAmounts(r)))return;
+  if(returns.some(r=>!r.id||r.kind!==side+"_return"||r.party_id!==party||r.sku_id!==product.id||!validAmounts(r)))return;
+  const ids=new Set([id,...returns.map(row=>row.id)]);
+  if(ids.size!==returns.length+1||entries.filter(row=>ids.has(row.id)).length!==ids.size)return;
   const {quantity,pending,tax}=returnAllocations(returns).get(id)||{quantity:0,pending:0,tax:0};
   const left=source.quantity-quantity,vat=source.tax-tax;
   // The final return must also exhaust the original tax, including pending drafts.
   if(![left,vat,quantity-pending,pending].every(n=>Number.isSafeInteger(n)&&n>=0)||(left===0&&vat!==0))return;
   const count=n=>fmt(n)+(product.unit||"");
-  const summary="원전표 전체 기준 · "+kinds[side+"_return"]+" 확정 "+count(quantity-pending)+
+  let summary="원전표 전체 기준 · "+kinds[side+"_return"]+" 확정 "+count(quantity-pending)+
     (pending?" · 초안 "+count(pending)+" 제외":"")+" · 원전표 잔여 "+count(left)+
-    " · 잔여 세액 "+fmt(vat)+"원"+(source.movement_id?" · 회수 수량 별도 확인":"");
+    " · 잔여 세액 "+fmt(vat)+"원";
+  if(source.movement_id){
+    const info=side==="sale"&&recoveryInfo?.(source);
+    if(!Number.isSafeInteger(info?.available)||info.available<0)summary+=" · 회수 수량 별도 확인";
+    else{
+      summary+=" · 회수분 중 반입 가능 합계 "+count(Math.min(left,info.available));
+      if(info.selected!==undefined)summary+=Number.isSafeInteger(info.selected)&&info.selected>0&&info.selected<=info.available?
+        " · 선택 회수 건 한도 "+count(Math.min(left,info.selected)):" · 선택 회수 건 재확인 필요";
+    }
+  }
   return {id,side,party,sku:product.id,reference:source.reference,summary};
 }
 
@@ -2199,7 +2210,7 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
     code&&!moves?all.filter(isItemSlip):all;
   const party=pickerItem&&(view.fromVoucher||view.fromItemPicker)&&["sale","purchase"].includes(view.side)&&view.voucherParty;
   const tradeBasis=party&&view.fromVoucher&&view.tradeBasis;
-  const returnOrigin=party&&view.fromReturn&&returnHistoryScope(db.finance.entries,view.returnEntry,party.id,view.side,pickerItem);
+  const returnOrigin=party&&view.fromReturn&&returnHistoryScope(db.finance.entries,view.returnEntry,party.id,view.side,pickerItem,view.recoveryInfo);
   const productHistory=itemHistory&&!pickerItem;
   const linkedAccounts=tabbed?slipAccountIndex(index):null;
   const linkedSearch=(tabbed||view.fromLedger||productHistory||printPicker||party||(pickerItem&&view.fromVoucher))&&
@@ -2557,6 +2568,7 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
       if(!q.returnOrigin)return;
       const balance=document.createElement("strong");
       balance.dataset.returnScope="";
+      balance.dataset.internalNote="";
       balance.textContent=returnOrigin.reference+" · "+returnOrigin.summary;
       summary.prepend(balance);
     }

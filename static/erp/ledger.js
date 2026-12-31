@@ -1526,7 +1526,7 @@ export function hasReturnSource(data,kind,scope){
   let recoveries;
   return rows.some(r=>returnSourceMatches(r,kind,scope,data.fulfilment)&&!invalidBooking(r)&&
     r.quantity>(used.get(r.id)?.quantity||0)&&
-    (!r.movement_id||(recoveries??=recoveryIndex(data.fulfilment,rows)).available(r.movement_id)>0));
+    (!r.movement_id||(recoveries??=pickerRecoveries(data)).available(r.movement_id)>0));
 }
 
 // A recovery can serve several earlier shipments. Count its free units once
@@ -12663,35 +12663,56 @@ function linkedReturnCaption(source,returns,unit){
   return label?label+(label.endsWith("필요")?"":unit||"")+" · 재고 수불과 별도":"";
 }
 
-// A price reference can outlive a warehouse lookup. Only combine allocations
-// and movements from one complete snapshot, using the same pool as the return picker.
-function priceRecoveryLookup(data,byId){
-  const unknown=()=>null;
-  if(!Array.isArray(data?.permissions)||!data.permissions.includes("erp_view")||!shipmentRowsMatch(data))return unknown;
+// Only combine allocations and movements from one complete snapshot. The picker
+// can still offer manual sales if the warehouse data cannot be verified.
+function pickerRecoveries(data){
+  return verifiedRecoveryIndex(data)||recoveryIndex([],[]);
+}
+
+function verifiedRecoveryIndex(data,byId){
+  if(!Array.isArray(data?.permissions)||!data.permissions.includes("erp_view")||!shipmentRowsMatch(data))return null;
+  if(!byId){
+    if(!uniqueEntryIds(data.finance.entries))return null;
+    byId=new Map(data.finance.entries.map(row=>[row.id,row]));
+  }
   const movements=new Map(data.fulfilment.map(m=>[m.action_id,m]));
   const assigned=new Map();
-  for(const move of movements.values())if(!move.created_at)return unknown;
+  for(const move of movements.values())if(!move.created_at)return null;
   for(const row of byId.values()){
     if(row.reversal_id||!["draft","posted"].includes(row.state))continue;
     const parent=row.kind==="sale_return"&&byId.get(row.target_id);
     if(!row.movement_id&&!parent?.movement_id)continue;
     const move=movements.get(row.movement_id);
     if(!move||move.sku_id!==row.sku_id||move.party_id!==row.party_id||
-        !Number.isSafeInteger(row.quantity)||row.quantity<=0)return unknown;
+        !Number.isSafeInteger(row.quantity)||row.quantity<=0)return null;
     if(row.kind==="sale"){
-      if(move.operation!=="ship"||move.quantity!==row.quantity)return unknown;
+      if(move.operation!=="ship"||move.quantity!==row.quantity)return null;
     }else{
       const ship=movements.get(parent?.movement_id);
       if(parent?.kind!=="sale"||parent.state!=="posted"||parent.reversal_id||
           ship?.operation!=="ship"||move.operation!=="return"||
-          move.reservation_id!==ship.reservation_id||move.created_at<ship.created_at)return unknown;
+          move.reservation_id!==ship.reservation_id||move.created_at<ship.created_at)return null;
     }
     const total=(assigned.get(row.movement_id)||0)+row.quantity;
-    if(total>move.quantity)return unknown;
+    if(total>move.quantity)return null;
     assigned.set(row.movement_id,total);
   }
-  const index=recoveryIndex(data.fulfilment,byId.values());
-  return id=>index.available(id);
+  return recoveryIndex(data.fulfilment,byId.values());
+}
+
+// The picker has no selection yet. In a return form the selected recovery
+// may no longer match after a refresh, even if other recoveries remain free.
+export function returnHistoryRecovery(data,source,selected){
+  const entries=data?.finance?.entries;
+  if(!source?.movement_id||source.kind!=="sale"||!uniqueEntryIds(entries))return;
+  const byId=new Map(entries.map(row=>[row.id,row]));
+  if(byId.get(source.id)!==source)return;
+  const index=verifiedRecoveryIndex(data,byId);
+  if(!index)return;
+  const available=index.available(source.movement_id);
+  if(selected===undefined)return {available};
+  const match=selected&&index.choices(source.movement_id,selected.action_id)[0];
+  return {available,selected:sameRecoverySource(selected,match)&&selected.free===match.free?match.free:null};
 }
 
 // Index once per lookup. A historical price stays fixed, but returns against that exact line may change.
@@ -12705,11 +12726,11 @@ export function draftReturnReview(finance,snapshot){
   const inconsistent=new Set();
   const records=originalReturns(byId,inconsistent);
   const units=new Map(products.map(item=>[item.id,item.unit]));
-  let available;
+  let recoveries;
   function recoveryNote(source,remaining,unassigned=false){
     if(!source.movement_id)return "";
-    available??=priceRecoveryLookup(snapshot?.finance===finance?snapshot:null,byId);
-    const free=available(source.movement_id);
+    if(recoveries===undefined)recoveries=verifiedRecoveryIndex(snapshot?.finance===finance?snapshot:null,byId);
+    const free=recoveries?.available(source.movement_id);
     if(!Number.isSafeInteger(free)||free<0)return unassigned?"":" · 회수 수량 별도 확인";
     if(unassigned&&!free)return "";
     return (unassigned?"이 원전표 반입 미배정":"")+" · 회수분 중 반입 가능 "+
@@ -16564,7 +16585,7 @@ export function tradeBasisNotice(entries,linked,scope){
   return tradeBasisDetails(entries,linked,scope).notice;
 }
 
-function showVoucherHistory(db,partyId,side,product,{fromLedger=false,returnEntry,through,linked=db,lineContext,priceRoom}={}){
+function showVoucherHistory(db,partyId,side,product,{fromLedger=false,returnEntry,selectedRecovery,through,linked=db,lineContext,priceRoom}={}){
   const voucherParty=db.parties.find(p=>p.id===partyId);
   // The prior price on an unsaved trade is selected by transaction day and ledger, not row order.
   const tradeBasis=through&&voucherParty&&trades.includes(side)?{
@@ -16572,7 +16593,9 @@ function showVoucherHistory(db,partyId,side,product,{fromLedger=false,returnEntr
     ...tradeBasisDetails(db.finance.entries,linked?.finance?.entries,
       {sku_id:product.id,kind:side,party_id:partyId,trade_date:through},priceRoom)
   }:null;
-  slipSearch(db,null,product.code,null,null,{fromVoucher:true,fromLedger,fromReturn:!!returnEntry,returnEntry,voucherParty,side,tradeBasis,lineContext},product);
+  const recoveryInfo=row=>returnHistoryRecovery(db,row,selectedRecovery);
+  slipSearch(db,null,product.code,null,null,{fromVoucher:true,fromLedger,fromReturn:!!returnEntry,
+    returnEntry,recoveryInfo,voucherParty,side,tradeBasis,lineContext},product);
 }
 
 export function manualPreviewPayment(kind,single,method,plan,book){
@@ -18783,7 +18806,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
   }
 
   let creditBalances,returned,recoveryData;
-  const recovery=()=>recoveryData??=recoveryIndex(db.fulfilment,entries.values());
+  const recovery=()=>recoveryData??=pickerRecoveries(db);
   const returnRoom=r=>r.quantity-(returned.get(r.id)?.quantity||0);
   const pendingLabel=r=>returned.get(r.id)?.pending?"초안 "+money(returned.get(r.id).pending)+" 제외":"";
   const modeName=r=>r.return_mode==="refund"?(r.kind==="sale_return"?"환불 출금":"환불 입금"):"다음 거래 차감";
@@ -22312,6 +22335,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
           balanceHint.textContent="";
           if(f.movement){
             f.movement.disabled=true;
+            f.qty.max="0";
             f.movement.replaceChildren(new Option("선택 회수 건 · 확인 필요",f.movement.value));
             form.querySelector("[data-recovery-detail]").hidden=true;
             form.querySelector("[data-recovery-status]").hidden=true;
@@ -22347,6 +22371,8 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
               throw Error("원전표 목록과 마감 정보를 확인하지 못했습니다. 반품 잔여를 다시 조회하세요.");
             const issue=linkReviewError(fresh.finance)||sourceCatalogIssue(fresh);
             if(issue)throw Error(issue);
+            const refreshedMoves=refreshRecovery&&verifiedRecoveryIndex(fresh);
+            if(refreshRecovery&&!refreshedMoves)throw Error(shipmentRowsWarning);
             // The picker can reopen even when this source was cancelled. Do not
             // pass an inconsistent warehouse or hold list to the new selection.
             if(reselect){
@@ -22404,7 +22430,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
             const available=r.quantity-(used?.quantity||0);
             f.qty.max=String(Math.max(0,available));
             returnWarning=available>0?"":"반품 가능한 잔여 수량이 없습니다.";
-            if(refreshRecovery&&!refreshRecovery(fresh)){
+            if(refreshRecovery&&!refreshRecovery(fresh,refreshedMoves)){
               returnWarning="선택한 회수 건의 잔여를 확인할 수 없습니다. 다시 조회하거나 원전표를 다시 선택하세요.";
             }else if(available===0){
               const unit=fresh.finance.products.find(p=>p.id===r.sku_id)?.unit||"";
@@ -22558,10 +22584,10 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         status.textContent="원매출 잔여 "+remaining+" · 회수 잔여 "+previous+m.free+" · 입력 가능 "+f.qty.max;
         if(!prior)f.qty.oninput();
       };
-      refreshRecovery=fresh=>{
+      refreshRecovery=(fresh,index)=>{
         const selected=f.movement.value;
         const prior=recoveries.find(m=>m.action_id===selected);
-        const choices=recoveryIndex(fresh.fulfilment,fresh.finance.entries).choices(r.movement_id,recoveryId);
+        const choices=index.choices(r.movement_id,recoveryId);
         const match=choices.find(m=>m.action_id===selected);
         recoveryChanged=!sameRecoverySource(prior,match);
         if(recoveryChanged){
@@ -22913,7 +22939,10 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       if(writing||!dialog.open||itemHistory.hidden)return;
       if(op==="credit"){
         const originalProduct=returnHistoryData?.finance.products.find(p=>p.id===r.sku_id);
-        if(originalProduct)showVoucherHistory(returnHistoryData,r.party_id,r.kind,originalProduct,{returnEntry:r.id});
+        const movement=form.elements.movement;
+        const selectedRecovery=movement&&!movement.disabled?recoveries.find(m=>m.action_id===movement.value):null;
+        if(originalProduct)showVoucherHistory(returnHistoryData,r.party_id,r.kind,originalProduct,
+          {returnEntry:r.id,selectedRecovery:selectedRecovery??null});
         return;
       }
       const sku=form.elements.sku;

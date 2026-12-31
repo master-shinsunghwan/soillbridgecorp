@@ -12180,6 +12180,7 @@ import {dispatchFreightIndex,slipOrigin,currentJournalContext} from "../static/e
   console.log("PASS one verified charge per dispatch order, no line alias, manual copy or cross-party lookup");
 }
 import {returnHistoryScope} from "../static/erp/desktop.js";
+import {returnHistoryRecovery} from "../static/erp/ledger.js";
 {
   for(const side of ["sale","purchase"]){
     const source={...sale,kind:side,state:"posted",party_id:"A",reference:"V-02",voucher_ref:"V",quantity:19,tax:2983};
@@ -12220,6 +12221,42 @@ import {returnHistoryScope} from "../static/erp/desktop.js";
       assert.equal(returnHistoryScope([...entries,{...pending,id:"last",state,quantity:8,tax:1254}],"s","A",side,finance.products[0]),undefined);
   }
   console.log("PASS return F8 scopes one source line, its posted returns and cancellations while accounting for pending drafts separately");
+  const source={id:"source",kind:"sale",reference:"S-01",state:"posted",quantity:10,tax:1200,
+    party_id:"A",sku_id:"p",movement_id:"out"};
+  const ret={...source,id:"posted",target_id:"source",kind:"sale_return",movement_id:"early",quantity:2,tax:240};
+  const pending={...ret,id:"draft",state:"draft",movement_id:"late",quantity:1,tax:120};
+  const sku={id:"p",unit:"개",code:"PAN"};
+  const ship={action_id:"out",operation:"ship",created_at:"01",reservation_id:"O",quantity:10,
+    sku_id:"p",line_ref:"L",party_id:"A"};
+  const early={...ship,operation:"return",action_id:"early",quantity:3,created_at:"02"};
+  const late={...early,action_id:"late",quantity:4,created_at:"03"};
+  const db={permissions:["erp_view","erp_finance_view"],stock:[{id:"W",code:"PAN"}],
+    finance:{entries:[source,ret,pending],products:[sku]},fulfilment:[ship,early,late],
+    orders:[{id:"O",line_ref:"L",party_id:"A",stock_id:"W",quantity:10,shipped:10,returned:7,remaining:0}]};
+  const review=(selected,changes={})=>returnHistoryScope(db.finance.entries,"source","A","sale",sku,
+    row=>returnHistoryRecovery({...db,...changes},row,selected)).summary;
+  assert.match(review(),/원전표 잔여 7개 · 잔여 세액 840원 · 회수분 중 반입 가능 합계 4개$/);
+  assert.match(review({...early,free:1}),/합계 4개 · 선택 회수 건 한도 1개$/);
+  assert.match(review({...late,free:3}),/합계 4개 · 선택 회수 건 한도 3개$/);
+  for(const selected of [null,{...late,free:4},{...late,free:3,line_ref:"other"},{...late,action_id:"x"}])
+    assert.match(review(selected),/합계 4개 · 선택 회수 건 재확인 필요$/);
+  for(const change of [{permissions:[]},{fulfilment:[ship,early]},{fulfilment:[ship,early,late,late]},
+      {finance:{...db.finance,entries:[{...source},ret,pending]}}])
+    assert.match(review(undefined,change),/회수 수량 별도 확인$/);
+  const scope=rows=>returnHistoryScope(rows,"source","A","sale",sku,()=>assert.fail("duplicate line"));
+  for(const extra of [source,ret,pending,{...pending,id:""}])
+    assert.equal(scope([...db.finance.entries,extra]),undefined);
+  assert.match(returnHistoryScope(db.finance.entries,"source","A","sale",sku,
+    ()=>({available:20,selected:10})).summary,/합계 7개 · 선택 회수 건 한도 7개$/);
+  console.log("PASS F8 validates warehouse availability across receipts and the chosen receipt independently");
+  assert.ok(hasReturnSource(db,"sale_return","A"));
+  for(const change of [{permissions:[]},{fulfilment:[ship,early]},{fulfilment:[ship,early,late,late]},
+      {orders:[{...db.orders[0],returned:6}]},{finance:{...db.finance,entries:[source,ret,pending,pending]}}]){
+    assert.equal(hasReturnSource({...db,...change},"sale_return","A"),false);
+  }
+  const manual={...source,id:"manual",movement_id:null};
+  assert.ok(hasReturnSource({...db,orders:[],finance:{...db.finance,entries:[source,manual]}},"sale_return","A"));
+  console.log("PASS incomplete recoveries cannot reopen linked returns and do not block independent manual sales");
 }
 {
   const linked=(party,source={})=>slipIndex({...finance,entries:[
