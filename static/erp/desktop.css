@@ -10,6 +10,7 @@ body:has(#daybook:not([hidden])) #moneyDialog{scroll-padding-top:58px}
 body:has(#daybook:not([hidden])) #moneyTitle{position:sticky;top:0;z-index:1}
 @media screen and (max-width:760px){
  #dayEntry{order:-1;width:100%}
+ #dayFirstBook{order:-2}
  #dayEntry button{padding-inline:2px;min-height:42px}
 }
 @media screen and (max-width:339px){#dayEntry{grid-template-columns:repeat(3,minmax(0,1fr))}}

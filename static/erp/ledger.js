@@ -5673,7 +5673,11 @@ function quickTrade(db,cash,source,choose,startNew,products,{switchBook,date,dat
       hint.append(" ",add);
     }
     button.parentElement.after(hint);
-    hint.scrollIntoView({block:"nearest"});
+    // A wrapped action bar can cover the last line even inside the dialog viewport.
+    const bounds=modal.getBoundingClientRect();
+    const top=Math.max(bounds.top,modal.querySelector("h2").getBoundingClientRect().bottom);
+    const bottom=Math.min(bounds.bottom,modal.querySelector(".buttons").getBoundingClientRect().top);
+    modal.scrollTop+=slipFocusScroll(hint.getBoundingClientRect(),top+4,bottom-4);
   }
   for(const button of buttons){
     button.onclick=()=>{
@@ -19411,8 +19415,17 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
   }
   function missingSource(message,quickPicker){
     if(quickPicker)return quickPicker.missing(message);
-    $("notice").classList.remove("success");
-    $("notice").textContent=message;
+    const notice=$("notice");
+    notice.classList.remove("success");
+    notice.textContent=message;
+    // A row menu can close far below the notice. Keep keyboard focus on
+    // the invoking control, and leave visible warnings in place.
+    if(document.querySelector("dialog[open]"))return;
+    const box=notice.getBoundingClientRect();
+    const mobile=matchMedia("(max-width:760px)").matches;
+    const top=mobile?document.querySelector("body > header").getBoundingClientRect().bottom:0;
+    const bottom=mobile?$("tools").getBoundingClientRect().top:innerHeight;
+    if(box.top<top||box.bottom>bottom)notice.scrollIntoView({block:"center",inline:"nearest"});
   }
   function chooseQuickSettlement(kind,day,restore,quickPicker){
     const paying=kind==="payment",name=paying?"출금 · 지급":"입금 · 수금";
@@ -19786,11 +19799,8 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       throw Error("후속 전표에 차감 가능한 잔액이 없습니다. 다른 전표를 선택해 다시 조회하세요.");
     if(refund?!books.length:!candidates.length){
       if(restore)throw Error("처리할 장부 또는 후속 전표가 없습니다. 원장을 확인하세요.");
-      $("notice").classList.remove("success");
-      $("notice").textContent=refund?"입출금 장부를 먼저 추가하세요.":
-        "같은 거래처 코드로 반품 이후에 확정한 "+kinds[side]+" 미결 전표가 있어야 차감할 수 있습니다.";
-      $("notice").scrollIntoView({block:"center"});
-      return;
+      return missingSource(refund?"입출금 장부를 먼저 추가하세요.":
+        "같은 거래처 코드로 반품 이후에 확정한 "+kinds[side]+" 미결 전표가 있어야 차감할 수 있습니다.");
     }
     const balance=creditBalances.get(r.id),free=balance.left-balance.pending;
     const kind=side+(refund?"_refund":"_credit");
@@ -20248,18 +20258,15 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     const single=plannedTrade(r);
     const voucher=single?{lines:[r],remaining:BigInt(r.remaining)}:voucherDetails(manualRows(r),r);
     if(!canWrite()||dialog.open||writing||!voucher||voucher.remaining<=0n||(!single&&!wholeGroup(voucher.lines,"posted")))return;
-    if(!books.length){
-      $("notice").classList.remove("success");
-      $("notice").textContent="입출금 장부에서 장부를 먼저 등록하세요.";
-      return;
-    }
+    if(!books.length)return missingSource("입출금 장부에서 장부를 먼저 등록하세요.");
     const sources=new Map(voucher.lines.map(t=>[t.id,t]));
     const pending=db.finance.entries.filter(e=>e.state==="draft"&&sources.has(e.target_id));
     if(pending.length){
-      $("notice").classList.remove("success");
-      $("notice").textContent="연결된 초안 "+pending.length+"건을 먼저 확인하세요.";
+      const message="연결된 초안 "+pending.length+"건을 먼저 확인하세요.";
       const detail=$("finDetail");
-      if(!detail||selected?.id!==r.id||immediate)return;
+      if(!detail||selected?.id!==r.id||immediate)return missingSource(message);
+      $("notice").classList.remove("success");
+      $("notice").textContent=message;
       detail.querySelector("[data-settlement-block]")?.remove();
       const panel=document.createElement("div");
       panel.className="finlines linkedTrades";
@@ -20283,11 +20290,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       return;
     }
     const invalid=voucherSettlementBlock(voucher.lines,db.finance.entries)||voucherPlanBlock(db.finance.plans);
-    if(invalid){
-      $("notice").classList.remove("success");
-      $("notice").textContent=invalid;
-      return;
-    }
+    if(invalid)return missingSource(invalid);
     const name=settlementName(r),request=requestKey(),plan=r.payment_plan,ref=r.voucher_ref||r.reference;
     payload={op:"voucher_settlement",request,actor:db.actor,kind:r.kind==="sale"?"receipt":"payment",
       party:r.party_id,voucher:r.manual_group||r.id,amount:Number(voucher.remaining),
@@ -20832,11 +20835,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     const error=fresh?copySourceError(fresh,snapshot,original,cash)||copyReviewError(snapshot,fresh,[original])||
       entryListError(snapshot.finance,fresh.finance,{numbered:true})||(!cash&&proofListError(fresh)):
       "원전표를 확인하지 못했습니다. 다시 시도하세요.";
-    if(error){
-      missingSource(error);
-      $("notice").scrollIntoView({block:"nearest"});
-      return;
-    }
+    if(error)return missingSource(error);
     openForm("copySlip",{original,copySnapshot:fresh});
   }
   function checkPeriod(op="refresh",report=false){
@@ -20983,11 +20982,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       const warning=settlementSourceBlock(db.finance,r?.kind==="sale"?"receipt":"payment",r?.party_id,kstDate(),r?.id);
       if(warning)return missingSource(warning);
       r=openTrades(db.finance.entries,kstDate()).find(row=>row.id===r?.id);
-      if(!r||r.free<=0n){
-        $("notice").classList.remove("success");
-        $("notice").textContent="배정 가능한 잔액이 없습니다. 원전표의 수금·지급 및 반품 초안을 확인하세요.";
-        return;
-      }
+      if(!r||r.free<=0n)return missingSource("배정 가능한 잔액이 없습니다. 원전표의 수금·지급 및 반품 초안을 확인하세요.");
       // Keep the direct ledger's field order when returning from the source picker.
       selection??={id:r.id,kind:r.kind==="sale"?"receipt":"payment",order:"default",ledgerDay:kstDate(),
         query:r.reference&&!r.reference.includes('"')?'전표행번호:"'+r.reference+'"':""};
@@ -21028,29 +21023,19 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       (!connected||r.sku_id&&!r.movement_id&&!r.balju_line&&!r.balju_link);
     const initial=choices.includes(preset)?preset:choices[0];
     const noBook=needsBook&&!books.length;
-    if(noBook){
-      $("notice").textContent=view.journalEntry&&quickCash?
-        "입금·출금 전에 ‘입출금 장부 등록’을 눌러 장부 별칭과 기초잔액을 등록하세요.":
-        "입출금 장부에서 장부를 먼저 등록하세요.";
-      $("notice").classList.remove("success");return;
-    }
+    if(noBook)return missingSource(view.journalEntry&&quickCash?
+      "입금·출금 전에 ‘입출금 장부 등록’을 눌러 장부 별칭과 기초잔액을 등록하세요.":
+      "입출금 장부에서 장부를 먼저 등록하세요.");
     let recoveries=[],previousRecovery,initialRecovery;
     const recoveryOptions=selected=>opts(recoveries.map((m,i)=>[
       m.action_id,(i+1)+". "+m.moved_on+" · "+m.line_ref+" · 잔여 "+m.free+
         (recoveries.length>1?" · 등록 "+historyTime(m.created_at):"")
     ]),selected);
-    if(op==="credit"&&returnRoom(r)<=0){
-      $("notice").classList.remove("success");
-      $("notice").textContent="반품 초안과 확정 내역을 제외하면 남은 수량이 없습니다.";
-      return;
-    }
+    if(op==="credit"&&returnRoom(r)<=0)return missingSource("반품 초안과 확정 내역을 제외하면 남은 수량이 없습니다.");
     if(op==="credit"&&r.movement_id){
       recoveries=recovery().choices(r.movement_id,recoveryId);
       initialRecovery=initialRecoveryFor(recoveries,r.id,selection?.preferredRecovery);
-      if(!recoveries.length){
-        $("notice").classList.remove("success");
-        $("notice").textContent="연결할 회수 잔량이 없습니다. 주문 화면과 반품 초안을 확인하세요.";return;
-      }
+      if(!recoveries.length)return missingSource("연결할 회수 잔량이 없습니다. 주문 화면과 반품 초안을 확인하세요.");
     }
     // Protect linked drafts too, without enabling manual overrides on imported lines.
     // Copies opened from a ledger use the same protected entry path as the daybook.
@@ -21084,9 +21069,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       html=field("name","장부 별칭","text","",40)+field("date","기초 기준일","date",kstDate())+
         field("opening","기초잔액","number",0)+"<p>계좌번호 대신 구분할 수 있는 별칭을 입력하세요. 등록 즉시 기초잔액에 반영됩니다.</p>";
     } else if(draft){
-      if(!needsBook&&!db.parties.length){
-        $("notice").textContent="거래처를 먼저 추가하세요.";return;
-      }
+      if(!needsBook&&!db.parties.length)return missingSource("거래처를 먼저 추가하세요.");
       const kindOptions=quickChoices.length?quickChoices.map(k=>[k,tradeNumber(k)+". "+kinds[k]]):
         choices.map(k=>[k,kinds[k]]);
       const accountHint=direct&&needsBook&&op==="add"?
