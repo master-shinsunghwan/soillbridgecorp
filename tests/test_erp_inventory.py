@@ -3126,6 +3126,70 @@ class Inventory(unittest.TestCase):
             self.assertFalse(current()[0]["quick_editable"])
         self.quantity(100,0,0,100)
 
+    def test_quick_discard_is_scoped_to_one_owned_draft_and_keeps_history(self):
+        from workhub_ledger import entry_history
+        book = self.book()
+        sku = str(next(p["id"] for p in self.ledger_state()["products"] if p["code"] == self.code.upper()))
+        for kind in ("income", "expense", "sale", "purchase"):
+            key, other, plain, request = (str(uuid4()) for _ in range(4))
+            fields = dict(kind=kind, date="2026-02-05", price=3257, memo="폐기 검토")
+            if kind in ("sale", "purchase"):
+                fields.update(qty=1, price=2961, tax=296, party=self.part, sku=sku)
+            else:
+                fields.update(book=book)
+            self.write("draft", request=key, reference=key, quickEntry=True, **fields)
+            self.write("draft", request=other, reference=other, quickEntry=True, **fields)
+            self.write("draft", request=plain, reference=plain, **fields)
+            for wrong in (dict(actor=2), dict(entry=plain), dict(quickDiscard=1),
+                          dict(manualGroup=other), dict(group=other), dict(settlementGroup=other)):
+                with self.assertRaises(erp.Invalid):
+                    self.write("discard", **dict(dict(quickDiscard=True, entry=key), **wrong))
+            with self.assertRaises(erp.Invalid):
+                self.write("post", quickDiscard=True, entry=key)
+            self.assertTrue(self.write("discard", request=request, entry=key, quickDiscard=True)["saved"])
+            self.assertTrue(self.write("discard", request=request, entry=key, quickDiscard=True)["duplicate"])
+            with self.assertRaises(erp.Invalid):
+                self.write("discard", entry=key, quickDiscard=True)
+            current = {str(r["id"]): r["state"] for r in self.ledger_state()["entries"]}
+            self.assertNotIn(key, current)
+            self.assertEqual((current[other], current[plain]), ("draft", "draft"))
+            with erp.connect() as db:
+                self.assertEqual(entry_history(db, dict(entry=key))["events"][-1]["label"], "초안 폐기")
+                self.assertFalse(db.execute("SELECT id FROM erp.ledger_activity WHERE id=%s", (key,)).fetchone())
+        self.quantity(100,0,0,100)
+
+    def test_quick_discard_cannot_race_a_revision_or_post(self):
+        book = self.book()
+        for revise in (True, False):
+            key = str(uuid4())
+            fields = dict(kind="income", date="2026-02-05", price=3257, memo="대상",
+                          reference=key, quickEntry=True, book=book)
+            self.write("draft", request=key, **fields)
+            gate = threading.Barrier(2)
+
+            def decide(discard):
+                gate.wait(timeout=10)
+                try:
+                    if discard:
+                        self.write("discard", entry=key, quickDiscard=True)
+                    elif revise:
+                        self.write("draft", replacesQuick=key, **dict(fields, memo="교체"))
+                    else:
+                        self.write("post", entry=key)
+                    return True
+                except erp.Invalid:
+                    return False
+
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                discarded, changed = pool.map(decide, (True, False))
+            self.assertNotEqual(discarded, changed)
+            rows = [r for r in self.ledger_state()["entries"] if r["reference"] == key]
+            self.assertEqual(len(rows), 0 if discarded else 1)
+            if changed:
+                self.assertEqual(rows[0]["state"], "draft" if revise else "posted")
+                with self.assertRaises(erp.Invalid):
+                    self.write("discard", entry=key, quickDiscard=True)
+
     def test_quick_revision_changes_only_the_day_within_the_reviewed_month(self):
         from workhub_ledger import entry_history
         sku = str(next(p["id"] for p in self.ledger_state()["products"] if p["code"] == self.code.upper()))

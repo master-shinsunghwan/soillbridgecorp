@@ -253,7 +253,8 @@ def mutate(db, actor, data, staff=None, *, source_order=None, stock_allowed=True
     if op not in OPERATIONS or op in DOCUMENT_READ or op in STOCK_READ or op in LEDGER_READ or op in (
             "closing_history","reopen_period","bank_feed","bank_batch"):
         raise Invalid("지원하지 않는 업무입니다.")
-    if op in ("draft","post","reverse","voucher_settlement","link_balju","unlink_balju","return","party","copy_party","copy_slips","copy_private","renew_items","slip_memo"):
+    if (op in ("draft","post","reverse","voucher_settlement","link_balju","unlink_balju","return","party","copy_party","copy_slips","copy_private","renew_items","slip_memo")
+            or op == "discard" and "quickDiscard" in data):
         from workhub_closing import serialize
         serialize(db)
     uid = ident(data, "request")

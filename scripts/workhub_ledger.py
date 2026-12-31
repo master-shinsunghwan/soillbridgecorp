@@ -2058,6 +2058,18 @@ def revise_quick(db, uid, data):
 
 def apply(db, uid, data, *, stock_allowed=True):
     op = data["op"]
+    if "quickDiscard" in data:
+        # F9 is a single-row action. Never fall through to a grouped ledger decision.
+        if (op != "discard" or data["quickDiscard"] is not True
+                or data.keys() - {"op", "actor", "request", "entry", "quickDiscard"}):
+            raise Invalid("빠른전표 초안 한 건만 선택하세요.")
+        row = get(db, """SELECT e.*,a.actor AS author,a.payload AS source,n.actor AS reviewer
+            FROM erp.ledger_entry e JOIN erp.action a ON a.id=e.id
+            JOIN erp.action n ON n.id=%s WHERE e.id=%s FOR UPDATE OF e""", (uid, ident(data, "entry")))
+        if row["author"] != row["reviewer"] or not editable_quick(row, row["source"]):
+            raise Invalid("본인의 미확정 단일 빠른전표만 폐기할 수 있습니다. 다시 조회하세요.")
+        check_date(db, row, row["trade_date"])
+        return apply_single(db, uid, data)
     if "statementSources" in data:
         check_statement_copy(db, data)
         # The action payload keeps the reviewed source IDs for idempotent retries.

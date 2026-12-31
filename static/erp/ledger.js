@@ -4966,7 +4966,10 @@ export function quickRevisionProofError(snapshot,row){
 function quickRevisionError(db,fresh,row){
   const issue=quickDraftError(db,fresh,row);
   if(issue)return issue;
-  const next=fresh.finance.entries.find(e=>e.id===row.id);
+  return quickMetadataError(row,fresh.finance.entries.find(e=>e.id===row.id));
+}
+
+function quickMetadataError(row,next){
   return ["no_proof","proof_basis","slip_priority","slip_note","item_note"].some(key=>row[key]!==next[key])?
     "초안이 변경되었습니다. 발행내역에서 다시 조회하세요.":"";
 }
@@ -5111,6 +5114,14 @@ export function quickDraftReviewError(db,fresh,row){
     return "거래처와 품목 정보를 확인하세요.";
   if(!validClosingPeriods(fresh.finance.closedPeriods))return "정산 마감 기간을 확인하지 못했습니다. 다시 조회하세요.";
   return tradeDateReview(fresh.finance.closedPeriods,current.party_id,current.kind,current.trade_date).warning;
+}
+
+export function quickDiscardError(db,fresh,row){
+  if(!quickRevisionField(row,db.actor))return "본인의 미확정 단일 빠른전표만 폐기할 수 있습니다.";
+  const issue=quickHistoryError(db,fresh)||quickDraftReviewError(db,fresh,row);
+  if(issue)return issue;
+  const current=journalEntryIndex(fresh.finance).get(row.id);
+  return quickRevisionField(current,db.actor)?quickMetadataError(row,current):"초안 상태가 변경되었습니다. 다시 조회하세요.";
 }
 
 function editQuickDraft(db,api,row,done,column){
@@ -5502,7 +5513,7 @@ function quickHistory(db,day,onSaved,api,report,inputDay,drafts){
         note.textContent="취소일 "+(day||"미확인");
         tr.lastElementChild.append(note);
       }
-      let edit;
+      let edit,discard;
       const editable=()=>edit?.isConnected&&!edit.disabled&&!loading&&!section.inert&&!report.printIssue;
       function revise(column){
         if(!editable())return;
@@ -5527,6 +5538,12 @@ function quickHistory(db,day,onSaved,api,report,inputDay,drafts){
       // Keep arrows on read-only controls, even beside edit and approval buttons.
       link.onkeydown=e=>{
         if(!plainEntryKey(e))return;
+        if(e.key==="Delete"&&discard&&editable()){
+          e.preventDefault();
+          e.stopPropagation();
+          discard.click();
+          return;
+        }
         const detail=e.currentTarget!==link;
         const across=detail?e.key==="ArrowLeft":e.key==="ArrowRight";
         const next=across?i:journalRowStep(e,i,links.length);
@@ -5564,6 +5581,21 @@ function quickHistory(db,day,onSaved,api,report,inputDay,drafts){
         edit.title="행을 두 번 클릭해도 수정할 수 있습니다.";
         edit.onclick=()=>revise("날짜");
         tr.lastElementChild.append(edit);
+        discard=document.createElement("button");
+        discard.type="button";
+        discard.dataset.quickDiscard=r.id;
+        discard.textContent="폐기 검토";
+        discard.title="전표번호 또는 품목 상세에서 Delete로 폐기 검토";
+        discard.setAttribute("aria-haspopup","dialog");
+        discard.setAttribute("aria-label",voucherNumber(r)+" 초안 폐기 검토");
+        link.setAttribute("aria-keyshortcuts","Delete");
+        link.title+=" · Delete 폐기 검토";
+        discard.onclick=()=>{
+          if(!editable()||!discard.isConnected)return;
+          const next=rows[i+1]||rows[i-1];
+          openDiscard(r,item,discard,next?.entry.id);
+        };
+        tr.lastElementChild.append(discard);
       }
       if(canReview&&rows[i].status==="draft"&&!held){
         const review=document.createElement("button");
@@ -5596,6 +5628,7 @@ function quickHistory(db,day,onSaved,api,report,inputDay,drafts){
         button.setAttribute("aria-label",voucherNumber(r)+" 품목 상세");
         link.title+=" · → 품목 상세";
         button.title="← 전표 이력 · ↑↓ 다른 거래로 이동";
+        if(discard)button.setAttribute("aria-keyshortcuts","Delete");
         button.onkeydown=link.onkeydown;
         button.onfocus=()=>{selected={id:r.id,detail:true};};
         button.onclick=()=>showQuickItemDetail(details,index,report);
@@ -5644,6 +5677,73 @@ function quickHistory(db,day,onSaved,api,report,inputDay,drafts){
       (detail||current||reload).focus();
     }
   }
+  function holdReport(issue){
+    // Keep the review action available, but do not print a disputed snapshot.
+    report.printIssue="인쇄 보류 · "+issue;
+    status.textContent=report.printIssue;
+    section.setAttribute("data-history-unverified","");
+    section.querySelector("[data-review-summary]")?.remove();
+    refreshFavorites=null;
+    for(const button of section.querySelectorAll("[data-edit-quick],[data-quick-discard],[data-history-favorite]"))button.remove();
+    for(const link of section.querySelectorAll("[data-history-entry],[data-history-detail]")){
+      link.removeAttribute("aria-keyshortcuts");
+      link.title=link.title.replace(" · Delete 폐기 검토","");
+    }
+    print.disabled=true;
+    reload.focus();
+  }
+  function openDiscard(row,item,opener,nextId){
+    if(!modal.open||$("quickDiscard")||!$("quickTrade")?.open)return;
+    const dialog=document.createElement("dialog");
+    dialog.id="quickDiscard";
+    dialog.className="ledgerPicker";
+    dialog.setAttribute("aria-labelledby","quickDiscardTitle");
+    dialog.setAttribute("aria-describedby","quickDiscardDetails");
+    dialog.innerHTML=`<h2 id="quickDiscardTitle">빠른전표 초안 폐기 검토</h2>
+      <div id="quickDiscardDetails">
+        <p><strong>${esc(caption(row))} · ${esc(row.reference)}</strong> · ${esc(row.trade_date)}<br>
+          ${esc([row.party_code,row.party||row.book,item].filter(Boolean).join(" · "))}</p>
+        <p>${esc(row.memo)}<br>합계 ${amountHTML(row.gross,true)}</p>
+        <p>이 초안 한 건을 폐기할까요? 폐기 내역과 전표 이력은 남고 장부 잔액과 재고는 바뀌지 않습니다.</p>
+      </div>
+      <p role="status"></p>
+      <div class="buttons"><button type="button" data-close autofocus>취소</button>
+        <button type="button" data-confirm-discard>초안 1건 폐기</button></div>`;
+    const cancel=dialog.querySelector("[data-close]"),confirm=dialog.querySelector("[data-confirm-discard]");
+    const info=dialog.querySelector("[role=status]");
+    const previous={...db,finance:report.finance,parties:report.parties,itemProfiles:report.itemProfiles};
+    let busy=false;
+    cancel.onclick=()=>dialog.close();
+    dialog.oncancel=e=>{if(busy)e.preventDefault();};
+    dialog.onclose=()=>dialog.remove();
+    confirm.onclick=async()=>{
+      if(busy||!dialog.open||!opener.isConnected)return;
+      busy=confirm.disabled=cancel.disabled=true;
+      info.textContent="초안 상태 확인 중…";
+      try{
+        const fresh=await api();
+        if(!dialog.open||!modal.open||!$("quickTrade")?.open||!opener.isConnected){
+          dialog.close();
+          return;
+        }
+        const issue=quickDiscardError(previous,fresh,row);
+        if(issue)throw new Error(issue);
+        info.textContent="폐기 처리 중…";
+        await submitLedgerAction(api,{op:"discard",entry:row.id,quickDiscard:true,request:requestKey(),actor:db.actor},row.id);
+      }catch(err){
+        dialog.close();
+        if(modal.open)holdReport(err.uncertainDecision?err.message:
+          "폐기 중단 · "+(err.message||"초안을 확인하지 못했습니다.")+" 발행내역을 다시 조회하세요.");
+        return;
+      }
+      dialog.close();
+      if(!modal.open)return;
+      selected=nextId?{id:nextId}:null;
+      loadReport(true,row.id);
+    };
+    document.body.append(dialog);
+    dialog.showModal();
+  }
   async function openReview(row,button){
     const parent=$("quickTrade");
     if(!parent?.open||loading||section.inert)return;
@@ -5670,19 +5770,7 @@ function quickHistory(db,day,onSaved,api,report,inputDay,drafts){
       section.inert=false;
     }
     if(!modal.open||!parent.open||!button.isConnected)return;
-    if(issue){
-      // Keep the review action available, but do not print a disputed snapshot.
-      report.printIssue="인쇄 보류 · "+issue;
-      status.textContent=report.printIssue;
-      section.setAttribute("data-history-unverified","");
-      section.querySelector("[data-review-summary]")?.remove();
-      refreshFavorites=null;
-      for(const button of section.querySelectorAll("[data-edit-quick],[data-history-favorite]"))button.remove();
-      for(const link of section.querySelectorAll("[data-history-entry],[data-history-detail]"))link.removeAttribute("aria-keyshortcuts");
-      print.disabled=true;
-      reload.focus();
-      return;
-    }
+    if(issue)return holdReport(issue);
     modal.close();
     parent.close();
     report.navigate(row.party_id?"ledger":"cash","entry",row.id);
@@ -5694,14 +5782,17 @@ function quickHistory(db,day,onSaved,api,report,inputDay,drafts){
     }
   }
   reload.onclick=()=>loadReport(false);
-  async function loadReport(saved){
+  async function loadReport(saved,discardedId){
+    const message=discardedId?"초안 1건 폐기 완료":"수정 초안 저장 완료";
     if(reload.disabled)return;
     loading=true;
     draw();
     try{
-      const fresh=saved?await report.refresh("수정 초안을 저장했습니다.","snapshot"):await api();
+      const fresh=saved?await report.refresh(message,"snapshot"):await api();
       if(!modal.open)return;
-      report.error=saved&&!fresh?"수정 초안 저장 완료 · 다시 조회하세요.":quickHistoryError(db,fresh);
+      report.error=saved&&!fresh?message+" · 다시 조회하세요.":quickHistoryError(db,fresh);
+      if(!report.error&&discardedId&&fresh.finance.entries.some(row=>row.id===discardedId&&row.state!=="discarded"))
+        report.error="폐기 결과가 반영되지 않았습니다. 다시 조회하세요.";
       if(!report.error){
         report.printIssue="";
         report.finance=fresh.finance;
@@ -5718,7 +5809,7 @@ function quickHistory(db,day,onSaved,api,report,inputDay,drafts){
     const restore=!modal.contains(document.activeElement)||document.activeElement===reload;
     draw(restore);
     if(restore&&report.error)reload.focus();
-    if(saved&&!report.error)status.textContent="수정 초안 저장 완료 · "+status.textContent;
+    if(saved&&!report.error)status.textContent=message+" · "+status.textContent;
   }
   const sync=e=>{
     if(!modal.open||e.storageArea!==localStorage)return;

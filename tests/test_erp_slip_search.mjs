@@ -2079,7 +2079,7 @@ import {manualReviewTotals,manualLineBreakdown,manualOrderRows,sortManualOrder,m
   console.log("PASS manual item order keeps original rows, units, stock, quotes, stable ties and missing tax apart from zero");
 }
 
-import {returnPostingIssue,quickHistoryItem,quickHistoryItemLabel,quickItemBreakdown,quickHistoryStock,quickPrivateReview,quickHistoryOrigin,quickHistoryPayment,quickHistoryError,quickReversalDate,quickHistoryMonth,quickMonthDrafts,quickHistoryPeriods,quickHistoryShifts,quickRevisionField,quickRevisionData,quickRevisionPayment,quickRevisionBalanceError,quickDraftReviewError,quickReviewHolds,quickReviewStops,revisionDescriptionError,reportRow} from "../static/erp/ledger.js";
+import {returnPostingIssue,quickHistoryItem,quickHistoryItemLabel,quickItemBreakdown,quickHistoryStock,quickPrivateReview,quickHistoryOrigin,quickHistoryPayment,quickHistoryError,quickReversalDate,quickHistoryMonth,quickMonthDrafts,quickHistoryPeriods,quickHistoryShifts,quickRevisionField,quickRevisionData,quickRevisionPayment,quickRevisionBalanceError,quickDraftReviewError,quickDiscardError,quickReviewHolds,quickReviewStops,revisionDescriptionError,reportRow} from "../static/erp/ledger.js";
 {
   const book={id:"b",name:"본사 금고",balance:"10000",opening_date:"2026-01-01"};
   const source={id:"s",quick_entry:true,quick_editable:true,state:"draft",author:5,kind:"sale",trade_date:"2026-12-30",
@@ -2099,6 +2099,25 @@ import {returnPostingIssue,quickHistoryItem,quickHistoryItemLabel,quickItemBreak
   assert.match(pay(cash,[book],{data:{price:3257},gross:3257}).preview,/확정 후 예상 6,743원/);
   const db={actor:5,permissions:["erp_finance_view","erp_finance_write"],asOf:source.trade_date,
     finance:{entries:[source],books:[book],products:[{id:"pan",code:"P",unit:"개",name:"팬"}]}};
+  const own={...source,reference:"F9-1",party_id:"a",party_code:"A",party:"가상"};
+  const reviewed={...db,asOf:"2026-12-30T09:00:00+09:00",parties:[{id:"a",name:"가상",code:"A",trade_side:"sale"}],
+    finance:{...db.finance,entries:[own],activity:[],closedPeriods:[]}};
+  const discard=(entries,options={})=>quickDiscardError(reviewed,{...reviewed,finance:{...reviewed.finance,entries},...options},own);
+  assert.equal(discard([own]),"");
+  for(const changed of [{author:2},{state:"posted"},{reference:"changed"},{quick_entry:false},
+    {trade_date:"2026-12-29"},{balju_line:"U1"},{booking_batch:"T"},{movement_id:"M"},{receipt_group:"G"},
+    {price:2962,tax:298},{memo:"다른 입력"},{manual_stock_id:"X"},{target_id:"X"},{quick_editable:false},
+    {slip_note:"변경"},{private_basis:"X"},{cost_type:"X"},{due_plan:"X"},{item_note:"변경"}]){
+    assert.ok(discard([{...own,...changed}]));
+    assert.ok(quickDiscardError(reviewed,reviewed,{...own,...changed}));
+  }
+  assert.ok(discard([]));
+  assert.ok(discard([own,own]));
+  assert.ok(discard([own],{permissions:["erp_finance_view"]}));
+  assert.ok(discard([own],{actor:6}));
+  assert.ok(discard([own],{asOf:""}));
+  assert.ok(quickDiscardError(reviewed,reviewed,{...own,kind:"sale_return",target_id:"s1"}));
+  console.log("PASS F9 discard rechecks actor, access, status, origin and exact draft before submitting");
   const check=(entries,books=[book])=>quickRevisionBalanceError(db,{...db,finance:{...db.finance,entries,books}},source);
   assert.equal(check([source],[{...book,balance:"9007199254740993"}]),"");
   for(const field of ["no_proof","proof_basis","slip_priority","slip_note","item_note"])
