@@ -2407,7 +2407,11 @@ function openingReference(db,api,stocks){
 export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerItem=null,origin="",api=null){
   const printPicker=pickerItem&&view.fromPrint&&document.querySelector("#productPreview.choosingItems[open]:modal");
   const priceBasis=printPicker&&view.priceBasis;
-  if(!db.finance||document.querySelector(printPicker?"dialog[open]:not(#productPreview)":pickerItem?
+  const privatePicker=pickerItem&&view.fromPrivateEditor&&view.fromItemPicker&&
+    document.querySelector("#itemPicker[open]:modal")&&
+    document.querySelector("#privateItemBook[open] .privateEdit:not([hidden]) select[name=sku]:enabled");
+  if(!db.finance||document.querySelector(printPicker?"dialog[open]:not(#productPreview)":
+    privatePicker?"dialog[open]:not(#privateItemBook,#itemPicker)":pickerItem?
     "dialog[open]:not(#moneyDialog):not(#itemPicker)":"dialog[open]"))return;
   const tabbed=!code&&!moves&&!alias&&!pickerItem;
   const itemHistory=!!code&&!moves;
@@ -4825,6 +4829,28 @@ export function itemPickerMatcher(query,mode){
   return pickerCodeMatcher(query,mode,/^품목코드[:：](.*)$/,fields=>fields[0]);
 }
 
+// Retry only inside the choices supplied by this picker. A hidden row is not
+// evidence of a missing product, and an explicit code must still match exactly.
+export function itemPickerRetry(options,query,mode,filtered){
+  if(!options.length)return null;
+  const count=method=>{
+    const match=itemPickerMatcher(query,method);
+    let n=0;
+    for(const [id,label,fields] of options)if(match(fields||label.split(" · "),id))n++;
+    return n;
+  };
+  if(filtered){
+    const matches=count(mode);
+    if(matches)return {kind:"filters",count:matches};
+  }
+  if(!query.trim())return null;
+  if(mode==="prefix"){
+    const matches=count("contains");
+    if(matches)return {kind:"contains",count:matches};
+  }
+  return {kind:"list",count:options.length};
+}
+
 function pickerCodeMatcher(query,mode,token,codeFor){
   const codes=[],words=[];
   for(const term of query.trim().split(/\s+/)){
@@ -4847,14 +4873,14 @@ export function ledgerMatcher(query,mode){
   };
 }
 
-export function searchMode(actor,redraw){
+export function searchMode(actor,redraw,remember=()=>true){
   const mode=document.createElement("select"),key="erp.findMode."+actor;
   mode.setAttribute("aria-label","품목/장부 검색방식");
   mode.add(new Option("글자포함찾기","contains"));
   mode.add(new Option("첫글자찾기","prefix"));
   try{if(actor&&sessionStorage.getItem(key)==="prefix")mode.value="prefix";}catch{}
   mode.onchange=()=>{
-    try{if(actor)sessionStorage.setItem(key,mode.value);}catch{}
+    try{if(actor&&remember())sessionStorage.setItem(key,mode.value);}catch{}
     redraw();
   };
   return mode;
@@ -5050,7 +5076,8 @@ export function findLedgerRow(options,scope,type,actor,choose,db=null,field=null
   if(combined)input.placeholder="장부명 · 장부번호 · 거래처 코드";
   input.value=initialQuery;
   if(cash)input.placeholder="장부명 · 장부번호";
-  const mode=searchMode(actor,show);
+  let previousSearch=null;
+  const mode=searchMode(actor,show,()=>!previousSearch);
   // Retry the private alias substring against the catalog without rewriting saved preferences.
   if(fromPrivate&&initialQuery)mode.value="contains";
   input.after(mode);
@@ -5123,7 +5150,7 @@ export function findLedgerRow(options,scope,type,actor,choose,db=null,field=null
     bookToggle.onclick=()=>{favoritesOnly=!favoritesOnly;reviewFavorites=false;show();input.focus();};
     modal.querySelector(".buttons").prepend(bookToggle);
   }
-  let tradedOnly=false,stockFilter,availableFilter,printItems,printSelected;
+  let tradedOnly=false,stockFilter,availableFilter,printItems,printSelected,updateTradeFilter;
   if(item){
     input.placeholder=search?"품목코드 · 품목명 · 단위"+(search.querySelector("[name=currentSpec]")?" · 현재 규격":""):
       "품목코드 · 품목명 · 별칭 · 브랜드";
@@ -5216,7 +5243,7 @@ export function findLedgerRow(options,scope,type,actor,choose,db=null,field=null
         try{box.checked=!fromPrivate&&actor!=null&&localStorage.getItem(key)==="1";}catch{}
         box.onchange=()=>{
           try{
-            if(actor!=null){
+            if(actor!=null&&!previousSearch){
               if(box.checked)localStorage.setItem(key,"1");
               else localStorage.removeItem(key);
             }
@@ -5237,24 +5264,87 @@ export function findLedgerRow(options,scope,type,actor,choose,db=null,field=null
       const key=`erp.traded.${actor}.${traded.party}.${traded.side}`;
       const revision=String(traded.revision);
       try{tradedOnly=Boolean(actor&&localStorage.getItem(key)===revision);}catch{}
-      const update=()=>{
+      const generalGuide=guide.textContent;
+      updateTradeFilter=()=>{
         toggle.setAttribute("aria-pressed",String(tradedOnly));
         toggle.textContent=`거래품목 검색 사용 · ${tradedOnly?"켜짐":"꺼짐"}`;
-        guide.textContent=`이 거래처의 확정 ${traded.side==="sale"?"매출":"매입"} 품목만 찾을 수 있습니다. 취소 전표는 제외합니다. 수량과 단가는 참고용입니다.`;
+        guide.textContent=tradedOnly?`이 거래처의 확정 ${traded.side==="sale"?"매출":"매입"} 품목만 찾을 수 있습니다. 취소 전표는 제외합니다. 수량과 단가는 참고용입니다.`:generalGuide;
       };
       toggle.onclick=()=>{
         tradedOnly=!tradedOnly;
         try{
-          if(actor){
+          if(actor&&!previousSearch){
             if(tradedOnly)localStorage.setItem(key,revision);
             else localStorage.removeItem(key);
           }
         }catch{}
-        update();show();input.focus();
+        updateTradeFilter();show();input.focus();
       };
-      update();
+      updateTradeFilter();
       guide.before(toggle);
     }
+  }
+  // One temporary view. Never persist relaxed filters or touch the ordered picks.
+  const retry=item&&["sale","purchase"].includes(stockSide)?document.createElement("button"):null;
+  if(retry){
+    retry.type="button";
+    retry.dataset.retryItems="";
+    retry.hidden=true;
+    modal.querySelector("[role=status]").after(retry);
+    retry.onclick=()=>{
+      if(selectedOnly||retry.hidden)return;
+      if(previousSearch){
+        input.value=previousSearch.query;
+        mode.value=previousSearch.mode;
+        tradedOnly=previousSearch.traded;
+        if(stockFilter)stockFilter.checked=previousSearch.stock;
+        if(availableFilter)availableFilter.checked=previousSearch.available;
+        previousSearch=null;
+      }else{
+        previousSearch={query:input.value,mode:mode.value,traded:tradedOnly,
+          stock:stockFilter?.checked,available:availableFilter?.checked};
+        if(retry.dataset.retryItems==="list")input.value="";
+        if(retry.dataset.retryItems==="contains")mode.value="contains";
+        tradedOnly=false;
+        if(stockFilter)stockFilter.checked=false;
+        if(availableFilter)availableFilter.checked=false;
+      }
+      updateTradeFilter?.();
+      show();
+      input.focus();
+      input.select();
+    };
+  }
+  function showRetry(found){
+    if(!retry)return;
+    retry.hidden=true;
+    if(selectedOnly)return;
+    const status=modal.querySelector("[role=status]");
+    if(previousSearch){
+      retry.dataset.retryItems="restore";
+      retry.textContent="이전 검색어·조건 복원";
+      if(!found.length)status.textContent="현재 조건에 맞는 품목이 없습니다.";
+      status.textContent+=" · 이번 창에서만 변경";
+    }else{
+      if(found.length)return;
+      const filtered=tradedOnly||stockFilter?.checked||availableFilter?.checked;
+      const alternative=itemPickerRetry(options,input.value,mode.value,filtered);
+      if(!alternative){status.textContent="조회 가능한 품목이 없습니다.";return;}
+      const {kind,count}=alternative;
+      retry.dataset.retryItems=kind;
+      if(kind==="filters"){
+        status.textContent="검색 조건으로 제외된 품목이 있습니다.";
+        retry.textContent="필터 없이 다시 찾기";
+      }else if(kind==="contains"){
+        status.textContent="첫 글자가 일치하는 품목이 없습니다.";
+        retry.textContent=filtered?"필터 없이 글자포함찾기":"글자포함찾기";
+      }else{
+        status.textContent="조회 가능한 품목 중 검색어와 일치하는 품목이 없습니다.";
+        retry.textContent="전체 품목 보기";
+      }
+      retry.textContent+=" ("+fmt(count)+"건)";
+    }
+    retry.hidden=false;
   }
   const partyCodes=type==="party"||combined?
     new Map((db?.parties||[]).map(p=>[combined?"ledger:"+p.id:p.id,p.code])):null;
@@ -5418,6 +5508,7 @@ export function findLedgerRow(options,scope,type,actor,choose,db=null,field=null
         item?"일치하는 품목이 없습니다.":"일치하는 장부가 없습니다.";
     if(reviewFavorites&&found.length)
       modal.querySelector("[role=status]").textContent+=" · 즐겨찾기가 변경되었습니다. 목록에서 장부를 확인한 뒤 선택하세요.";
+    showRetry(found);
     if(selectedOnly)showPickCount();
     list.innerHTML=renderRows(found,selectedOnly);
     if(bulk)syncPicks();
@@ -5669,7 +5760,7 @@ export function findLedgerRow(options,scope,type,actor,choose,db=null,field=null
     // F8 opens history over this picker. Never apply a pending selection underneath it.
     if(register?.hasAttribute("data-price-checking"))modal.querySelector("[data-price-check]")?.remove();
     const voucherParty=historyPartyId&&db.parties.find(p=>p.id===historyPartyId);
-    slipSearch(db,null,product.code,null,null,{fromItemPicker:true,side:stockSide,voucherParty},product);
+    slipSearch(db,null,product.code,null,null,{fromItemPicker:true,fromPrivateEditor:privateSku,side:stockSide,voucherParty},product);
   }
   (panel||list).onclick=e=>{
     const priceOnly=e.target.closest("[data-price-only]");

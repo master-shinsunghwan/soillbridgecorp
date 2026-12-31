@@ -10973,7 +10973,19 @@ import {ledgerCategoryOptions,filterLedgerCategories,primaryCategoryOrder} from 
   assert.deepEqual(labels(),[]);
   console.log("PASS missing grade rates keep the assigned grade and never borrow a different rate");
 }
-import {bookPickerMatcher,itemPickerMatcher} from "../static/erp/desktop.js";
+import {bookPickerMatcher,itemPickerMatcher,itemPickerRetry} from "../static/erp/desktop.js";
+{
+  const options=[["a","PAN · 팬",["PAN","팬","전용팬"]],["b","LID · 유리 뚜껑"],["c","PAN2 · 팬 세트"]];
+  assert.equal(itemPickerRetry([],"팬","contains",true),null);
+  assert.equal(itemPickerRetry(options,"  ","prefix",false),null);
+  assert.deepEqual(itemPickerRetry(options,"","contains",true),{kind:"filters",count:3});
+  assert.deepEqual(itemPickerRetry(options,"품목코드:PAN","prefix",true),{kind:"filters",count:1});
+  assert.deepEqual(itemPickerRetry(options,"품목코드:pan","prefix",true),{kind:"list",count:3});
+  assert.deepEqual(itemPickerRetry(options,"품목코드：PAN 용팬","prefix",true),{kind:"contains",count:1});
+  assert.deepEqual(itemPickerRetry(options,"뚜껑","prefix",false),{kind:"contains",count:1});
+  assert.deepEqual(itemPickerRetry(options,"재고없음","contains",true),{kind:"list",count:3});
+  console.log("PASS picker distinguishes hidden items, partial matches and missing codes within eligible options");
+}
 {
   for(const mode of ["prefix","contains"]){
     const match=itemPickerMatcher("품목코드：GL1 유리 28cm",mode);
