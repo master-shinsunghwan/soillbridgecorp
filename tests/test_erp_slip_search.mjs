@@ -1800,7 +1800,22 @@ import {partyPeriodBalances,partyRowEffect,cashRowEffect,cashPeriodBalances,prin
   assert.equal(partyPeriodBalances(rows,"","","").ap.closing,400n);
   assert.equal(partyPeriodBalances(rows,"S","2026-12-03","2026-12-01"),null);
 }
-import {amountHTML} from "../static/erp/amounts.js";
+import {amountHTML,guardNumberWheel} from "../static/erp/amounts.js";
+{
+  function wheel(field={},modifiers={},focused=true){
+    const target={type:"number",...field};
+    target.ownerDocument={activeElement:focused?target:null};
+    let stopped=false;
+    guardNumberWheel({target,...modifiers,preventDefault(){stopped=true;}});
+    return stopped;
+  }
+  assert.equal(wheel(),true);
+  assert.equal(wheel({},{},false),false);
+  for(const field of [{type:"text"},{type:"date"},{disabled:true},{readOnly:true}])
+    assert.equal(wheel(field),false);
+  for(const key of ["ctrlKey","metaKey"])assert.equal(wheel({},{[key]:true}),false);
+  console.log("PASS wheel protects editable amounts and quantities without blocking zoom or unrelated scrolling");
+}
 import {voucherTaxComparison,lineTaxComparison,blankTradeTaxes,blankTaxButtonHTML,adjustedLineTaxes} from "../static/erp/ledger.js";
 {
   const row=(price,tax="")=>({sku:"A",qty:"1",price,tax});

@@ -1707,6 +1707,9 @@ body:has(#daybook:not([hidden])) #moneyTitle{position:sticky;top:0;z-index:1}
 #openingBatchDialog .batchVerify{padding:10px 12px}
 #openingBatchDialog input[type=checkbox]{width:19px;height:19px;min-height:0;flex:none}
 #openingBatchDialog .adjustList input[type=number]{width:90px;min-width:0}
+#openingBatchDialog .adjustList input[type=number]:disabled{pointer-events:none}
+#openingBatchDialog .adjustList label:has(input[type=number]:disabled){cursor:text;user-select:none}
+#openingBatchDialog .adjustList input[type=number]:focus{outline:2px solid var(--green);outline-offset:1px}
 #openingBatchDialog output{font-weight:600;color:var(--green)}
 #openingBatchDialog [data-opening-history]{display:block;color:var(--green);font-size:13px;font-weight:600;margin-top:4px;text-decoration:underline;text-underline-offset:3px;background:transparent;border:0;padding:4px 0;min-width:0}
 @media screen and (max-width:760px){

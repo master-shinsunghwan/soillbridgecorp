@@ -1,4 +1,4 @@
-import {markAmount,roundItemGross} from "./amounts.js";
+import {markAmount,roundItemGross,guardNumberWheel} from "./amounts.js";
 const $=id=>document.getElementById(id);
 const won=n=>n==null?"—":n.toLocaleString("ko-KR")+"원";
 const sides={purchase:"매입",sale:"매출"};
@@ -55,6 +55,7 @@ function dailyReview(db,rows,groups,host,chosen,canWrite,update,scope){
   party.value=scope.party||"";
   cell(filters,"strong","담당자 "+(db.name||"#"+db.actor));
   const list=cell(host,"div","");
+  if(canWrite)list.addEventListener("wheel",guardNumberWheel,{passive:false});
   if(canWrite){
     for(const [label,checked] of [["표시 건 선택",true],["선택 해제",false]]){
       const button=cell(filters,"button",label);

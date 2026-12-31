@@ -250,6 +250,7 @@ class SlipKeyboardTests(unittest.TestCase):
             expect(direction).to_have_value("")
             page.locator("#slipSearch [data-close]").click()
             self.check_opening_reference(page)
+            self.check_opening_batch(page)
             self.check_date_picker(page)
             browser.close()
 
@@ -286,6 +287,54 @@ class SlipKeyboardTests(unittest.TestCase):
         code.fill("LID")
         expect(panel).to_have_count(0)
         dialog.locator("[data-close]").click()
+
+    def check_opening_batch(self, page):
+        from playwright.sync_api import expect
+
+        page.evaluate("""async () => {
+          const {openingBatch} = await import("/stock.js");
+          const stock = ["PAN","KIT","LID"].map(code=>({
+            code, id:code, name:code, unit:"개", warehouse:"본창고",
+            revision:1, actual:38, opening:14, available:38, held:0, reserved:0, blocked:0, safety:0
+          }));
+          const actor = {actor:8, permissions:["erp_view","erp_manage"]};
+          window.calls = [];
+          const api = request => {
+            calls.push(request.op);
+            return {...actor, balances:stock};
+          };
+          await openingBatch({...actor, stock}, api, stock.map(s=>s.id), ()=>{}, String);
+        }""")
+        batch = page.locator("#openingBatchDialog")
+        picks = batch.locator("[data-pick]")
+        amounts = batch.locator(".adjustList input[type=number]")
+        picks.last.press("Enter")
+        expect(amounts.last).to_be_focused()
+        amounts.last.fill("55")
+        picks.first.press("Enter")
+        expect(amounts.first).to_be_focused()
+        amounts.first.fill("1")
+        amounts.first.press("Enter")
+        expect(amounts.first).to_have_attribute("aria-invalid", "true")
+        expect(amounts.first).to_be_focused()
+        amounts.first.fill("40")
+        amounts.first.press("Enter")
+        expect(amounts.nth(1)).to_be_disabled()
+        expect(amounts.last).to_be_focused()
+        expect(amounts.last).to_have_value("55")
+        amounts.last.press("Shift+Enter")
+        expect(amounts.first).to_be_focused()
+        amounts.last.press("Enter")
+        note = batch.locator("[name=note]")
+        expect(note).to_be_focused()
+        note.fill("시험")
+        batch.locator("[name=confirmed]").check()
+        expect(batch.locator("[data-save]")).to_be_enabled()
+        picks.first.press("Enter")
+        expect(batch.locator("[data-save]")).to_be_disabled()
+        expect(amounts.first).to_have_value("40")
+        batch.locator("[data-close]").click()
+        self.assertEqual(page.evaluate("calls"), ["opening_list"])
 
     def check_date_picker(self, page):
         from playwright.sync_api import expect

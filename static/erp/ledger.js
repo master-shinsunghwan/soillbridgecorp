@@ -1,4 +1,4 @@
-import {amountHTML,amountTone,highlightWon,markAmount,entryAmountIssue,roundItemGross} from "./amounts.js";
+import {amountHTML,amountTone,highlightWon,markAmount,entryAmountIssue,roundItemGross,guardNumberWheel} from "./amounts.js";
 import {tradeSearchNames,returnCharge,ledgerReportCharge,chargeCreditIssue,creditOriginLabel,linkedCreditCharge} from "./desktop.js";
 export {roundItemGross};
 import {bookingAdjustment,bookingReviewAmount,dispatchFreightIndex,dispatchParcels,slipOrigin,ledgerVoucherCount,journalPartialNote,tradeTone,tradeAttribute,tradeLabel,slipPeriodError,cashOpeningHint,reportBookClass,alignLedgerSelection,ledgerSelectionTop,ledgerSearchStep,ledgerReferenceIndex,ledgerLineLookup,originalLookup,journalMovementLine,movementLineLookup} from "./desktop.js";
@@ -18543,6 +18543,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     if(delta)dialog.scrollTop+=delta;
   }
   form.addEventListener("focusin",revealSlipField);
+  form.addEventListener("wheel",guardNumberWheel,{passive:false});
   window.addEventListener("resize",revealSlipField);
   window.addEventListener("storage",event=>{
     if(!dialog.open||!db||event.key!==null&&event.key!=="erp.bookmarks.v1."+db.actor)return;

@@ -1,3 +1,4 @@
+import {guardNumberWheel} from "./amounts.js";
 const $=id=>document.getElementById(id);
 const local=t=>new Date(new Date(t).getTime()+32400000).toISOString().slice(0,19).replace("T"," ");
 export const levelLabel={empty:"판매 불가",low:"보충 필요",ok:"정상"};
@@ -1555,12 +1556,6 @@ function openingListPreview(db,api,ids,esc,button,review){
   document.body.append(modal);modal.showModal();load();
 }
 
-// Scrolling over an active number field must not change physical counts.
-function guardOpeningWheel(event){
-  const field=event.target;
-  if(field.type==="number"&&field===document.activeElement&&!event.ctrlKey&&!event.metaKey)event.preventDefault();
-}
-
 export async function openingBatch(db,api,ids,refresh,esc){
   if(document.querySelector("dialog[open]")||!db.permissions.includes("erp_manage"))return;
   const actor=db.actor,modal=document.createElement("dialog");
@@ -1613,7 +1608,7 @@ export async function openingBatch(db,api,ids,refresh,esc){
       };
       return {b,pick:row.querySelector("[data-pick]"),qty:row.querySelector("[type=number]"),out:row.querySelector("output")};
     });
-    status.textContent="창고별 품목을 최대 20건까지 선택하세요. 한 건이라도 오류가 있으면 전체를 저장하지 않습니다.";
+    status.textContent="품목을 최대 20건까지 체크하세요. PC에서는 수정현재고 더블클릭 또는 체크칸에서 Enter로 입력할 수 있습니다. 오류가 있으면 전체를 저장하지 않습니다.";
     form.hidden=false;
     const report=find("[data-opening-print]");
     report.disabled=false;
@@ -1632,11 +1627,12 @@ export async function openingBatch(db,api,ids,refresh,esc){
       let count=0,errors=0;
       for(const {b,pick,qty,out} of rows){
         qty.disabled=!pick.checked;
-        if(!pick.checked){out.textContent="";continue;}
+        if(!pick.checked){out.textContent="";qty.removeAttribute("aria-invalid");continue;}
         count++;
         const result=stale.has(b.id)?{error:"재고가 변경됐습니다. 선택을 해제하거나 닫고 다시 조회하세요."}:
           openingPreview(b,qty.valueAsNumber);
         out.textContent=result.error||`수정기초 ${fmt(result.opening)} · 증감 ${fmt(result.delta)} · 판매가능 ${fmt(result.available)}`;
+        qty.setAttribute("aria-invalid",String(!!result.error));
         if(result.error)errors++;
       }
       find("[data-summary]").textContent=`선택 ${count}건 · 확인 필요 ${errors}건`+(count>20?" · 20건 이하로 선택하세요.":"");
@@ -1644,7 +1640,41 @@ export async function openingBatch(db,api,ids,refresh,esc){
       f.confirmed.disabled=!count||count>20||!!errors||!f.note.value.trim()||f.common.value!==""||!f.common.validity.valid;
       save.disabled=f.confirmed.disabled||!f.confirmed.checked;
     }
-    form.addEventListener("wheel",guardOpeningWheel,{passive:false});
+    // Entering a cell never applies the common value or saves the batch.
+    function editQuantity({pick,qty}){
+      if(pick.disabled)return;
+      if(!pick.checked&&rows.filter(r=>r.pick.checked).length>=20){
+        preview();
+        find("[data-summary]").textContent+=" · 최대 20건입니다. 먼저 다른 품목의 선택을 해제하세요.";
+        pick.focus();
+        return;
+      }
+      pick.checked=true;
+      preview();
+      qty.focus();
+      qty.select();
+    }
+    for(const r of rows){
+      r.qty.parentElement.ondblclick=()=>editQuantity(r);
+      r.pick.setAttribute("aria-keyshortcuts","Enter");
+      r.qty.title="Enter 다음 선택 품목 · Shift+Enter 이전 선택 품목";
+    }
+    list.onkeydown=e=>{
+      if(e.key!=="Enter"||e.isComposing||e.keyCode===229||e.ctrlKey||e.altKey||e.metaKey)return;
+      const row=rows.find(r=>e.target===r.pick||e.target===r.qty);
+      if(!row)return;
+      e.preventDefault();
+      if(e.repeat)return;
+      if(e.target===row.pick)return editQuantity(row);
+      preview();
+      if(!e.shiftKey&&row.qty.getAttribute("aria-invalid")==="true")return;
+      const selected=rows.filter(r=>r.pick.checked);
+      const next=selected[selected.indexOf(row)+(e.shiftKey?-1:1)];
+      if(next)editQuantity(next);
+      else if(!e.shiftKey)f.note.focus();
+      else row.pick.focus();
+    };
+    form.addEventListener("wheel",guardNumberWheel,{passive:false});
     form.oninput=preview;
     form.onsubmit=e=>e.preventDefault();
     f.common.onkeydown=e=>{
@@ -1758,7 +1788,7 @@ export function openingDialog(db,api,stock,refresh,esc,batch=null){
       <label class="verify"><input type="checkbox" name="confirmed" required disabled>이 창고의 재고만 변경합니다. 금액과 원장은 유지됩니다.</label>
       <button type="submit" class="primary" disabled>재고 수정 확정</button></form>`;
     const form=find("form"),f=form.elements,submit=find("[type=submit]");
-    form.addEventListener("wheel",guardOpeningWheel,{passive:false});
+    form.addEventListener("wheel",guardNumberWheel,{passive:false});
     form.oninput=e=>{
       if(saving)return;
       if(e.target!==f.confirmed){

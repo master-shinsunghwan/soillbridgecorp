@@ -1,3 +1,11 @@
+// Keep the current quantity or amount when scrolling a review or entry form.
+// Only cancel over the active spinner. Leave browser zoom and other fields alone.
+export function guardNumberWheel(event){
+  const field=event.target;
+  if(field.type==="number"&&field===field.ownerDocument.activeElement&&
+    !field.disabled&&!field.readOnly&&!event.ctrlKey&&!event.metaKey)event.preventDefault();
+}
+
 export function bookingReviewAmount(row){
   // Undefined means no reviewed amount. Null means the recorded comparison is inconsistent.
   if(!row?.balju_line||row.cost_type||row.kind&&!["sale","purchase"].includes(row.kind))return;
