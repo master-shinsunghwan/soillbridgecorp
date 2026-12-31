@@ -3453,7 +3453,7 @@ import {blankItemTaxes,manualTaxSourceError} from "../static/erp/ledger.js";
   assert.deepEqual(blankItemTaxes(rows,new Set(),"zero"),[]);
 }
 console.log("PASS fill only empty eligible line taxes with explicit rounding");
-import {adjustedUnitPrice,batchPriceOrigin,discountedLinePrice,ledgerItemAmounts} from "../static/erp/ledger.js";
+import {adjustedUnitPrice,batchPriceOrigin,discountedLinePrice,ledgerItemAmounts,ledgerReportLine} from "../static/erp/ledger.js";
 {
   const ref={label:"매입",price:1500},discount={percent:"10",direction:"subtract"};
   assert.equal(batchPriceOrigin(ref,"1350",discount),"매입 · 1,500원 → 1,350원 (10% 할인)");
@@ -8469,6 +8469,24 @@ import {slipButtonStep} from "../static/erp/ledger.js";
   console.log("PASS quick entry uses a separate calendar, respects leap days and never suggests a future day");
 }
 {
+  for(const [kind,cost_type,label,action] of [["sale","shipping","택배비","반입"],["purchase","fee","수수료","반출"]]){
+    const charge={kind,cost_type,state:"posted",party_id:"p",reference:"cost",id:"c",quantity:1,
+      price:2961,tax:296,gross:3257,factor:1,memo:"원본 비용"};
+    const row={...charge,kind:kind+"_return",id:"r",target_id:"c",reference:"reduce",cost_type:null};
+    const entries=new Map([["c",charge]]);
+    const print=(record,period=true,mode="fallback")=>ledgerReportLine(record,entries,undefined,mode,period);
+    const credit=action+" · "+label+" 감액";
+    assert.deepEqual(print(row),[credit,"원본 비용","","","-2,961","-296","-3,257"]);
+    assert.deepEqual(print(row,false,"hide"),[credit,"","","","296"]);
+    assert.deepEqual(print({...row,factor:-1}),["취소 · "+credit,"원본 비용","","","2,961","296","3,257"]);
+    assert.deepEqual(print({...row,factor:-1},false).slice(2),["","","-296"]);
+    assert.deepEqual(print(charge).slice(2),["","","2,961","296","3,257"]);
+    assert.deepEqual(print({...row,kind:"receipt",book_id:"B"},false),["수금","원본 비용","","",""]);
+    assert.deepEqual(print({...charge,cost_type:null,memo:"택배비 포함"}).slice(1,4),["코드 미지정 / 택배비 포함","1","2,961"]);
+    for(const invalid of [{target_id:"other"},{party_id:"other"},{sku_id:"p"},{tax:295},{quantity:2},{movement_id:"m"}])
+      assert.doesNotMatch(print({...row,...invalid})[0],/감액/);
+  }
+  console.log("PASS ledger reports keep charge amounts but omit bookkeeping quantity and unit price, including reversals");
   const desc=(mode,item="팬",memo="시연",missing="")=>ledgerDescription(mode,item,memo,missing);
   assert.equal(desc("fallback"),"팬");
   assert.equal(desc("fallback",null),"시연");

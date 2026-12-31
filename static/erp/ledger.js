@@ -8390,10 +8390,42 @@ export function ledgerItemAmounts(records){
   return totals;
 }
 
-function ledgerTypeTotals(records){
+function ledgerReportCharge(r,entries){
+  if(trades.includes(r.kind))return returnCharge(r);
+  if(!["sale_return","purchase_return"].includes(r.kind))return "";
+  const source=entries?.get(r.target_id);
+  // A filtered report can contain only the credit or its reversal. Resolve its
+  // immutable source, never a similar memo, order number or cash settlement.
+  if(source?.state!=="posted"||!returnSourceLabel(source,r)||r.sku_id||r.manual_stock_id||r.movement_id||
+      r.quantity!==1||r.price!==source.price||r.tax!==source.tax||r.gross!==source.gross)return "";
+  return returnCharge(source);
+}
+
+function ledgerReportKind(r,charge){
+  if(!charge)return kinds[r.kind];
+  if(r.kind==="sale_return"||r.kind==="purchase_return")
+    return (r.kind==="sale_return"?"반입":"반출")+" · "+charge+" 감액";
+  return kinds[r.kind]+" · "+charge;
+}
+
+// Detail shows the voucher's face value. Period lines show net trade effects.
+export function ledgerReportLine(r,entries,product,mode,period){
+  const charge=ledgerReportCharge(r,entries);
+  const label=(sign(r)<0?"취소 · ":"")+ledgerReportKind(r,charge);
+  const description=ledgerDescription(mode,product,r.memo,period&&!charge?"코드 미지정":"");
+  if(r.book_id||r.credit_source_id)return [label,description,"","",""];
+  const direction=period?tradeDirection(r):BigInt(sign(r));
+  const fields=[label,description,charge?"":money(direction*BigInt(r.quantity)),charge?"":money(r.price)];
+  const tax=direction*BigInt(r.tax);
+  if(!period)return [...fields,money(tax)];
+  const gross=direction*BigInt(r.gross);
+  return [...fields,money(gross-tax),money(tax),money(gross)];
+}
+
+function ledgerTypeTotals(records,entries){
   const groups=new Map();
   for(const r of records){
-    const label=kinds[r.kind]+(r.cost_type?" · "+costs[r.cost_type]:"");
+    const label=ledgerReportKind(r,ledgerReportCharge(r,entries));
     if(!groups.has(label))groups.set(label,{kind:r.kind,rows:[],gross:0n,ar:0n,ap:0n});
     const g=groups.get(label);
     g.rows.push(r);
@@ -19662,7 +19694,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       '<label><input type="checkbox" name="running">누계</label>'+
       '<label><input type="checkbox" name="typeTotals">거래 구분 합계</label>';
     const typeHeaders=["거래구분","전표 수 (취소 별도)","전표액 (취소 차감)","미수 증감","미지급 증감"];
-    const typeLines=part=>ledgerTypeTotals(part).map(({kind,values})=>reportRow(values,typeHeaders,kind));
+    const typeLines=part=>ledgerTypeTotals(part,entries).map(({kind,values})=>reportRow(values,typeHeaders,kind));
     const countText=part=>ledgerPrintCount(part,entries);
     function typeTable(part){
       if(sums.hidden||!sums.querySelector("[name=typeTotals]").checked||!part.length)return "";
@@ -19801,21 +19833,14 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       const row=(values,kind)=>reportRow(values,columns,kind);
       if(periodItems){
         columns=["일자","거래처 · 코드","전표번호","구분",memoMode.value==="hide"?"품목":"품목 · 적요","순수량","단가","공급가액","세액","합계"];
-        lines=data.map(r=>{
-          const direction=tradeDirection(r);
-          const product=products.get(r.sku_id);
-          return row([r.effective_on,r.party+" · "+r.party_code,printedVoucherNumber(r),caption(r),
-            ledgerDescription(memoMode.value,product,r.memo,"코드 미지정"),
-            money(direction*BigInt(r.quantity)),money(r.price),money(direction*BigInt(r.gross-r.tax)),
-            money(direction*BigInt(r.tax)),money(direction*BigInt(r.gross))],r.kind);
-        });
+        lines=data.map(r=>row([r.effective_on,r.party+" · "+r.party_code,printedVoucherNumber(r),
+          ...ledgerReportLine(r,entries,products.get(r.sku_id),memoMode.value,true)],r.kind));
       }else if(detail||simple){
-        const description=r=>ledgerDescription(memoMode.value,products.get(r.sku_id),r.memo);
         columns=["일자","거래처 · 코드","전표번호","구분",...(detail?[memoMode.value==="hide"?"품목":"품목 · 적요","수량","단가","세액"]:[]),"전표액","미수 증감","미지급 증감"];
         function detailLines(part){
-          const result=part.map(r=>row([r.effective_on,r.party+" · "+r.party_code,printedVoucherNumber(r),caption(r),
-            ...(detail?[description(r),r.book_id||r.credit_source_id?"":money(r.quantity*sign(r)),
-              r.book_id||r.credit_source_id?"":money(r.price),r.book_id||r.credit_source_id?"":money(r.tax*sign(r))]:[]),
+          const result=part.map(r=>row([r.effective_on,r.party+" · "+r.party_code,printedVoucherNumber(r),
+            ...(detail?ledgerReportLine(r,entries,products.get(r.sku_id),memoMode.value,false):
+              [(sign(r)<0?"취소 · ":"")+ledgerReportKind(r,ledgerReportCharge(r,entries))]),
             money(sign(r)*r.gross),money(r.ar),money(r.ap)],r.kind));
           const subtotals=ledgerSubtotals(part,Object.fromEntries([...sums.querySelectorAll("input")].map(c=>[c.name,c.checked])));
           for(const [i,parts] of subtotals){

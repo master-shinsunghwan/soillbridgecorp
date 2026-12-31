@@ -2716,6 +2716,45 @@ class Inventory(unittest.TestCase):
                 self.assertEqual((item["quantity"],item["price"],item["tax"],item["gross"]),expected)
                 self.assertFalse({"payload","item_note","slip_note","sku_id"} & set(item))
 
+    def test_charge_ledger_workbook(self):
+        from io import BytesIO
+        from openpyxl import load_workbook
+        from workhub_ledger import journal_workbook
+
+        book = self.book()
+        for side, charge, name, movement in (("sale", "shipping", "택배비", "반입"),
+                                              ("purchase", "fee", "수수료", "반출")):
+            original = self.entry(side, costType=charge, qty=1, price=2961, tax=296)
+            reduction = self.entry(side+"_return", target=original, qty=1, price=2961, tax=296)
+            self.write("reverse", entry=reduction, date="2026-02-02", reason="감액 취소")
+            ordinary = self.entry(side, qty=1, price=3000, tax=300, memo="택배비 포함")
+            paid = self.entry("receipt" if side == "sale" else "payment",
+                              target=original, book=book, price=3257, date="2026-02-02")
+            picks = [[original,1], [reduction,1], [reduction,-1], [ordinary,1]]
+
+            def export(rows, report=None, detail=True):
+                with erp.connect() as db:
+                    raw, _ = journal_workbook(db, dict(op="ledger_xlsx", rows=rows, detail=detail,
+                                                       itemReport=report, memoMode="both"))
+                return load_workbook(BytesIO(raw)).active
+
+            credit = movement+" · "+name+" 감액"
+            sheet = export(picks+[[paid,1]])
+            self.assertEqual([sheet.cell(i,5).value for i in (3,4)], [credit, "취소 · "+credit])
+            self.assertEqual(sheet["E6"].value, "수금" if side == "sale" else "지급")
+            self.assertIsNone(sheet["K6"].value)
+            self.assertEqual(export([[reduction,1]], detail=False)["E2"].value, credit)
+            lines = export(picks, "lines")
+            for table in (sheet, lines):
+                for col, value in (("H",1), ("J",3000)):
+                    self.assertEqual([table[col+str(i)].value for i in range(2,6)], [None,None,None,value])
+            self.assertEqual([sheet["K"+str(i)].value for i in (2,3,4)], [296,296,-296])
+            self.assertEqual([sheet["M"+str(i)].value for i in (2,3,4)], [3257,3257,-3257])
+            self.assertEqual([lines["N"+str(i)].value for i in (2,3,4)], [3257,-3257,3257])
+            self.assertEqual([lines["K3"].value,lines["L3"].value], [-2961,-296])
+            self.assertEqual(list(lines.parent["순매입·순매출"].values)[1][1:], (4,5961,596,6557,1))
+        self.quantity(100,0,0,100)
+
     def test_period_item_workbook(self):
         from io import BytesIO
         from openpyxl import load_workbook

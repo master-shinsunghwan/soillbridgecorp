@@ -2317,11 +2317,20 @@ def journal_workbook(db, data):
         raise Invalid("전표가 중복 선택되었습니다.")
     rows = db.execute("""SELECT a.effective_on,a.factor,a.ar,a.ap,e.kind,e.reference,e.gross,e.memo,
               e.credit_source_id,e.book_id,e.party_id,
-              e.reason,e.balju_order,e.quantity,e.price,e.tax,e.cost_type,
+              e.reason,e.balju_order,e.quantity,e.price,e.tax,
+              coalesce(e.cost_type,charge.cost_type) AS cost_type,
               p.name AS party,p.code AS party_code,b.name AS book,s.code,s.name,s.unit
         FROM unnest(%s::uuid[],%s::int[]) WITH ORDINALITY AS picked(id,factor,seq)
         JOIN erp.ledger_activity a ON a.id=picked.id AND a.factor=picked.factor
         JOIN erp.ledger_entry e ON e.id=a.id AND e.state='posted'
+        -- Credits carry no cost type themselves. Match only the exact original charge,
+        -- including its canceled activity. Receipts and payments share the target id.
+        LEFT JOIN erp.ledger_entry charge ON charge.id=e.target_id AND charge.state='posted'
+          AND charge.cost_type IN ('shipping','fee') AND charge.party_id=e.party_id
+          AND ((e.kind='sale_return' AND charge.kind='sale')
+            OR (e.kind='purchase_return' AND charge.kind='purchase'))
+          AND e.sku_id IS NULL AND charge.sku_id IS NULL AND e.quantity=1 AND charge.quantity=1
+          AND e.price=charge.price AND e.tax=charge.tax AND e.gross=charge.gross
         LEFT JOIN erp.party p ON p.id=e.party_id
         LEFT JOIN erp.cash_book b ON b.id=e.book_id
         LEFT JOIN erp.sku s ON s.id=e.sku_id
@@ -2423,22 +2432,25 @@ def journal_workbook(db, data):
             factor = r["factor"]
             label = {"receipt":"수금","payment":"지급","sale_return":"반입 (매출 반품)",
                      "purchase_return":"반출 (매입 반품)"}.get(r["kind"],kinds[r["kind"]])
-            label += {"shipping":" · 배송비","fee":" · 수수료"}.get(r["cost_type"],"")
+            charge = {"shipping":"택배비","fee":"수수료"}.get(r["cost_type"])
+            if charge:
+                label = kinds[r["kind"]]+" · "+charge+(" 감액" if r["kind"].endswith("_return") else "")
             values = [r["effective_on"],r["party_code"],r["party"],r["reference"],
                       ("취소 · " if factor == -1 else "")+label]
             if items:
                 direction = -factor if r["kind"].endswith("_return") else factor
                 tax = r["tax"] or 0
-                values += [r["code"], r["name"], r["quantity"]*direction, r["unit"], r["price"],
-                           (r["gross"]-tax)*direction, tax*direction]
+                values += [r["code"], r["name"], None if charge else r["quantity"]*direction, r["unit"],
+                           None if charge else r["price"], (r["gross"]-tax)*direction, tax*direction]
                 if mode != "hide":
                     values.append(r["memo"] if mode == "both" or not r["code"] else None)
                 sheet.append(values + [r["gross"]*direction])
                 continue
             if detail:
-                item = not r["book_id"] and not r["credit_source_id"]
+                trade = not r["book_id"] and not r["credit_source_id"]
+                item = trade and not charge
                 values += [r["code"],r["name"],r["quantity"]*factor if item else None,r["unit"],
-                           r["price"] if item else None, (r["tax"] or 0)*factor if item else None]
+                           r["price"] if item else None, (r["tax"] or 0)*factor if trade else None]
                 if mode != "hide":
                     values.append(r["memo"] if mode == "both" or not r["code"] else None)
             sheet.append(values + [r["gross"]*factor,r["ar"],r["ap"]])
@@ -2489,7 +2501,7 @@ def item_amount_rows(rows):
             count += 1
             gross += sign * row["gross"]
             tax += sign * (row["tax"] or 0)
-            uncoded += int(not row["code"])
+            uncoded += int(not row["code"] and not row["cost_type"])
         if count:
             yield [label, count, gross - tax, tax, gross, uncoded]
 
