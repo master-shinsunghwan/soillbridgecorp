@@ -1781,6 +1781,20 @@ function slipReferenceMatcher({ref,refMode="contains",includeReturns}){
     (includeReturns&&row.returnSource&&matches(row.returnSource,row.returnLineRef||row.returnSource));
 }
 
+const itemDirections=new Map([
+  ["","모두"],["sale","출고(매출·반입)"],["purchase","입고(매입·반출)"],
+  ["out","출고 방향"],["in","입고 방향"]
+]);
+
+// A returned item moves in the opposite stock direction but stays on its original book side.
+function slipDirectionMatches(row,direction){
+  if(direction==="sale"||direction==="purchase")
+    return isItemSlip(row)&&(row.kind===direction||row.kind===direction+"_return");
+  return !direction||row.direction===direction;
+}
+
+const hasSlipGoods=row=>!row.book_id&&!row.credit_source_id&&!row.reportCharge;
+
 export function findSlips(index,query,specs){
   const origin=query.returnOrigin;
   const identity=baljuIdentityMatcher(query);
@@ -1806,7 +1820,7 @@ export function findSlips(index,query,specs){
     (!query.voucherParty||(r.party_id===query.voucherParty.id&&
       (r.kind===query.voucherParty.side||r.kind===query.voucherParty.side+"_return")))&&
     (!query.from||r.effective_on>=query.from)&&(!query.to||r.effective_on<=query.to)&&
-    (!query.direction||r.direction===query.direction)&&(!query.kind||r.kind===query.kind)&&
+    slipDirectionMatches(r,query.direction)&&(!query.kind||r.kind===query.kind)&&
     (limits.low==null||r.gross>=limits.low&&r.gross<=limits.high)&&
     reference(r)&&
     has(r.account,query.account)&&has(r.memo,query.memo)&&
@@ -1830,7 +1844,7 @@ function sortSlipRows(rows,order){
     return Number(!first)-Number(!second)||sign*compare(first,second);
   };
   const goods=(key,sign)=>(a,b)=>{
-    const missing=row=>!!(row.book_id||row.credit_source_id||row[key]==null);
+    const missing=row=>!hasSlipGoods(row)||row[key]==null;
     if(missing(a)||missing(b))return Number(missing(a))-Number(missing(b));
     return sign*(a[key]-b[key]);
   };
@@ -2113,7 +2127,7 @@ export function slipPeriodError(from,to,priceThrough=""){
 export function slipSelection(entry,direction,shown){
   const index=shown.indexOf(entry);
   if(!entry||index>=0)return {index};
-  if(direction&&entry.direction!==direction)return {index,reason:"direction"};
+  if(!slipDirectionMatches(entry,direction))return {index,reason:"direction"};
   return shown.length?{index,reason:"limit"}:{index};
 }
 
@@ -2127,10 +2141,11 @@ export function slipLimitKey(e){
 }
 
 // Keep only the display options. Search terms and the selected product stay in the dialog.
-export function itemSearchOptions(value){
+export function itemSearchOptions(value,itemTab=false){
   const count=["1","10","50","100","500","0","custom"].includes(value?.count)?value.count:"10";
   const limit=String(value?.limit??"");
-  const direction=["","in","out","credit"].includes(value?.direction)?value.direction:null;
+  const allowed=itemTab?itemDirections.has(value?.direction):["","in","out","credit"].includes(value?.direction);
+  const direction=allowed?value.direction:null;
   return {count,limit:/^[1-9]\d{1,3}$/.test(limit)?limit:"10",direction};
 }
 
@@ -2155,7 +2170,7 @@ export function historyPrintScope(found,shown,query,orderLabel){
 export function slipPrintConditions(query,orderLabel){
   const period=query.from||query.to?(query.from||"처음")+" ~ "+(query.to||"끝"):"전체 기간";
   const labels=query.productHistory?{out:"출고",in:"입고"}:{in:"입고·입금",out:"출고·출금",credit:"이월 차감"};
-  const direction=labels[query.direction]||"입출 전체";
+  const direction=(query.direction&&(query.itemTab?itemDirections.get(query.direction):labels[query.direction]))||"입출 전체";
   const filtered=["book","ref","memo","account","internalNote","category","categoryKind","amount","product"]
     .some(key=>query[key]?.trim());
   const scope=[period,direction,kinds[query.kind],orderLabel,filtered?"추가 검색 조건 적용":""].filter(Boolean);
@@ -2521,11 +2536,11 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
     }catch{}
   }
   const optionSlot=historyFilters?"historyFilters":"itemSearch";
-  let savedItem=itemSearchOptions(view[optionSlot]);
+  let savedItem=itemSearchOptions(view[optionSlot],tabbed);
   if((tabbed||historyFilters)&&db.actor){
     try{
       const raw=localStorage.getItem(itemKey);
-      if(raw)savedItem=itemSearchOptions(JSON.parse(raw));
+      if(raw)savedItem=itemSearchOptions(JSON.parse(raw),tabbed);
     }catch{}
   }
   if(historyFilters){
@@ -2559,7 +2574,7 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
   function saveItemOptions(){
     const current=readControls();
     const counts=validLimit()?{...current,limit:String(Number(current.limit))}:savedItem;
-    savedItem=itemSearchOptions({...counts,direction:current.remember?current.direction:null});
+    savedItem=itemSearchOptions({...counts,direction:current.remember?current.direction:null},tabbed);
     view[optionSlot]=savedItem;
     try{if(db.actor)localStorage.setItem(itemKey,JSON.stringify(savedItem));}catch{}
   }
@@ -2576,6 +2591,7 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
       draw();
     },null,fields.code,null,{initialQuery:fields.currentSpec?.value.trim()||""});
   }
+  const generalDirections=[...fields.direction.options];
   function setMode(next){
     if((mode==="item")!==(next==="item")){
       if(mode==="item")itemControls=readControls();
@@ -2587,6 +2603,8 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
       const options=next==="item"?itemControls:generalControls;
       fields.count.value=options.count;
       fields.limit.value=options.limit;
+      fields.direction.replaceChildren(...(next==="item"?
+        Array.from(itemDirections,([value,label])=>new Option(label,value,value==="")):generalDirections));
       fields.direction.value=options.direction;
       fields.remember.checked=options.remember;
       fields.remember.title=next==="item"?"이 브라우저에서 내 계정의 다음 내역검색에 적용합니다.":generalHint;
@@ -2619,6 +2637,7 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
     if(tradeBasis&&followCutoff)fields.to.value=previous?.through||"";
     const q=Object.fromEntries(new FormData(form));
     if(productHistory)q.productHistory=true;
+    if(mode==="item")q.itemTab=true;
     q.amount=(q.amount||"").trim();
     if(!checkPeriod(submit))return;
     clearResults();
@@ -2754,7 +2773,7 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
       titles.map(header).join("")+"<th>전표번호</th></tr></thead><tbody>"+
       shown.map((r,i)=>{
         const extra=r.creditCharge||(r.reportCharge?r.reportCharge+(r.kind.endsWith("_return")?" 감액":""):"");
-        const goods=!r.book_id&&!r.credit_source_id&&!r.reportCharge;
+        const goods=hasSlipGoods(r);
         const cells={[productHistory?"거래일자":"날짜"]:r.effective_on,
           [productHistory?"거래처명":"장부명 · 코드"]:[r.party,r.party_code,r.book].filter(Boolean).join(" · "),
           "구분":extra?r.type+" · "+extra:r.type,

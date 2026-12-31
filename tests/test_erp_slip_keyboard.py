@@ -39,6 +39,13 @@ class SlipKeyboardTests(unittest.TestCase):
               const activity = entries.map(({id}, i) => ({id, effective_on:"2026-12-"+(22-i), factor:1}));
               const db = {finance:{entries:entries.slice(1), products:[product], activity}};
               window.restoreEntries = () => {db.finance.entries = entries;};
+              window.mixedItems = () => {
+                entries.forEach((r,i) => r.kind = ["sale","purchase","sale_return","purchase_return"][i%4]);
+                activity.forEach((r,i) => r.effective_on = i<6 ? "2026-12-22" : "2026-12-21");
+                entries[2].reversal_id = 99;
+                activity.unshift({...activity[2], factor:-1});
+                db.actor = "example";
+              };
               window.picked = [];
               const view = {};
               window.search = (picker, code="") => slipSearch(db, r => picked.push(r.id), code, null, null, view,
@@ -182,6 +189,46 @@ class SlipKeyboardTests(unittest.TestCase):
             expect(rows.nth(1)).to_be_focused()
             expect(select).to_be_hidden()
             self.assertEqual(page.evaluate("picked"), [3])
+            page.keyboard.press("Escape")
+            expect(page.locator("#slipSearch")).to_have_count(0)
+            page.evaluate("mixedItems(); search(false)")
+            mode.nth(1).click()
+            expect(direction.locator("option")).to_have_text([
+                "모두", "출고(매출·반입)", "입고(매입·반출)", "출고 방향", "입고 방향"
+            ])
+            code.fill("PAN")
+            code.press("Enter")
+            direction.select_option("sale")
+            sales = ["ORDER-6", "ORDER-8", "ORDER-10", "ORDER-2", "ORDER-0", "ORDER-2", "ORDER-4"]
+            expect(references).to_have_text(sales)
+            expect(page.locator("#slipSearch caption")).to_contain_text("매출·반입")
+            rows.nth(3).locator("td").first.click()
+            expect(chosen).to_contain_text("취소")
+            count.select_option("1")
+            expect(chosen).to_contain_text("취소")
+            direction.select_option("purchase")
+            expect(references).to_have_text(["ORDER-1"])
+            expect(select).to_be_disabled()
+            expect(page.locator("#slipSearch caption")).to_contain_text("매입·반출")
+            direction.select_option("sale")
+            expect(chosen).to_contain_text("취소")
+            count.select_option("10")
+            page.locator('#slipSearch th[data-label="날짜"] button').click()
+            expect(references).to_have_text(sales[3:]+sales[:3])
+            expect(chosen).to_contain_text("취소")
+            page.locator("#slipSearch [name=remember]").check()
+            mode.first.click()
+            expect(direction).to_have_value("")
+            mode.nth(1).click()
+            expect(direction).to_have_value("sale")
+            page.locator("#slipSearch [data-close]").click()
+            expect(page.locator("#slipSearch")).to_have_count(0)
+            page.evaluate("search(false)")
+            mode.nth(1).click()
+            expect(direction).to_have_value("sale")
+            expect(code).to_have_value("")
+            page.locator("#slipSearch [type=reset]").click()
+            expect(direction).to_have_value("")
             browser.close()
 
 

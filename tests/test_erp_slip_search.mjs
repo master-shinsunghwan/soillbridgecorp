@@ -4159,6 +4159,11 @@ import {slipLineTable,slipQuantities,slipColumns,slipPrintTitle,singlePrintItem,
   const valid={count:"custom",limit:"9999",direction:"out"};
   assert.deepEqual(itemSearchOptions({...valid,code:"P-1",memo:"내역",ref:"B"}),valid);
   assert.deepEqual(itemSearchOptions({count:"0",direction:""}),{...defaults,count:"0",direction:""});
+  for(const direction of ["sale","purchase"]){
+    assert.equal(itemSearchOptions({direction},true).direction,direction);
+    assert.equal(itemSearchOptions({direction}).direction,null);
+  }
+  assert.equal(itemSearchOptions({direction:"credit"},true).direction,null);
   console.log("PASS item search preferences allow only valid count and opt-in directions");
 }
 {
@@ -12627,6 +12632,28 @@ assert.equal(findSlips(amounts,{order:"price"})[0].price,3400);
     assert.equal(findSlips(records,{order:asc})[0],records[index]);
     assert.equal(findSlips(records,{order:desc})[0],records[1-index]);
   }
+  const fee={reportCharge:"수수료",quantity:1,price:11000};
+  for(const order of ["price","priceAsc","quantity","quantityAsc"])
+    assert.equal(findSlips([fee,...records],{order}).at(-1),fee);
+  const goods=["sale","purchase","sale_return","purchase_return"].map((kind,i)=>({
+    kind,sku_id:"sku",direction:i===0||i===3?"out":"in",factor:1
+  }));
+  for(const [direction,label,i] of [["sale","매출·반입",0],["purchase","매입·반출",1]]){
+    const match=[goods[i],goods[i+2],{...goods[i+2],factor:-1}];
+    const rows=[...goods,match[2],{...goods[i],cost_type:"shipping"},{...goods[i],sku_id:null}];
+    assert.deepEqual(findSlips(rows,{direction}),match);
+    assert.deepEqual(findSlips(rows,{direction,kind:goods[i+2].kind}),match.slice(1));
+    assert.deepEqual(slipSelection(match[2],direction,match),{index:2});
+    assert.equal(slipSelection(goods[1-i],direction,match).reason,"direction");
+    assert.equal(slipSelection(match[2],direction,match.slice(0,1)).reason,"limit");
+    assert.ok(slipPrintConditions({direction,itemTab:true},"").includes(label));
+  }
+  for(const [direction,label,bank] of [["in","입고","입금"],["out","출고","출금"]]){
+    assert.ok(slipPrintConditions({direction},"").includes(bank));
+    const item=slipPrintConditions({direction,itemTab:true},"");
+    assert.ok(item.includes(label)&&!item.includes(bank));
+  }
+  console.log("PASS item history groups each return with its own side and sorts empty charge cells last");
   const cash={book_id:"A",quantity:1,price:10000};
   for(const order of ["note","noteDesc","priceAsc","price","quantityAsc","quantity"]){
     assert.equal(findSlips([cash,...records],{order}).at(-1),cash);
