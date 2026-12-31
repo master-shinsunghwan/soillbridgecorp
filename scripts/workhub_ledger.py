@@ -1221,6 +1221,58 @@ def _quick_revision_note(record, previous):
     return "\n".join(lines)
 
 
+COPY_SOURCE_METADATA = """
+            a.payload->'oneVoucher' AS copy_voucher,
+            CASE WHEN jsonb_typeof(a.payload->'extraItems')='array'
+                 THEN jsonb_array_length(a.payload->'extraItems') END AS copy_extras,
+            a.payload->>'manualItem' AS copy_position, a.payload->>'groupRequest' AS copy_header"""
+
+
+def complete_statement_source(ids, rows):
+    # A changed item list on the new sale never changes the source voucher.
+    if not rows or [row["id"] for row in rows] != ids:
+        return False
+    first = rows[0]
+    return (first["copy_position"] is None and (first["copy_extras"] or 0) == len(ids)-1
+            and all(row["kind"] == "sale" and row["sku_id"] and not row["cost_type"]
+                    and row["party_id"] == first["party_id"] and row["trade_date"] == first["trade_date"]
+                    for row in rows)
+            and (len(rows) == 1 or all(row["copy_voucher"] is True for row in rows))
+            and all(row["copy_position"] == str(i) and row["copy_header"] == str(first["id"])
+                    for i, row in enumerate(rows[1:], 2)))
+
+
+def statement_copy_note(db, source_ids):
+    # The new sale can have a different number of items. Describe the whole
+    # source voucher and never attribute individual lines by their position.
+    missing = "원전표 확인 필요"
+    if not isinstance(source_ids, list) or not 1 <= len(source_ids) <= 10:
+        return missing
+    try:
+        ids = [ident({"id": value}, "id") for value in source_ids]
+    except Invalid:
+        return missing
+    rows = db.execute(f"""SELECT e.id,e.reference,e.trade_date,e.party_id,e.reversal_id,
+            e.kind,e.sku_id,e.cost_type,{COPY_SOURCE_METADATA},
+            (SELECT max(CASE WHEN t.state='posted' THEN 2 ELSE 1 END)
+             FROM erp.ledger_entry t WHERE t.target_id=e.id AND t.kind='sale_return'
+             AND t.reversal_id IS NULL AND t.state<>'discarded') AS return_state
+        FROM erp.ledger_entry e JOIN erp.action a ON a.id=e.id
+        WHERE e.id=ANY(%s) AND e.state='posted'
+        ORDER BY e.serial""", (ids,)).fetchall()
+    if not complete_statement_source(ids, rows):
+        return missing
+    first = rows[0]
+    parts = ["복사 원본", str(first["trade_date"]), first["reference"], f"원본 {len(rows)}개 품목"]
+    if any(r["reversal_id"] for r in rows):
+        parts.append("원본 취소")
+    if any(r["return_state"] == 2 for r in rows):
+        parts.append("반입 내역 있음")
+    elif any(r["return_state"] == 1 for r in rows):
+        parts.append("반입 초안 있음")
+    return " · ".join(parts)
+
+
 def entry_history(db, data):
     entry = ident(data, "entry")
     record = get(db, """SELECT e.reference,e.serial,e.trade_date,e.state,e.reversed_on,e.reason,e.kind,
@@ -1232,7 +1284,13 @@ def entry_history(db, data):
             a.actor AS author,a.created_at,a.operation,d.actor AS reviewer,d.created_at AS decided_at,
             r.actor AS canceled_by,r.created_at AS canceled_at,
             CASE WHEN a.operation IN ('draft','copy_slips') THEN
-                 coalesce(a.payload->>'copyOrigin',a.payload->>'favoriteOrigin') END AS copy_origin_id
+                 coalesce(a.payload->>'copyOrigin',a.payload->>'favoriteOrigin') END AS copy_origin_id,
+            CASE WHEN a.operation='draft' AND a.payload ? 'op' THEN a.payload->'statementSources'
+                 WHEN a.operation='draft' AND a.payload ? 'manualItem' AND NOT (a.payload ? 'op')
+                      AND a.payload->>'groupRequest' ~ '^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$'
+                 THEN (SELECT parent.payload->'statementSources' FROM erp.action parent
+                       WHERE parent.id=(a.payload->>'groupRequest')::uuid AND parent.operation='draft'
+                         AND parent.payload ? 'extraItems') END AS statement_sources
         FROM erp.ledger_entry e JOIN erp.action a ON a.id=e.id
         LEFT JOIN erp.ledger_entry old ON old.decision_id=e.id AND old.state='discarded'
         LEFT JOIN erp.ledger_entry n ON n.id=e.decision_id AND e.state='discarded'
@@ -1245,6 +1303,9 @@ def entry_history(db, data):
 
     if record["old_serial"]:
         event(record["created_at"], record["author"], "빠른전표 수정", _quick_revision_note(record, True))
+    elif record["statement_sources"] is not None:
+        event(record["created_at"], record["author"], "명세서에서 새 매출로 복사",
+              statement_copy_note(db, record["statement_sources"]))
     else:
         event(record["created_at"], record["author"],
               "선택 복사 초안" if record["operation"] == "copy_slips" else "전표 등록")
@@ -1464,11 +1525,7 @@ def rounded_product_tax(db, row):
 def locked_copy_sources(db, ids):
     # Dispatch freight belongs to the booking even when it has no item-level order fields.
     # Match the serial order used to lock a complete voucher during reversal.
-    sources = {r["id"]: r for r in db.execute("""SELECT e.*,
-            a.payload->'oneVoucher' AS copy_voucher,
-            CASE WHEN jsonb_typeof(a.payload->'extraItems')='array'
-                 THEN jsonb_array_length(a.payload->'extraItems') END AS copy_extras,
-            a.payload->>'manualItem' AS copy_position, a.payload->>'groupRequest' AS copy_header
+    sources = {r["id"]: r for r in db.execute(f"""SELECT e.*, {COPY_SOURCE_METADATA}
         FROM erp.ledger_entry e
         JOIN erp.action a ON a.id=e.id
         WHERE e.id=ANY(%s) AND e.state='posted' AND e.reversal_id IS NULL AND e.target_id IS NULL
@@ -1493,17 +1550,7 @@ def check_statement_copy(db, data):
         raise Invalid("거래명세서에서 복사할 수기 매출 전표를 확인하세요.")
     ids = [ident({"id": value}, "id") for value in values]
     sources = locked_copy_sources(db, ids)
-    # Check both membership and completeness from the immutable action metadata.
-    metadata = list(sources.values())
-    first = sources[ids[0]]
-    if (list(sources) != ids or first["copy_position"] is not None
-            or (first["copy_extras"] or 0) != len(ids)-1
-            or any(row["kind"] != "sale" or not row["sku_id"] or row["cost_type"]
-                   or row["party_id"] != first["party_id"] or row["trade_date"] != first["trade_date"]
-                   for row in sources.values())
-            or (len(ids) > 1 and not all(m["copy_voucher"] is True for m in metadata))
-            or any(m["copy_position"] != str(i) or m["copy_header"] != str(ids[0])
-                   for i, m in enumerate(metadata[1:], 2))):
+    if not complete_statement_source(ids, list(sources.values())):
         raise Invalid("원전표의 모든 품목을 순서대로 다시 선택하세요.")
     if db.execute("""SELECT 1 FROM erp.ledger_entry WHERE target_id=ANY(%s)
             AND kind='sale_return' AND state<>'discarded' AND reversal_id IS NULL LIMIT 1""", (ids,)).fetchone():

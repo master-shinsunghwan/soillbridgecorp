@@ -2058,6 +2058,7 @@ class Inventory(unittest.TestCase):
         fields = dict(kind="sale", date="2026-02-02", reference=key, memo="복사", sku=sku, party=self.part,
                       price=2961, tax=299, qty=1, oneVoucher=True, extraItems=[item], statementSources=ids)
         self.write("draft", request=key, **fields)
+        single = self.entry("sale", False, sku=cup, statementSources=[other])
         self.write("reverse", entry=other, date="2026-02-02", reason="단품 취소")
         with self.assertRaisesRegex(erp.Invalid, "취소"):
             self.entry("sale", False, sku=sku, statementSources=[other])
@@ -2067,6 +2068,22 @@ class Inventory(unittest.TestCase):
         self.assertTrue(self.write("draft", request=key, **fields)["duplicate"])
         copies = [r for r in self.ledger_state()["entries"] if r["manual_group"] == key]
         self.assertEqual(sorted(r["gross"] for r in copies), [1100,3260])
+        from workhub_ledger import entry_history, statement_copy_note
+        with erp.connect() as db:
+            for row in copies:
+                first = entry_history(db, {"entry":str(row["id"])})["events"][0]
+                self.assertEqual(first["label"], "명세서에서 새 매출로 복사")
+                self.assertIn(group, first["note"])
+                self.assertIn("원본 2개 품목", first["note"])
+                self.assertIn("반입 내역 있음", first["note"])
+            for values in (ids[:1], ids[1:], ids[::-1], [group,group], [group,other], None, []):
+                self.assertEqual(statement_copy_note(db, values),"원전표 확인 필요")
+            single_event = entry_history(db, {"entry":single})["events"][0]
+            self.assertIn(other, single_event["note"])
+            self.assertIn("원본 취소", single_event["note"])
+        self.write("discard", entry=single)
+        with erp.connect() as db:
+            self.assertEqual(entry_history(db, {"entry":single})["events"][0], single_event)
         self.quantity(100,0,0,100)
 
     def test_one_voucher_header_protects_all_lines(self):
