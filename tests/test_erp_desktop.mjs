@@ -111,6 +111,24 @@ import {allocationLabel,returnProgress,returnAllocations,journalReturnSummary} f
   for(const edit of [{factor:-1},{reversal_id:"void"},{kind:"receipt"},{state:"draft"}])
     assert.equal(returnProgress({...row,...edit},used),"");
   assert.equal(returnProgress(row,undefined),"");
+  for(const [side,cost_type,label] of [["sale","fee","수수료"],["purchase","shipping","택배비"]]){
+    const base={...row,party_id:"p",kind:side,reference:"fee",cost_type,quantity:1,price:2961,tax:296,gross:3257};
+    const back={...base,id:"ret",kind:side+"_return",cost_type:null,target_id:"s",reference:"credit"};
+    const show=(...credits)=>{
+      const entries=new Map([base,...credits].map(r=>[r.id,r]));
+      return returnProgress(base,returnAllocations(entries.values()).get(base.id),"",entries);
+    };
+    assert.ok(show(back).includes(label+" 감액 확정"));
+    assert.match(show(back),/3,257원.*감액 가능액.*0원/);
+    assert.match(show({...back,state:"draft"}),/감액 초안.*3,257원.*감액 가능액.*0원/);
+    assert.doesNotMatch(show(back),/원수량|전량|개|반품 수량/);
+    for(const change of [{party_id:"other"},{tax:295},{price:3000},{quantity:2},{sku_id:"p"},{gross:3250}])
+      assert.match(show({...back,...change}),/확인 필요/);
+    assert.match(show(back,{...back,id:"dup",state:"draft"}),/확인 필요/);
+    assert.equal(show({...back,reversal_id:"cancel"}),"");
+    assert.equal(show({...back,state:"discarded"}),"");
+  }
+  console.log("PASS charge progress distinguishes draft, posted and reversed credits without merchandise counts");
   console.log("PASS full return distinguishes pending quantity from completion and omits voided lines");
 }
 {

@@ -19472,7 +19472,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       ${manualSiblings(group,catalog,changes,posted)}
       ${privateNotice?'<p class="baljuWarning" data-private-change>'+esc(privateNotice)+'</p>':""}
       ${postedNotice?'<p class="priceNote" data-posted-private>'+esc(postedNotice)+'</p>':""}
-      ${returnProgress(r,returned.get(r.id),product?.unit)}
+      ${returnProgress(r,returned.get(r.id),product?.unit,entries)}
       ${settlement.length>1?`<label class="allocationPick">품목별 결제
         <select data-allocation>${opts(settlement.map(e=>[e.id,allocationLabel(e,entries,products,r.factor)]),r.id)}</select></label>`:""}
       <div class="finlines">${lines.filter(([,v])=>v).map(([k,v])=>`<span>${k}　<strong>${lineValue(k,v)}</strong></span>`).join("")}</div>

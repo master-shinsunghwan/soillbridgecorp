@@ -751,9 +751,24 @@ export function returnAllocations(entries){
   return byOriginal;
 }
 
-export function returnProgress(row,used,unit=""){
-  if(!row||row.state!=="posted"||row.reversal_id||row.factor===-1||row.cost_type||
-    !["sale","purchase"].includes(row.kind)||!used?.quantity)return "";
+function chargeProgress(row,used,entries){
+  if(!entries)return "";
+  const label=returnCharge(row);
+  const active=Array.from(entries.values()).filter(e=>e.target_id===row.id&&!e.reversal_id&&
+    ["draft","posted"].includes(e.state)&&["sale_return","purchase_return"].includes(e.kind));
+  const draft=active[0]?.state==="draft";
+  const verified=label&&active.length===1&&ledgerReportCharge(active[0],entries)===label&&
+    used.quantity===1&&used.tax===row.tax&&used.pending===(draft?1:0)&&used.pendingTax===(draft?row.tax:0);
+  const note=verified?label+(draft?" 감액 초안 ":" 감액 확정 ")+amountHTML(row.gross,true)+
+    " · 감액 가능액 "+amountHTML(0,true):"비용 원전표와 감액 내역 확인 필요";
+  return '<div data-return-progress data-charge-progress class="dayNoteHit priceNote">'+note+'</div>';
+}
+
+export function returnProgress(row,used,unit="",entries=null){
+  if(!row||row.state!=="posted"||row.reversal_id||row.factor===-1||
+    !["sale","purchase"].includes(row.kind)||!used)return "";
+  if(row.cost_type)return chargeProgress(row,used,entries);
+  if(!used.quantity)return "";
   const left=row.quantity-used.quantity,posted=used.quantity-used.pending;
   const side=row.kind==="sale"?"반입":"반출";
   const amount=n=>fmt(n)+esc(unit);
@@ -1116,6 +1131,30 @@ function orderDetail(info){
   return [info.order&&"발주모아 "+info.order,info.line&&"주문행 "+info.line].filter(Boolean).join(" · ");
 }
 
+// A manual voucher is never a fallback for an incomplete dispatch.
+function standaloneLine(row){
+  return !row.sku_id&&!row.movement_id&&!row.manual_stock_id&&!row.book_id&&!row.credit_source_id&&
+    !row.booking_batch&&!row.freight_key&&!row.original_booking&&!row.balju_order&&
+    !row.balju_line&&!row.balju_link&&!row.freightOrder;
+}
+
+function linkedReturnLine(row,source,freight,charge){
+  if(!source?.reference||!["sale","purchase"].includes(source.kind)||row.kind!==source.kind+"_return"||
+      !row.party_id||source.party_id!==row.party_id)return false;
+  if(row.sku_id)return row.sku_id===source.sku_id;
+  if(row.state!=="posted"||source.state!=="posted"||!source.id||row.target_id!==source.id||
+      !standaloneLine(row)||row.cost_type)return false;
+  if(source.cost_type)return !!charge&&(freight?.state==="posted"||standaloneLine(source));
+
+  // A sale without a catalogue code may be returned in parts. Keep its own
+  // recorded tax, including any residual won on a partial return.
+  if(!standaloneLine(source)||row.price!==source.price||row.quantity>source.quantity||
+      row.tax>source.tax||row.quantity===source.quantity&&row.tax!==source.tax)return false;
+  return [source,row].every(({quantity,price,tax,gross})=>
+    [quantity,price,tax,gross].every(Number.isSafeInteger)&&
+    !entryAmountIssue({qty:quantity,price,tax})&&quantity*price+tax===gross);
+}
+
 // The search index only contains posted activities exposed to this finance user.
 export function slipIndex(finance,entries=new Map(finance.entries.map(r=>[r.id,r]))){
   const freight=dispatchFreightIndex(finance.entries);
@@ -1126,9 +1165,8 @@ export function slipIndex(finance,entries=new Map(finance.entries.map(r=>[r.id,r
     const line=journalRow(r);
     const source=entries.get(r.target_id);
     const feeSource=freight.get(r.target_id);
-    const returnSource=source?.reference&&["sale","purchase"].includes(source.kind)&&r.kind===source.kind+"_return"&&
-      r.party_id&&source.party_id===r.party_id&&(r.sku_id?source.sku_id===r.sku_id:feeSource?.state==="posted")?
-      source.voucher_ref||source.reference:"";
+    const reportCharge=ledgerReportCharge(r,entries);
+    const returnSource=linkedReturnLine(r,source,feeSource,reportCharge)?source.voucher_ref||source.reference:"";
     const returnLineRef=returnSource&&source.reference!==returnSource?source.reference:"";
     // Preserve direct links. A return may inherit a search match only from its own verified source.
     const returnIdentity=!returnSource||r.balju_order||r.balju_line?null:
@@ -1137,7 +1175,7 @@ export function slipIndex(finance,entries=new Map(finance.entries.map(r=>[r.id,r
     const direction=line[6]?"in":line[7]?"out":"credit";
     return {...r,code:product?.code||"",product:product?.name||"",unit:product?.unit||"",
       originInfo:slipOrigin(r,entries,freight),
-      reportCharge:ledgerReportCharge(r,entries),
+      reportCharge,
       direction,account:line[3],type:line[2],journalNote:line[5],returnSource,returnLineRef,returnIdentity,
       amount:(r.factor===-1?-1:1)*(r.kind.endsWith("_return")?-1:1)*r.gross};
   });
@@ -2104,7 +2142,7 @@ export function slipPrintConditions(query,orderLabel){
   if(query.currentSpec?.trim())scope.push("현재 규격 조건 적용");
   if(query.historyAlias?.trim())scope.push("전용 별칭 조건 적용");
   if(query.baljuOrder?.trim()||query.baljuLine?.trim())scope.push("발주모아 번호 조건 적용");
-  if(includesLinkedReturns(query))scope.push("원전표 연결 반품 포함");
+  if(includesLinkedReturns(query))scope.push(query.linkedCharge?"원전표 연결 반품·비용 감액 포함":"원전표 연결 반품 포함");
   return scope.join(" · ");
 }
 
@@ -2246,7 +2284,7 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
       <label>번호 검색<select name="refMode" title="전체 일치는 대소문자를 구분합니다">
         ${Array.from(slipReferenceLabels,([key,label])=>`<option value="${key}">${label}</option>`).join("")}
       </select></label>
-      ${(code||tabbed)&&!moves?`<label class="saveDirection"><input type="checkbox" name="includeReturns">${linkedSearch?"원전표·주문번호로 반품도 찾기":"원전표 번호로 반품도 찾기"}</label>`:""}
+      ${(code||tabbed)&&!moves?`<label class="saveDirection"><input type="checkbox" name="includeReturns">${linkedSearch?"원전표·주문번호":"원전표 번호"}로 ${tabbed?"반품·감액 찾기":"반품도 찾기"}</label>`:""}
       ${linkedSearch?
         field("baljuOrder","발주모아 주문번호","search",'placeholder="전체 번호 일치" autocomplete="off"')+
         field("baljuLine","발주모아 주문행","search",'placeholder="고유번호 전체 일치" autocomplete="off"'):""}
@@ -2667,7 +2705,10 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
     if(productHistory&&q.order==="first"&&shown.length<found.length)
       summary.textContent+=" · 오래된 거래부터 표시합니다. 최신 거래는 거래일 내림순으로 확인하세요.";
     if(scopedMove)summary.textContent+=" · 선택한 거래처코드만 표시합니다.";
-    if(includesLinkedReturns(q))summary.textContent+=" · 연결 반품과 취소는 각 처리일 기준입니다.";
+    if(includesLinkedReturns(q)){
+      q.linkedCharge=shown.some(r=>r.reportCharge&&r.returnSource);
+      summary.textContent+=q.linkedCharge?" · 반품·비용 감액과 취소는 각 처리일 기준입니다.":" · 연결 반품과 취소는 각 처리일 기준입니다.";
+    }
     if(q.currentSpec?.trim())summary.textContent+=" · 현재 품목대장 규격으로 검색했습니다.";
     if(aliasScope)summary.textContent+=" · "+aliasScope;
     if(previous?.room&&shown.length===1&&shown[0].id===previous.entry){
@@ -6851,7 +6892,7 @@ export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,
     $("dayItems").innerHTML=`<table>${slipLineTable(r,product,voucher,products,{detailDb:db,charge:info.charge})}</table>
       ${detail?`<div class="dayNoteHit" data-order-detail data-internal-note>${esc(detail)}</div>`:""}
       ${adjustment?`<div class="dayNoteHit" data-internal-note>${adjustment}</div>`:""}
-      ${returnProgress(r,returns.get(r?.id),product?.unit)}
+      ${returnProgress(r,returns.get(r?.id),product?.unit,entries)}
       ${allocationStock?`<div class="dayNoteHit" data-allocation-stock>배정 원전표 창고·수량 · ${esc(allocationStock)}</div>`:""}
       ${r?.reversed_on&&r.reason?`<div class="dayNoteHit">${esc(r.reversed_on)} · 취소 사유 · ${esc(r.reason)}</div>`:""}
       ${r?.movementLine?`<div class="dayNoteHit">${r.kind==="sale"?"출고":"회수"} · 물류행 ${esc(r.movementLine)}</div>`:""}

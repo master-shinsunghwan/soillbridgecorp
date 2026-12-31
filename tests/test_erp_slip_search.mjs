@@ -8496,6 +8496,34 @@ import {slipButtonStep} from "../static/erp/ledger.js";
     assert.equal(journal(row).charge,label);
     const indexed=slipIndex({products:[],entries:[charge,row],activity:[{id:"r",factor:1},{id:"c",factor:1}]});
     assert.deepEqual(indexed.map(r=>r.reportCharge),[label,label]);
+    const search=(source,back,extra={})=>{
+      const activity=[{id:"r",factor:-1},{id:"r",factor:1},{id:"c",factor:1}];
+      const records=slipIndex({products:[],entries:[source,{...back,reversal_id:"undo"}],activity});
+      return findSlips(records,{ref:"cost",refMode:"voucher",includeReturns:true,...extra});
+    };
+    assert.deepEqual(search(charge,row).map(r=>r.amount),[3257,-3257,3257]);
+    assert.deepEqual(search(charge,row,{refMode:"line",kind:row.kind}).map(r=>r.returnSource),["cost","cost"]);
+    assert.equal(search(charge,row,{includeReturns:false}).length,1);
+    assert.equal(search(charge,row,{baljuOrder:"cost"}).length,0);
+    assert.equal(search(charge,row,{baljuLine:"cost"}).length,0);
+    const uncoded={...charge,cost_type:null,memo:"택배비 포함",quantity:3,tax:887,gross:9770};
+    const partial={...row,tax:295,gross:3256};
+    const manual=search(uncoded,partial);
+    assert.deepEqual(manual.map(r=>[r.amount,r.reportCharge]),[[3256,""],[-3256,""],[9770,""]]);
+    assert.equal(search(uncoded,partial,{baljuOrder:"cost"}).length,0);
+    assert.equal(search(uncoded,partial,{product:"택배비"}).length,0);
+    assert.equal(search(uncoded,{...partial,quantity:3,tax:887,gross:9770}).length,3);
+    for(const change of [{price:2960,gross:3255},{quantity:4,gross:12139},{quantity:3,gross:9178},
+        {tax:888,gross:3849},{tax:295,gross:3255},{sku_id:"p"},{party_id:"other"},{cost_type:"fee"},
+        {movement_id:"m"},{manual_stock_id:"stock"},{balju_link:"x"},{booking_batch:"partial"}])
+      assert.equal(search(uncoded,{...partial,...change}).length,1);
+    for(const change of [{cost_type:"other"},{state:"draft"},{booking_batch:"orphan"},
+        {freight_key:"unverified"},{balju_order:"SO-1",balju_line:"UID"},{balju_link:"link"},
+        {original_booking:{}},{movement_id:"m"},{price:2960},{quantity:2},{manual_stock_id:"stock"}])
+      assert.equal(search({...charge,...change},row).length,1);
+    for(const change of [{target_id:"other"},{party_id:"q"},{sku_id:"p"},{tax:295},{gross:3258},{quantity:2},
+        {movement_id:"m"},{balju_order:"SO-1"},{freight_key:"unknown"},{kind:"payment"},{state:"draft"}])
+      assert.equal(search(charge,{...row,...change}).length,1);
     for(const invalid of [{target_id:"other"},{party_id:"other"},{sku_id:"p"},{tax:295},{quantity:2},{movement_id:"m"}])
       assert.equal(journal({...row,...invalid}).line[2],action);
   }
@@ -12156,7 +12184,7 @@ import {dispatchFreightIndex,slipOrigin,currentJournalContext} from "../static/e
   const fee={id:"f",party_id:"A",kind:"sale",state:"posted",booking_batch:"B",reference:"F2",
     source_shipped:item.source_shipped,combined_approved:true,
     freight_key:"F2",cost_type:"shipping",reviewed_freight:3900,gross:3900,quantity:1,price:3900,tax:0,memo:"별도 비용"};
-  const refund={id:"refund",party_id:"A",kind:"sale_return",state:"posted",reference:"R",target_id:"f",gross:3900};
+  const refund={id:"refund",party_id:"A",kind:"sale_return",state:"posted",reference:"R",target_id:"f",quantity:1,price:3900,tax:0,gross:3900};
   const rows=[item,other,fee,refund];
   const search=dispatchFreightIndex(rows);
   assert.equal(search.get("f").freightOrder,"SO-2");
@@ -12171,7 +12199,9 @@ import {dispatchFreightIndex,slipOrigin,currentJournalContext} from "../static/e
   };
   assert.equal(printContext(fee),"주문 택배비 · 공급가액 3,900원 · 세액 0원 · 발주모아 SO-2");
   assert.equal(printContext(item),"발주모아 SO-2 · 주문행 U2");
-  assert.match(printContext(refund),/원매출 · F2 · 택배비 감액 · 발주모아 SO-2/);
+  assert.match(printContext(refund),/원매출 · F2 · 택배비 감액 · 공급가액 -3,900원 · 세액 0원 · 발주모아 SO-2/);
+  const withoutTax={...refund,tax:undefined};
+  assert.match(printContext(withoutTax,[item,other,fee,withoutTax]),/원매출 · F2 · 택배비 감액 · 발주모아 SO-2/);
   assert.doesNotMatch(printContext(fee,[...rows,{...fee,id:"duplicate"}]),/SO-2/);
   assert.equal(printContext(item,rows,false),"");
   const source={...item,quantity:10,price:1000,trade_date:"2026-12-28"};
@@ -12245,6 +12275,11 @@ import {dispatchFreightIndex,slipOrigin,currentJournalContext} from "../static/e
   assert.deepEqual(ids({}),["f","s","s2"]);
   assert.deepEqual(ids({baljuLine:"U2"}),["s"]);
   assert.deepEqual(ids({includeReturns:true}),["f","refund","s","s2"]);
+  for(const change of [{price:3800},{gross:3901},{tax:1},{quantity:2},{party_id:"other"},{movement_id:"bad"}]){
+    const damaged=slipIndex({...finance,entries:[item,other,fee,{...refund,...change}],activity});
+    assert.equal(findSlips(damaged,{ref:"F2",includeReturns:true}).length,1);
+    assert.equal(findSlips(damaged,{baljuOrder:"SO-2",includeReturns:true}).length,3);
+  }
   for(const change of [{party_id:"B"},{kind:"purchase"},{booking_batch:"Z"},{reference:"X"},{gross:3200},
       {freight_key:null},{state:"discarded"},{sku_id:"p"},{balju_order:"edited"}]){
     assert.equal(dispatchFreightIndex([item,{...fee,...change}]).size,0);
