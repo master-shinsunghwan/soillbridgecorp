@@ -8521,6 +8521,16 @@ import {voucherProducts,privateStockTotals,privateItemOrder,privateItemSort,priv
   const changed={...line,qty:"6"},rechecked=checkAppliedTerms(keep,changed).keep;
   assert.match(show(changed,rechecked),/400원 할인.*변경 후 할인액 600원 · 할인액 재확인/);
   assert.doesNotMatch(show(changed,rechecked),/전용품목/);
+  const action=(scope,values=changed)=>manualActionDetail({
+    line:{...values,appliedTerms:rechecked},qty:Number(values.qty),unit:"개"
+  },11290n,new Map(),new Map(),{},scope);
+  assert.match(action(line),/장부만 · 6개 · 합계 11,290원 · 단가 계산기.*400원 할인.*변경 후 할인액 600원/);
+  assert.doesNotMatch(action(line,line),/할인액 재확인/);
+  for(const scope of [undefined,{...line,party:"S2"},{...line,kind:"purchase"}])
+    assert.doesNotMatch(action(scope),/할인|계산기/);
+  assert.doesNotMatch(action(line,{...changed,sku:"OTHER"}),/할인|계산기/);
+  assert.doesNotMatch(action(line,{...changed,price:"1711"}),/할인|계산기/);
+  console.log("PASS row actions and delete confirmation retain the selected discount only for its current item and party");
   assert.doesNotMatch(show(line,rechecked),/재확인/);
   assert.match(show({...changed,qty:""},rechecked),/변경 수량 확인 필요/);
   assert.equal(checkAppliedTerms(rechecked,{...changed,price:"1711"}).keep,null);

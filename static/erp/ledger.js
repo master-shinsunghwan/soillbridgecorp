@@ -9002,6 +9002,16 @@ function calculatorPriceNote(terms,kind,party,sku,qty,price){
   return label+" · 수량 변경 후 할인액 "+money(now)+"원 · 할인액 재확인";
 }
 
+function changedDiscount(calc,qty){
+  return calc?.direction==="lineDiscount"&&Number(calc.qty)!==Number(qty);
+}
+
+function manualSourceHTML(text,line){
+  if(!text)return "";
+  const warning=changedDiscount(line.appliedTerms?.calculation,line.qty);
+  return `<small data-line-recent data-internal-note${warning?' data-discount-review style="color:var(--alert)"':""}>${esc(text)}</small>`;
+}
+
 function openPriceCalculator(form,manualSale,cashBook,exempt,roundingBasis,manualTerms,finishAmount){
   const f=form.elements,price=f.price;
   if(!form.closest("dialog[open]")||!price||price.disabled||price.readOnly||$("moneySubmit").disabled||$("priceCalculator")?.open)return;
@@ -9013,14 +9023,23 @@ function openPriceCalculator(form,manualSale,cashBook,exempt,roundingBasis,manua
   const kind=f.kind?.value,charge=f.costType?.value;
   const adjust=f.qty&&trades.includes(kind);
   const title=adjust&&Object.hasOwn(costs,charge)?costs[charge]+" 공급가액":f.qty?"단가":"금액";
+  // A fixed supply discount needs an item to carry its basis. A plain
+  // calculator and percentage adjustments also work before selecting an item.
+  const hasItem=()=>!!(f.party?.value&&f.sku?.value&&!f.sku.disabled);
+  const canDiscount=manualSale&&hasItem();
+  const discountHint=manualSale&&!canDiscount?" · 정액 할인은 품목을 먼저 선택하세요.":"";
+  const previous=canDiscount&&manualTerms?.current;
+  const priorDiscount=previous?.calculation?.direction==="lineDiscount"&&
+    calculatorPriceNote(previous,kind,f.party.value,f.sku.value,f.qty.value,price.value);
   modal.innerHTML=`<h2 id="calculatorTitle">${title} 계산기</h2>
     <form><div class="calcBody">
       <input type="text" name="expression" aria-label="계산식" inputmode="none" autocomplete="off" spellcheck="false">
+      ${priorDiscount?`<small data-prior-discount data-internal-note>${esc(priorDiscount)}<br>현재 단가는 할인 후 금액입니다.</small>`:""}
       ${adjust?`<label>단가 조정 · 선택
         <select name="direction" aria-label="단가 조정 방향"><option value="add">할증 (+%)</option><option value="subtract">할인 (−%)</option>
-          ${manualSale?'<option value="lineDiscount">이 품목 공급가액 할인 (원)</option>':""}</select>
+          ${canDiscount?'<option value="lineDiscount">이 품목 공급가액 할인 (원)</option>':""}</select>
         <input type="text" name="percent" inputmode="decimal" autocomplete="off" placeholder="0.00" aria-label="단가 조정률 (%)">
-      </label><small data-adjust-note>원 단위 반올림 · 이번 단가만 적용</small>`:""}
+      </label><small data-adjust-note>원 단위 반올림 · 이번 단가만 적용${discountHint}</small>`:""}
       <p role="status"></p>
       ${adjust?'<small data-calculator-trade aria-live="polite" hidden></small>':""}
       ${cashBook?'<small data-calculator-balance aria-live="polite" hidden></small>':""}
@@ -9101,7 +9120,7 @@ function openPriceCalculator(form,manualSale,cashBook,exempt,roundingBasis,manua
       percent.title=fixed()?"공급가액에서 차감할 금액":"−10은 10% 할인, +10은 10% 할증";
       percent.placeholder=fixed()?"할인액 (원)":"0.00";
       percent.setAttribute("aria-label",fixed()?"품목 할인액 (원)":"단가 조정률 (%)");
-      if(!fixed())editor.querySelector("[data-adjust-note]").textContent="원 단위 반올림 · 이번 단가만 적용";
+      if(!fixed())editor.querySelector("[data-adjust-note]").textContent="원 단위 반올림 · 이번 단가만 적용"+discountHint;
       display();
     };
     percent.onkeydown=e=>{
@@ -9185,7 +9204,7 @@ function openPriceCalculator(form,manualSale,cashBook,exempt,roundingBasis,manua
       modal.querySelector("[data-close]").focus();
       return;
     }
-    if(fixed()&&(!manualSale||kind!=="sale"||charge))return;
+    if(fixed()&&(!canDiscount||!hasItem()||kind!=="sale"||charge))return;
     // Equal final prices can come from different discounts. Keep a matching
     // catalogue quote intact, but replace the previous manual calculation.
     if(manualTerms&&adjust&&!charge&&f.party.value&&f.sku.value&&base&&base!==result&&
@@ -15991,12 +16010,13 @@ function manualSpecLabel(spec,index){
   return `<small data-line-spec${id}>현재 규격 · ${esc(spec)}</small>`;
 }
 
-export function manualActionDetail({line,qty,unit},gross,catalog,stocks,recipes){
+export function manualActionDetail({line,qty,unit},gross,catalog,stocks,recipes,scope){
   if(!line.sku)return "품목 미선택";
   const stock=manualLineStock(line,catalog,stocks,recipes);
   const warehouse=line.manualStock?stock?.warehouse||"창고 확인 필요":"장부만";
   const quantity=qty==null?"수량 확인 필요":money(qty)+(unit||"");
-  return [warehouse,quantity,gross==null?"입력 중":"합계 "+money(gross)+"원"].join(" · ");
+  const calculation=scope&&calculatorPriceNote(line.appliedTerms,scope.kind,scope.party,line.sku,line.qty,line.price);
+  return [warehouse,quantity,gross==null?"입력 중":"합계 "+money(gross)+"원",calculation].filter(Boolean).join(" · ");
 }
 
 export function sortManualOrder(rows,key,desc=false){
@@ -16114,7 +16134,7 @@ function showManualOrder(initial,current,caption,slipNote,single,valid,kind,cata
         ${r.holdHint?`<small data-line-hold>${esc(r.holdHint)}</small>`:""}
         ${r.unchecked?`<b data-order-conflict>${kind==="sale"?"매출":"매입"} 중복 확인 불가</b>`:""}
         ${r.conflict?`<b data-order-conflict>중복 확인 · ${esc(r.conflict)}</b>`:""}${esc(r.line.memo)}
-        ${r.recent?`<small data-line-recent data-internal-note>${esc(r.recent)}</small>`:""}
+        ${manualSourceHTML(r.recent,r.line)}
         ${r.privateLabel?`<small data-line-private>${esc(r.privateLabel)}</small>`:""}
         ${r.line.itemNote?`<small data-internal-note>내부 비고 · ${esc(r.line.itemNote)}</small>`:""}
         ${manualMemoSummary(r.line,{stacked:true})}</span>
@@ -16489,7 +16509,7 @@ function previewManualLines(items,heading,caption,conflict,form,categories,catal
       ${check?.notes[i]?`<br><strong data-internal-note data-preview-supply style="color:var(--alert)">${esc(check.notes[i])}</strong>`:""}
       ${projection?`<br><small data-line-projection>${esc(projection)}</small>`:""}
       ${holdHint?`<br><small data-line-hold>${esc(holdHint)}</small>`:""}
-      ${recent?`<br><small data-line-recent data-internal-note>${esc(recent)}</small>`:""}
+      ${recent?`<br>${manualSourceHTML(recent,line)}`:""}
       ${privateLabel?`<br><small data-line-private>${esc(privateLabel)}</small>`:""}
       ${stockWarning?'<br><strong class="lineConflict">'+esc(stockWarning)+'</strong>':""}
       ${warning?"<br>"+esc(warning):""}</span>
@@ -17492,7 +17512,8 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,{i
         taxDelta+=change.delta;
       }
       const adjustment=change?itemRoundingText(change):"";
-      const detail=[manualActionDetail(item,gross,catalog,stockById,db.componentRecipes),adjustment].filter(Boolean).join(" · ");
+      const action=manualActionDetail(item,gross,catalog,stockById,db.componentRecipes,{kind:f.kind.value,party:f.party.value});
+      const detail=[action,adjustment].filter(Boolean).join(" · ");
       const description=`aria-describedby="manualName${i}${item.spec?" manualSpec"+i:""} manualDetail${i}"`;
       const recent=recentFor(row);
       const privateLabel=privateFor(row);
@@ -17504,7 +17525,7 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,{i
           ${match?`<small class="lineConflict" data-line-source>중복 확인 · ${esc(match.label)}</small>`:""}
           ${row.itemNote?`<small data-internal-note>내부 비고 · ${esc(row.itemNote)}</small>`:""}
           ${manualMemoSummary(row)}
-          ${recent?`<small data-line-recent data-internal-note>${esc(recent)}</small>`:""}
+          ${manualSourceHTML(recent,row)}
           ${privateLabel?`<small data-line-private>${esc(privateLabel)}</small>`:""}
           ${quantityReminder(row)?`<small class="lineConflict">${esc(quantityReminder(row))}</small>`:""}
           ${reviewPrice(row)?`<small class="lineConflict">${esc(priceReminder(row))}</small>`:""}
@@ -23016,7 +23037,8 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       const f=form.elements;
       const cashBook=needsBook&&!connected&&f.date.validity.valid&&!form.querySelector("[data-refresh-cash-balance]:disabled")?
         balanceDb.finance.books.find(b=>b.id===f.book.value&&b.opening_date<=f.date.value):null;
-      openPriceCalculator(form,!source&&!shipment&&!connected&&!f.costType?.value&&f.kind?.value==="sale",cashBook,taxFreeItems.has(f.sku?.value),terms.roundingBasis,manualAmountsEntry?terms:null,finishAmount);
+      openPriceCalculator(form,!source&&!shipment&&!connected&&!f.costType?.value&&f.kind?.value==="sale",cashBook,taxFreeItems.has(f.sku?.value),terms.roundingBasis,
+        manualAmountsEntry||copyReview?terms:null,finishAmount);
     };
     const repeatCash=form.querySelector("[data-repeat-cash]");
     const repeatTrade=form.querySelector("[data-repeat-trade]");
@@ -23900,7 +23922,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
             if(terms.current.calculation){
               note.dataset.calculatorSource="";
               note.dataset.internalNote="";
-              note.className=terms.current.calculation.direction==="lineDiscount"&&Number(terms.current.calculation.qty)!==Number(f.qty.value)?
+              note.className=changedDiscount(terms.current.calculation,f.qty.value)?
                 "baljuWarning":"priceNote";
             }else if(terms.current.privatePriceOrigin)note.dataset.privatePriceSource="";
             else note.dataset.catalogSource="";
