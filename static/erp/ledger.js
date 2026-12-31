@@ -4053,8 +4053,9 @@ function isManualQuickTrade(row){
 }
 
 // A backdated slip can be the last one entered. Use the ledger identity, not the trade date.
-export function recentQuickParty(db){
-  const actor=db?.actor,entries=db?.finance?.entries;
+export function recentQuickParty(db,report=db){
+  const actor=db?.actor,entries=report?.finance?.entries;
+  if(!report||report.actor!==actor||report.error||report.printIssue)return null;
   if(!Number.isSafeInteger(actor)||actor<=0||!Array.isArray(entries))return null;
   let last=null;
   for(const row of entries){
@@ -4065,9 +4066,9 @@ export function recentQuickParty(db){
   }
   if(!last||!last.sku_id||uniqueRecord(entries,last.id)!==last||
       entries.some(row=>row!==last&&row?.serial===last.serial))return null;
-  const party=uniqueRecord(db.parties,last.party_id);
+  const party=uniqueRecord(report.parties,last.party_id);
   if(!party?.code||!party.name||party.code!==last.party_code||party.name!==last.party||
-      party.trade_side!==last.kind||db.parties.some(p=>p!==party&&p?.code===party.code))return null;
+      party.trade_side!==last.kind||report.parties.some(p=>p!==party&&p?.code===party.code))return null;
   return {kind:last.kind,partyId:party.id,code:party.code,name:party.name};
 }
 
@@ -4926,7 +4927,17 @@ export function quickReviewStops(rows,holds){
     const start=indices.get(id)??-1;
     return group.find(i=>i>start)??group[0];
   }
-  return {candidates,choices,next};
+  // Keep report rows, print totals and hold groups in their original order.
+  // Serial numbers belong to individual saved rows, even with a shared reference.
+  const serials=rows.map(({entry})=>entry.serial);
+  const reliable=candidates.length&&indices.size===rows.length&&
+    serials.every(n=>Number.isSafeInteger(n)&&n>0)&&new Set(serials).size===rows.length;
+  const registered=reliable?[...candidates].sort((a,b)=>serials[a]-serials[b]):null;
+  function nextSerial(id){
+    const start=serials[indices.get(id)]??0;
+    return registered.find(i=>serials[i]>start)??registered[0];
+  }
+  return {candidates,choices,next,nextSerial:registered?nextSerial:null};
 }
 
 function quickDraftError(db,fresh,row,linked=""){
@@ -5416,12 +5427,12 @@ function quickHistoryReport(db,refresh,navigate){
   return {actor:db.actor,finance:db.finance,parties:db.parties,itemProfiles:db.itemProfiles,asOf:db.asOf,refresh,navigate,
     stockLabel:quickHistoryStock(db)};
 }
-function quickHistoryLauncher(db,api,day,{onSaved,report=quickHistoryReport(db),inputDay}={}){
+function quickHistoryLauncher(db,api,day,{onSaved,onReport,report=quickHistoryReport(db),inputDay}={}){
   // Capture the parent date once per opening, independently of later report filters.
   function open(drafts){
     const initial=day();
     report.error??=quickHistoryError(db,db);
-    quickHistory(db,initial,onSaved,api,report,inputDay?inputDay():initial,drafts);
+    quickHistory(db,initial,onSaved,api,report,inputDay?inputDay():initial,drafts,onReport);
   }
   const launch=()=>open();
   launch.confirmMonth=(current,next,today,proceed)=>{
@@ -5445,7 +5456,7 @@ function quickTodayButton(db,api,inputDay){
   button.onclick=quickHistoryLauncher(db,api,kstDate,{inputDay});
   return button;
 }
-function quickHistory(db,day,onSaved,api,report,inputDay,drafts){
+function quickHistory(db,day,onSaved,api,report,inputDay,drafts,onReport){
   if($("tradePreview"))return;
   const modal=document.createElement("dialog"),today=kstDate();
   modal.id="tradePreview";
@@ -5453,7 +5464,7 @@ function quickHistory(db,day,onSaved,api,report,inputDay,drafts){
   modal.setAttribute("aria-label","빠른전표 발행내역");
   const labels={draft:"초안",posted:"확정",reversed:"취소"};
   const columns=["날짜","장부명","구분","전표번호","적요","금액","세액","합계","결제장부","상태"];
-  let loading=false,selected=null;
+  let loading=false,selected=null,reviewOrder="date";
   modal.innerHTML=`<form class="buttons">
     <label>시작일<input type="date" name="from" value="${day}" max="${today}" required></label>
     <label>종료일<input type="date" name="to" value="${day}" max="${today}" required></label>
@@ -5724,7 +5735,25 @@ function quickHistory(db,day,onSaved,api,report,inputDay,drafts){
         next.type="button";
         next.textContent="다음 검토 후보";
         next.title="전표번호로 이동 · 마지막 후보 다음은 첫 후보";
-        next.onclick=()=>links[stops.next(selected?.id)]?.focus();
+        if(stops.candidates.length>1){
+          const order=document.createElement("select");
+          order.dataset.reviewOrder="";
+          order.setAttribute("aria-label","다음 검토 후보 이동 순서");
+          order.title="표와 인쇄 순서는 유지하고 검토 후보만 순서대로 이동합니다.";
+          order.append(new Option("거래일순","date"),new Option("입력순","serial"));
+          if(!stops.nextSerial){
+            order.options[1].disabled=true;
+            order.options[1].textContent="입력순 · 일련번호 확인 필요";
+            reviewOrder="date";
+          }
+          order.value=reviewOrder;
+          order.onchange=()=>{reviewOrder=order.value;};
+          summary.append(order," ");
+        }
+        next.onclick=()=>{
+          const move=reviewOrder==="serial"&&stops.nextSerial||stops.next;
+          links[move(selected?.id)]?.focus();
+        };
         summary.append(next);
       }
       if(stops.choices.length){
@@ -5758,6 +5787,7 @@ function quickHistory(db,day,onSaved,api,report,inputDay,drafts){
   function holdReport(issue){
     // Keep the review action available, but do not print a disputed snapshot.
     report.printIssue="인쇄 보류 · "+issue;
+    onReport?.();
     enter.hidden=true;
     status.textContent=report.printIssue;
     section.setAttribute("data-history-unverified","");
@@ -5865,6 +5895,9 @@ function quickHistory(db,day,onSaved,api,report,inputDay,drafts){
     const message=discardedId?"초안 1건 폐기 완료":"수정 초안 저장 완료";
     if(reload.disabled)return;
     loading=true;
+    // Closing the dialog mid-refresh must not revive a replaced draft on a later opening.
+    if(saved)report.error=message+" · 다시 조회하세요.";
+    onReport?.(true);
     draw();
     try{
       const fresh=saved?await report.refresh(message,"snapshot"):await api();
@@ -5885,6 +5918,7 @@ function quickHistory(db,day,onSaved,api,report,inputDay,drafts){
       report.error="거래 자료를 불러오지 못했습니다. 다시 조회하세요.";
     }
     loading=false;
+    onReport?.();
     const restore=!modal.contains(document.activeElement)||document.activeElement===reload;
     draw(restore);
     if(restore&&report.error)reload.focus();
@@ -6021,7 +6055,7 @@ function quickTrade(db,cash,source,choose,startNew,products,{switchBook,date,dat
       ${cash&&!source?'<button type="button" data-fast-toggle aria-pressed="false">번개입력</button>':""}
       <button type="button" data-close>닫기</button></div>`;
   const form=modal.querySelector("form"),input=form.elements.slot;
-  const history=source?null:quickHistoryLauncher(db,api,()=>day(),{onSaved:syncFavorites,report:historyReport});
+  const history=source?null:quickHistoryLauncher(db,api,()=>day(),{onSaved:syncFavorites,onReport:syncRecent,report:historyReport});
   const day=source?null:bindQuickDate(modal.querySelector(".quickDate"),date,dateNotice,history.confirmMonth);
   const changeBook=modal.querySelector("[data-quick-switch]");
   if(changeBook)changeBook.onclick=()=>{
@@ -6299,8 +6333,11 @@ function quickTrade(db,cash,source,choose,startNew,products,{switchBook,date,dat
     };
   }
   // The unfiltered journal alone offers this choice. Never copy a transaction or change the active ledger.
-  const recent=switchBook&&!cash&&!source&&!scopeId&&recentQuickParty(db);
-  if(recent){
+  function syncRecent(loading=false){
+    if(!switchBook||cash||source||scopeId)return;
+    modal.querySelector("[data-quick-recent]")?.remove();
+    const recent=!loading&&recentQuickParty(db,historyReport);
+    if(!recent)return;
     const button=document.createElement("button");
     button.type="button";
     button.dataset.quickRecent="";
@@ -6329,6 +6366,7 @@ function quickTrade(db,cash,source,choose,startNew,products,{switchBook,date,dat
       startNew(recent.kind,day(),{dateNotice:day.notice(),close:()=>modal.close(),recentParty:recent.partyId,recentSnapshot:fresh});
     };
   }
+  syncRecent();
   async function pick(slot,id,fastEntry){
     if(checking)return;
     if(!id){status.textContent="등록되지 않은 번호입니다.";return;}

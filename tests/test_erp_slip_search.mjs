@@ -2214,6 +2214,24 @@ import {returnPostingIssue,quickHistoryItem,quickHistoryItemLabel,quickItemBreak
   assert.equal(quickReviewStops([visible[2]],holds).next("row2"),undefined);
   assert.deepEqual(quickReviewStops([],holds).choices,[]);
   console.log("PASS quick review jumps follow visible draft order across held reasons without merging same-reference lines");
+  const serialRows=visible.map(({status,entry},i)=>({status,entry:{...entry,serial:[9,3,5,6,2,7,4][i]}}));
+  const bySerial=quickReviewStops(serialRows,holds);
+  assert.equal(bySerial.nextSerial(),4);
+  assert.equal(bySerial.nextSerial("row4"),0);
+  assert.equal(bySerial.nextSerial("row0"),4);
+  assert.equal(bySerial.nextSerial("row6"),0);
+  assert.equal(bySerial.nextSerial("row1"),0);
+  assert.equal(bySerial.nextSerial("removed"),4);
+  assert.deepEqual(bySerial.candidates,[0,4]);
+  assert.equal(bySerial.next("row1"),4);
+  assert.deepEqual(bySerial.choices,stops.choices);
+  assert.deepEqual(serialRows.map(({entry})=>entry.serial),[9,3,5,6,2,7,4]);
+  for(const serial of [0,-1,3,2,NaN,1.5,"1",Number.MAX_SAFE_INTEGER+1,null]){
+    const invalid=[{...serialRows[0],entry:{id:"row0",serial}},...serialRows.slice(1)];
+    assert.equal(quickReviewStops(invalid,holds).nextSerial,null);
+  }
+  assert.equal(quickReviewStops([],holds).nextSerial,null);
+  console.log("PASS F9 input order excludes held and posted rows while keeping display order and print totals");
   assert.equal(inspect(),"");
   for(const gross of [3257,0,null]){
     const entry={...credit,gross};
@@ -8420,6 +8438,11 @@ import {slipButtonStep} from "../static/erp/ledger.js";
   for(const list of [[party],[buyer,buyer],[buyer,{...buyer,id:"dup"}],[{...buyer,trade_side:null}]])
     assert.equal(recent([first,last],list),null);
   assert.equal(recent([first,last],[party,buyer],0),null);
+  const initial={actor:3,finance:{entries:[first,last]},parties:[party,buyer]};
+  const updated={...initial,finance:{entries:[first]}};
+  assert.deepEqual(recentQuickParty(initial,updated),recent([first]));
+  for(const delta of [{actor:4},{error:"조회 실패"},{printIssue:"다시 조회"},{parties:[buyer]},{finance:{entries:[]}}])
+    assert.equal(recentQuickParty(initial,{...updated,...delta}),null);
   console.log("PASS journal quick entry offers only the current actor's verified last product party and side");
 }
 {
