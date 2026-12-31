@@ -3082,6 +3082,11 @@ export function quickItemShortcut(e,active){
   if(e.code==="NumpadAdd"&&["sku","qty","price","tax"].includes(e.target?.name))return "preview";
 }
 
+export function quickItemHint(multi,preview){
+  const keys=multi?"여러 품목 입력 중 거래 구분·거래처 고정":"F7 거래처 찾기　·　거래 구분 칸에서 F8 매입·매출 전환";
+  return keys+(preview?"　·　F9 명세 미리보기 (품목·수량·단가·세액 칸은 숫자 키패드 +)":"");
+}
+
 export function quickEntryKey(e,onDay){
   if(!plainEntryKey(e))return;
   if(e.key==="Insert")return "day";
@@ -3608,6 +3613,52 @@ export function quickFavoritePrefix(value,saved){
 function quickInputCell(text){
   const cell=typeof text==="string"?text.replace(/(?:\r\n?|\n)$/,""):"";
   return /[\t\r\n]/.test(cell)?"":cell;
+}
+
+export function reviewAmountCell(text,kind){
+  const cell=quickInputCell(text).trim();
+  if(kind==="cash")return wholeWonInput(cell)?cell:"";
+  return referenceWon(cell,kind==="vat")===null?"":cell;
+}
+
+// A text input can flatten spreadsheet rows before the amount comparison
+// sees them. Reject the entire range without resetting any dependent fields.
+function bindReviewAmountPaste(...fields){
+  let warning;
+  function clear(){warning?.remove();warning=null;}
+  for(const field of fields){
+    field.addEventListener("input",clear);
+    field.addEventListener("blur",clear);
+    field.addEventListener("paste",event=>{
+      if(event.defaultPrevented)return;
+      const text=event.clipboardData?.getData("text/plain");
+      const kind=field.hasAttribute("data-vat-review")?"vat":
+        field.matches("[data-slip-review],[data-supply-review]")?"total":"cash";
+      const cell=reviewAmountCell(text,kind);
+      if(cell&&cell===text)return;
+      event.preventDefault();
+      if(field.readOnly||field.matches(":disabled")||field.closest("[inert]"))return;
+      clear();
+      if(cell){
+        // A spreadsheet cell with a trailing newline replaces the whole
+        // amount, even when the caret was at the end of a previous value.
+        field.setRangeText(cell,0,field.value.length,"end");
+        field.dispatchEvent(new Event("input",{bubbles:true}));
+        return;
+      }
+      warning=document.createElement("div");
+      warning.dataset.reviewPaste="";
+      warning.dataset.internalNote="";
+      warning.className="baljuWarning";
+      warning.setAttribute("role","alert");
+      const range=kind==="cash"?"0원 이상 12자리":kind==="vat"?"0원 이상 13자리":"1원 이상 13자리";
+      warning.textContent="기존 값을 유지했습니다. "+range+" 이내 정수 한 칸만 붙여넣으세요. 쉼표는 천 단위로만 사용하세요.";
+      field.closest("label").after(warning);
+      const footer=field.closest("dialog")?.querySelector(".buttons");
+      if(footer&&warning.getBoundingClientRect().bottom>footer.getBoundingClientRect().top)
+        field.scrollIntoView({block:"center"});
+    });
+  }
 }
 
 export function quickFavoritePaste(text){
@@ -15596,6 +15647,25 @@ function optionalShortcut(field,key,hint){
   };
 }
 
+// Adding a second line locks both selectors. Keep shortcut metadata
+// consistent with their disabled state and restore it on the last line.
+function bindQuickItemKeys(note,{kind,party}){
+  const button=party.closest(".entryBook").querySelector("button");
+  const controls=[kind,button].map(field=>({field,title:field.title,keys:field.getAttribute("aria-keyshortcuts")}));
+  let locked=false;
+  return (multi,preview)=>{
+    const hint=quickItemHint(multi,preview);
+    if(note.textContent!==hint)note.textContent=hint;
+    if(locked===multi)return;
+    locked=multi;
+    for(const {field,title,keys} of controls){
+      field.title=multi?quickItemHint(true,false):title;
+      if(multi||!keys)field.removeAttribute("aria-keyshortcuts");
+      else field.setAttribute("aria-keyshortcuts",keys);
+    }
+  };
+}
+
 function manualPaymentTarget(fields,single){
   if(!single||single.parentElement.hidden)return null;
   if(!single.checked)return single;
@@ -15717,13 +15787,20 @@ export function dueAmountReview(value,total,multiple=false){
   return check;
 }
 
+function referenceWon(text,taxOnly){
+  if(!/^(?:\d+|\d{1,3}(?:,\d{3})+)$/.test(text))return null;
+  const digits=text.replaceAll(",","");
+  if(digits.length>13)return null;
+  const amount=BigInt(digits);
+  return amount||taxOnly?amount:null;
+}
+
 export function compareEntryTotal(value,rows,taxOnly=false){
   const text=String(value).trim();
   if(!text)return {state:"idle"};
-  if(!/^(?:\d+|\d{1,3}(?:,\d{3})+)$/.test(text))return {state:"invalid"};
-  const digits=text.replaceAll(",","");
-  if(digits.length>13||(!taxOnly&&!BigInt(digits)))return {state:"invalid"};
-  const expected=BigInt(digits),gross=sumEntryRows(rows);
+  const expected=referenceWon(text,taxOnly);
+  if(expected===null)return {state:"invalid"};
+  const gross=sumEntryRows(rows);
   if(!gross)return {state:"incomplete",expected};
   const actual=taxOnly?rows.reduce((sum,row)=>sum+BigInt(row.tax),0n):gross;
   const difference=actual-expected;
@@ -15915,6 +15992,7 @@ function bindTotalCheck(form,batch,focusSlipField,taxFreeItems,terms){
   const field=panel.querySelector("[data-slip-review]"),status=panel.querySelector("[role=status]");
   const vatField=panel.querySelector("[data-vat-review]"),vatHint=panel.querySelector("[data-vat-result]");
   const supply=panel.querySelector("[data-supply-review]"),hint=panel.querySelector("[data-supply-result]");
+  bindReviewAmountPaste(field,vatField,supply);
   const summary=panel.querySelector("summary span");
   const f=form.elements;
   const jump=document.createElement("button");
@@ -17613,6 +17691,7 @@ function previewManualLines(items,heading,caption,conflict,form,categories,catal
     const input=modal.querySelector("[data-tender]"),result=modal.querySelector("[data-change-result]");
     const fill=modal.querySelector("[data-fill-card]");
     const adjust=modal.querySelector("[data-change-input]"),card=modal.querySelector("[data-card-input]");
+    bindReviewAmountPaste(input,adjust,card);
     const update=event=>{
       if(event?.target===input)adjust.value="";
       if(event?.target!==card)card.value="";
@@ -17904,6 +17983,7 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,{i
   }
   const add=$("addManualItem"),list=$("manualItemList"),f=form.elements;
   const quickPartyKey=form.querySelector("[data-quick-item-keys]");
+  const updateKeys=quickPartyKey&&bindQuickItemKeys(quickPartyKey,f);
   const deleteHint=quickPartyKey?'aria-keyshortcuts="Delete" title="Delete로 이 품목 삭제 확인"':"";
   const unitFor=sku=>{
     if(!sku)return "";
@@ -18553,10 +18633,7 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,{i
     bulk.hidden=add.hidden;
     bulk.disabled=!f.party.value||lines.length>=10&&!!f.sku.value;
     f.kind.disabled=f.party.disabled=f.costType.disabled=multi;
-    if(quickPartyKey){
-      const hint=multi?"여러 품목 입력 중 거래처 고정":"F7 거래처 찾기";
-      if(quickPartyKey.textContent!==hint)quickPartyKey.textContent=hint;
-    }
+    updateKeys?.(multi,!preview.hidden);
     f.party.closest(".entryBook").querySelectorAll("button").forEach(button=>button.disabled=multi);
     if(f.sku.required!==multi){
       f.sku.required=multi;
@@ -22672,7 +22749,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       if(manualFields)html+='<small class="slipKeys" data-slip-buttons>저장 버튼에서 <span>← 연속 저장 · </span>→ 닫기로 이동</small>';
       if(!manualFields&&protectInput)html+='<small class="slipKeys">Ctrl+Enter 초안 저장　·　Shift+Enter 저장 버튼으로 이동</small>';
       if(quickDay&&direct&&op==="add"&&!needsBook)
-        html+='<small class="slipKeys">F6 거래일 입력　·　<span data-quick-item-keys>F7 거래처 찾기</span>　·　거래 구분 칸에서 F8 매입·매출 전환　·　숫자 키패드 + 명세 미리보기</small>';
+        html+='<small class="slipKeys">F6 거래일 입력　·　<span data-quick-item-keys>'+quickItemHint(false,false)+'</span></small>';
       if(quickDay)html+='<small class="slipKeys">숫자 칸 전체 선택 시 ← → 칸 이동　·　↑ ↓ 값 유지</small>';
       if(protectInput)html+='<small class="slipKeys">Esc 입력 유지　·　Shift+Esc 저장하지 않고 닫기</small>';
     }else{

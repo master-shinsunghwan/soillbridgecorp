@@ -29,7 +29,7 @@ import {slipOpeningStocks,slipOpeningLines} from "../static/erp/desktop.js";
   console.log("PASS item search opening quantities require the exact product, warehouse, unit and viewer");
 }
 
-import {manualMemoSummary,manualActionDetail,manualPreviewCategories,manualPreviewMarks,manualPreviewNote,manualPreviewPayment,manualListShortcut,hasQuickItemInput,quickItemShortcut,quickItemQuery,quickCashChange,quickCashSplit,manualLineBlocker,manualAppendInvalid} from "../static/erp/ledger.js";
+import {manualMemoSummary,manualActionDetail,manualPreviewCategories,manualPreviewMarks,manualPreviewNote,manualPreviewPayment,manualListShortcut,hasQuickItemInput,quickItemShortcut,quickItemHint,quickItemQuery,quickCashChange,quickCashSplit,manualLineBlocker,manualAppendInvalid} from "../static/erp/ledger.js";
 import {historyStockDetails,journalEntryIndex,checkedPartyBalances,ledgerSelectionTop,alignLedgerSelection} from "../static/erp/desktop.js";
 {
   const media=globalThis.matchMedia,style=globalThis.getComputedStyle;
@@ -3599,7 +3599,7 @@ import {quickQuantityEdit,canUndoQuickQuantity,quickQuantityAmounts,amountShortc
     assert.equal(entered(patch),null);
   console.log("PASS explicit VAT entered before the trade fields are complete");
 }
-import {calculatorAmount,calculatorKey,categoryPrefix,categoryPickerRevision,categoryRevisionPlan,entryListError,checkCategories,saveCategory,itemDescription,manualAmounts,slipNumberPaste,manualBatchRoom,matchingDescriptions,linkedDescriptionKind,numberedDescription,paymentBooks,plannedBookChoices,firstPaymentDay,bookCategoryVersion,descriptionSearchTerm} from "../static/erp/ledger.js";
+import {calculatorAmount,calculatorKey,categoryPrefix,categoryPickerRevision,categoryRevisionPlan,entryListError,checkCategories,saveCategory,itemDescription,manualAmounts,reviewAmountCell,slipNumberPaste,manualBatchRoom,matchingDescriptions,linkedDescriptionKind,numberedDescription,paymentBooks,plannedBookChoices,firstPaymentDay,bookCategoryVersion,descriptionSearchTerm} from "../static/erp/ledger.js";
 {
   const c={category:"M",id:"v1",name:"영업",kind:"memo",revision:1,retired:false};
   const t={template:"T",revision:1,kind:"sale",name:"배송",body:"문구",retired:false};
@@ -4005,6 +4005,16 @@ assert.equal(itemDescription("   ","",true,"뚜껑"),null);
         "12\n34","12\t34","12\r\n34","12\n\n","1234567890123","1,000,000,000,000"])
       assert.equal(slipNumberPaste(field,text),null);
   }
+  for(const kind of ["cash","total","vat"]){
+    assert.equal(reviewAmountCell("3,257\r\n",kind),"3,257");
+    assert.equal(reviewAmountCell(" 3257 ",kind),"3257");
+    for(const raw of ["3\n257","3\r257","3257\t","3,257\r\n\r\n","2E3","-123","3.25","1,00","12345678901234"," ",null])
+      assert.equal(reviewAmountCell(raw,kind),"");
+    assert.equal(reviewAmountCell("0",kind),kind==="total"?"":"0");
+    const large="1,000,000,000,001";
+    assert.equal(reviewAmountCell(large,kind),kind==="cash"?"":large);
+  }
+  console.log("PASS original references accept 13 digits and cash 12 without merging spreadsheet rows");
   assert.equal(slipNumberPaste("qty","99,999,999"),"99999999");
   assert.equal(slipNumberPaste("qty","100,000,000"),null);
   assert.equal(slipNumberPaste("qty","0"),null);
@@ -7093,6 +7103,16 @@ assert.doesNotMatch(slipSaveKeys(true,false),/연속 저장/);
   for(const change of [{code:"Equal"},{shiftKey:true},{altKey:true},{ctrlKey:true},{isComposing:true}])
     assert.equal(quickItemShortcut({...add,...change},true),undefined);
   assert.equal(quickItemShortcut(add,false),undefined);
+  for(const multi of [true,false]){
+    const hint=quickItemHint(multi,true);
+    if(multi){
+      assert.match(hint,/거래 구분·거래처 고정/);
+      assert.doesNotMatch(hint,/F7|F8/);
+    }else assert.match(hint,/F7 거래처 찾기.*거래 구분 칸에서 F8/);
+    assert.match(hint,/F9 명세 미리보기.*품목·수량·단가·세액.*키패드 \+/);
+    assert.doesNotMatch(quickItemHint(multi,false),/F9|키패드|명세 미리보기/);
+  }
+  console.log("PASS quick product keys distinguish locked multi-line controls and available preview shortcuts");
   assert.match(quickCashChange(3260n,""),/계산/);
   for(const value of ["1.60","-20","10,20","1e5","<img>","1000000000000"])assert.match(quickCashChange(3260n,value),/정수/);
   assert.match(quickCashChange(3260n,"3,257"),/부족액 .*3원/);
