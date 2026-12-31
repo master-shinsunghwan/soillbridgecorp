@@ -1323,7 +1323,36 @@ import {allocationDecisionText,allocationScopeText,allocationBreakdown,groupAmou
   assert.match(allocationScopeText(group),/2건\(5,500원\)/);
   assert.equal(allocationDecisionText(group.slice(1),"b"),"");
 }
-import {decisionSelection,draftDecisionIncludes,submitLedgerAction,settlementHistory,movementDraftResult} from "../static/erp/ledger.js";
+import {decisionSelection,draftDecisionIncludes,submitLedgerAction,settlementHistory,movementDraftResult,manualDraftResult} from "../static/erp/ledger.js";
+{
+  const first={sku:"S",qty:3,price:2961,tax:897,memo:" 첫째 "};
+  const last={sku:"T",qty:10,price:1000,tax:1000,manualStock:"W",memo:"둘째"};
+  const base={...first,request:"A",actor:3,kind:"sale",date:"2026-12-22",party:"P",reference:"SB",extraItems:[last]};
+  const saved={saved:true,count:2},retry={duplicate:true};
+  const head={id:"A",manual_group:"A",manual_count:2,reference:"SB",kind:"sale",trade_date:base.date,
+    party_id:"P",author:3,sku_id:"S",state:"draft",quantity:3,price:2961,tax:897,gross:9780,memo:"첫째"};
+  const child={...head,id:"B",manual_count:null,reference:"SB-02",sku_id:"T",manual_stock_id:"W",
+    quantity:10,price:1000,tax:1000,gross:11000,memo:"둘째"};
+  for(const oneVoucher of [true,false]){
+    const lines=[head,child].map((e,i)=>oneVoucher?{...e,voucher_line:String(i+1),voucher_count:2,voucher_ref:"SB"}:e);
+    const other={...child,id:"C",manual_group:"C"};
+    const check=(patch={},result=saved,entries=[other,{...lines[1],...patch},lines[0]])=>
+      manualDraftResult({finance:{entries}},{...base,oneVoucher},result);
+    assert.equal(check().ok,true);
+    assert.match(check({},retry).message,/추가 저장 없음/);
+    for(const result of [{saved:true},{saved:true,count:1},{saved:true,count:"2"},{...retry,count:3}])
+      assert.equal(check({},result).ok,false);
+    for(const patch of [{id:"A"},{manual_group:"C"},{manual_count:2},{author:5},{party_id:"Q"},
+        {trade_date:"2026-12-21"},{sku_id:"S"},{manual_stock_id:null},{quantity:9},{price:999},
+        {gross:11001},{tax:1001},{memo:"다름"},{state:"posted"},{state:"discarded"},{reversal_id:"x"},
+        {kind:"purchase"},{reference:"SB"},{reference:"SB-03"},{voucher_line:"1"},{voucher_ref:"X"},
+        {voucher_count:3},{balju_order:"SO"},{balju_link:"X"},{balju_line:"L"},{movement_id:"D"}])
+      assert.equal(check(patch,retry).ok,false);
+    for(const entries of [[lines[0],other],[...lines,{...other,manual_group:"A"}],[{...lines[0],id:"X"},lines[1]]])
+      assert.equal(check({},saved,entries).ok,false);
+  }
+  console.log("PASS multi-item save checks exact group, amounts, stock, voucher positions and acknowledgement");
+}
 {
   const order={id:"R",party_id:"P",stock_id:"W",line_ref:"line",balju_order:"O",component_line:"group"};
   const move={action_id:"ship",reservation_id:"R",party_id:"P",sku_id:"S",quantity:3,

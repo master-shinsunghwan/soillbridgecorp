@@ -8261,6 +8261,39 @@ export function movementDraftResult(snapshot,data,source,duplicate=false){
   return {ok:true,message:prefix+counts+(duplicate?" 확인 · 추가 저장 없음":" 저장 완료")+" · 장부 확정 전"};
 }
 
+// A multi-item request creates one ledger row per item, even for one voucher.
+// The request ID is the group key. References only identify positions inside it.
+export function manualDraftResult(snapshot,data,result){
+  const lines=[data,...data.extraItems],count=lines.length;
+  const retry=result?.duplicate===true;
+  const unknown={ok:false,message:(retry?"기존 요청 · ":"")+"품목 대조 미완료 · 다시 입력하기 전에 장부에서 전표번호와 품목을 확인하세요."};
+  const entries=snapshot?.finance?.entries;
+  if(!data.request||!data.party||!data.actor||!data.reference?.trim()||!trades.includes(data.kind)||
+      count<2||count>10||!uniqueEntryIds(entries)||(!retry&&result?.saved!==true)||
+      ((!retry||result.count!==undefined)&&result.count!==count))return unknown;
+  const group=entries.filter(row=>row.manual_group===data.request);
+  const byRef=new Map(group.map(row=>[row.reference,row]));
+  if(group.length!==count||byRef.size!==count)return unknown;
+  const ref=data.reference.trim();
+  for(const [index,line] of lines.entries()){
+    const position=index+1;
+    const row=byRef.get(index?ref+"-"+String(position).padStart(2,"0"):ref);
+    if(!row||row.author!==data.actor||row.party_id!==data.party||row.kind!==data.kind||
+        row.trade_date!==data.date||row.movement_id||row.balju_link||row.balju_line||row.balju_order||
+        row.target_id||row.reversal_id||row.state!=="draft"||!line.sku||row.sku_id!==line.sku||
+        (row.manual_stock_id||"")!==(line.manualStock||"")||row.memo!==line.memo?.trim()||
+        row.quantity!==line.qty||row.price!==line.price||row.tax!==line.tax||
+        row.gross!==line.qty*line.price+line.tax)return unknown;
+    if(index===0?row.id!==data.request||row.manual_count!==count:row.manual_count!=null)return unknown;
+    if(data.oneVoucher){
+      if(row.voucher_ref!==ref||row.voucher_count!==count||String(row.voucher_line)!==String(position))return unknown;
+    }else if(row.voucher_ref!=null||row.voucher_line!=null||row.voucher_count!=null)return unknown;
+  }
+  const message=retry?"기존 요청 · "+(data.oneVoucher?"전표 1건 · "+count+"개 품목":count+"건 초안")+
+    " 확인 · 추가 저장 없음 · 장부 확정 전":null;
+  return {ok:true,message};
+}
+
 // Activity already includes signed reversals. Search filters only affect the list.
 export function partyRowEffect(row){
   return row.party_id?rowBalanceEffect(row,[["ar","미수","ar_balance"],["ap","미지급","ap_balance"]]):"";
@@ -24128,7 +24161,9 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     const savedSelection=decisionSelection(data,view.id);
     const linkedDraft=data.op==="draft"&&data.movement&&["sale","sale_return"].includes(data.kind);
     const movement=linkedDraft&&draftMovements.get(payload);
-    let duplicateMovement=false;
+    const manualBatch=data.op==="draft"&&Array.isArray(data.extraItems);
+    const verifyDraft=linkedDraft||manualBatch;
+    let draftResult;
     let previousLedger=null;
     if(!view.journalEntry&&area.getClientRects().length){
       if(data.op==="draft")previousLedger=filteredLedgerSnapshot();
@@ -24159,7 +24194,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
           }
         }
         const result=await submitLedgerAction(api,data,savedSelection);
-        duplicateMovement=linkedDraft&&result.duplicate===true;
+        if(verifyDraft)draftResult=result;
         if(data.op==="voucher_settlement"&&result.duplicate){
           $("moneyError").textContent="이미 처리한 결제 요청입니다. 장부에서 현재 전표 상태를 확인하세요.";
           showChangedDecision({changedEntry:data.request,uncertainDecision:data.op,duplicate:true,message:$("moneyError").textContent});
@@ -24187,17 +24222,18 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       }
       // Never substitute a different voucher or replace the ledger with a partial response.
       let receipt;
-      if(!linkedDraft)selectSaved();
-      const refreshed=linkedDraft?await refresh("저장 응답 수신 · 재입력 전 연결 내역을 확인하세요.","snapshot",snapshot=>{
-        receipt=movementDraftResult(snapshot,data,movement,duplicateMovement);
+      if(!verifyDraft)selectSaved();
+      const refreshed=verifyDraft?await refresh("저장 응답 수신 · 재입력 전 장부를 확인하세요.","snapshot",snapshot=>{
+        receipt=manualBatch?manualDraftResult(snapshot,data,draftResult):
+          movementDraftResult(snapshot,data,movement,draftResult.duplicate===true);
         if(receipt.ok&&view===savedView)selectSaved();
         return receipt.ok;
       }):await refresh(next);
-      if(linkedDraft){
+      if(verifyDraft){
         if(!receipt||receipt.ok&&!refreshed)return;
         const notice=$("notice");
         notice.classList.toggle("success",receipt.ok);
-        notice.textContent=receipt.message;
+        notice.textContent=receipt.message??next;
         if(!receipt.ok)return;
       }
       if(previousLedger&&refreshed&&view===savedView&&area.getClientRects().length){
