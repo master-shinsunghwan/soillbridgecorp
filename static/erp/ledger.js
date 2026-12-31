@@ -8715,7 +8715,7 @@ function privateItemBook(db,view,api,refresh,pick=null,multi=null){
           if(!load())return;
         }
         e.qty.focus();
-      },db,e.sku,tradedProductScope(db.finance,side,party),{stockSide:side,historyPartyId:party});
+      },db,e.sku,tradedProductScope(db.finance,side,party),{stockSide:side,historyPartyId:party,openingApi:api});
     }
     if(!original){
       const control=document.createElement("div"),find=document.createElement("button");
@@ -18001,7 +18001,7 @@ function bindItemTax(form,note,taxFreeItems,verifyTax,currentIndex=()=>0,skuAt){
   return {updateItemTax,checkTaxItems,deferTaxReview,finishTaxReview};
 }
 
-function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,{inspectHistory,inspectPrices,linkData,linkedReturnNote,priceContext,entryOffers},focusSlipField,copyExtras,refreshInput,verifyPrice,verifyTax,finishAmount,preparePreview){
+function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,{inspectHistory,inspectPrices,linkData,linkedReturnNote,priceContext,entryOffers,openingApi},focusSlipField,copyExtras,refreshInput,verifyPrice,verifyTax,finishAmount,preparePreview){
   const hasExemptTax=row=>taxFreeItems.has(row.sku)&&/^\d{1,12}$/.test(row.tax)&&Number(row.tax)>0;
   let catalog,lineSpecs;
   // The link lookup can refresh while a different line is being edited.
@@ -18444,7 +18444,7 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,{i
       const privateBySku=new Map(quotes.map(row=>[row.sku_id,row]));
       const traded=tradedProductScope(db.finance,kind,party);
       findLedgerRow(options,"","sku",db.actor,append,db,null,traded,{
-        initialQuery,fromPrivate,stockSide:kind,historyPartyId:party,batchLimit:Math.min(room.limit,options.length),
+        initialQuery,fromPrivate,stockSide:kind,historyPartyId:party,openingApi,batchLimit:Math.min(room.limit,options.length),
         batchReference:sku_id=>issue(sku_id)?null:batchItemReference(db,{party_id:party,kind,sku_id}),
         verifyCatalog:(button,lines,status)=>verifyPrice(button,
           fresh=>batchSelectionError(db,fresh,party,kind,lines),status),
@@ -23946,7 +23946,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       return privateSelection;
     }
     let prepareQuantityPreview=open=>open();
-    if($("addManualItem"))batch=manualItemEditor(form,products,payload,historyDb,terms,taxFreeItems,priceEntries,{inspectHistory,inspectPrices,linkData,linkedReturnNote,priceContext,entryOffers},focusSlipField,
+    if($("addManualItem"))batch=manualItemEditor(form,products,payload,historyDb,terms,taxFreeItems,priceEntries,{inspectHistory,inspectPrices,linkData,linkedReturnNote,priceContext,entryOffers,openingApi:api},focusSlipField,
       multiCopy?statementCopy.slice(1):[],refreshInput,verifyPrice,verifyTax,finishAmount,open=>prepareQuantityPreview(open));
     if(batch||singleReview||copying){
       // Single copies, including cash and charges, have no multi-line editor.
@@ -24113,7 +24113,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
           if(quickDay||f.qty.disabled||f.qty.readOnly)f.sku.focus();
           else focusSlipField(f.qty);
         });
-      },stockData||db,null,traded,{initialQuery,fromPrivate,stockSide:f.kind.value,historyPartyId:f.party.value});
+      },stockData||db,null,traded,{initialQuery,fromPrivate,stockSide:f.kind.value,historyPartyId:f.party.value,openingApi:api});
     }
     if(findItem)findItem.onclick=()=>findCatalog();
     if(manualAmountsEntry&&findItem&&form.elements.sku&&form.elements.qty){

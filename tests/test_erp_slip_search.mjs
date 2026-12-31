@@ -9,13 +9,23 @@ import {slipOpeningStocks,slipOpeningLines} from "../static/erp/desktop.js";
     itemProfiles:[{code:"PAN",opening_price:3257,specification:"유광"}]};
   const q={code:" pan ",product:"팬",currentSpec:"유"};
   assert.deepEqual(slipOpeningStocks(db,q),stock);
-  for(const invalid of [{code:""},{code:"PA"},{product:"냄비"},{currentSpec:"무광"}])
+  assert.deepEqual(slipOpeningStocks(db,{...q,historyUnit:"개"}),stock);
+  assert.deepEqual(slipOpeningStocks(db,q,item),stock);
+  for(const pinned of [{...item,id:"other"},{...item,code:"pan"},{code:"PAN"}])
+    assert.deepEqual(slipOpeningStocks(db,q,pinned),[]);
+  for(const invalid of [{historyUnit:"세트"},{code:""},{code:"PA"},{product:"냄비"},{currentSpec:"무광"}])
     assert.deepEqual(slipOpeningStocks(db,{...q,...invalid}),[]);
   assert.deepEqual(slipOpeningStocks({...db,finance:{products:[item,{...item,code:"pan"}]}},q),[]);
   const balances=stock.map((s,i)=>({...s,opening:i*1234}));
   const result={actor:8,permissions,balances};
   assert.deepEqual(slipOpeningLines(db,stock,result),[
     "가 · 기초재고 0개","나 · 기초재고 1,234개","품목대장 조회 당시 기초재고가 3,257원"]);
+  const kitView={...db,componentRecipes:{s1:{parts:[{stock:"part",qty:2}]}}};
+  const lines=slipOpeningLines(kitView,stock,result);
+  assert.equal(lines[0],"가 · 기초재고 0개");
+  assert.match(lines[1],/^나 · 기초재고 1,234개 .*세트 본품 기준/);
+  assert.equal(slipOpeningLines(db,stock,result,false).length,2);
+  assert.equal(slipOpeningLines({...db,itemProfiles:[...db.itemProfiles,...db.itemProfiles]},stock,result).length,2);
   assert.equal(slipOpeningLines({...db,itemProfiles:[]},stock,result).length,2);
   for(const right of permissions){
     assert.deepEqual(slipOpeningStocks({...db,permissions:[right]},q),[]);
@@ -23,7 +33,7 @@ import {slipOpeningStocks,slipOpeningLines} from "../static/erp/desktop.js";
   }
   for(const invalid of [{actor:7},{balances:balances.slice(1)},{balances:balances.slice().reverse()}])
     assert.equal(slipOpeningLines(db,stock,{...result,...invalid}),null);
-  for(const change of [{id:"s0"},{code:"PAN2"},{warehouse:"가"},{unit:"세트"},{opening:null},
+  for(const change of [{id:"s0"},{code:"PAN2"},{name:"변경된 품목"},{warehouse:"가"},{unit:"세트"},{opening:null},
     {opening:-1},{opening:1.5},{opening:"1234"},{opening:100000000},{opening:2**53}])
     assert.equal(slipOpeningLines(db,stock,{...result,balances:[balances[0],{...balances[1],...change}]}),null);
   console.log("PASS item search opening quantities require the exact product, warehouse, unit and viewer");

@@ -271,6 +271,7 @@ class SlipKeyboardTests(unittest.TestCase):
             calls.push(request);
             return {...viewer,balances:[{...stock,opening:17}]};
           };
+          window.productHistory = () => slipSearch(db, null, "PAN", null, null, {}, null, "products", read);
           slipSearch(db, null, "", null, null, {}, null, "journal", read);
         }""")
         dialog = page.locator("#slipSearch")
@@ -288,6 +289,21 @@ class SlipKeyboardTests(unittest.TestCase):
         expect(dialog.locator("[data-select-slip]")).to_be_disabled()
         expect(dialog.locator("[data-print]")).to_be_disabled()
         code.fill("LID")
+        expect(panel).to_have_count(0)
+        dialog.locator("[data-close]").click()
+
+        # F8 may show opening stock even when there are no posted trades.
+        page.evaluate("productHistory()")
+        expect(code).to_be_focused()
+        self.assertEqual(len(page.evaluate("calls")), 1)
+        dialog.locator("[data-slip-opening]").click()
+        expect(panel).to_contain_text("본창고 · 기초재고 17개")
+        self.assertEqual(page.evaluate("calls[1]"), {"op": "opening_list", "actor": 8, "ids": ["s"]})
+        expect(dialog.locator("[data-hit]")).to_have_count(0)
+        expect(dialog.locator("[data-print]")).to_be_disabled()
+        code.fill("PA")
+        expect(panel).to_have_count(0)
+        code.press("Enter")
         expect(panel).to_have_count(0)
         dialog.locator("[data-close]").click()
 

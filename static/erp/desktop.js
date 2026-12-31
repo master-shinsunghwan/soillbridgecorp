@@ -2379,35 +2379,41 @@ function openingViewer(data){
     data.permissions.includes("erp_view")&&data.permissions.includes("erp_finance_view");
 }
 
-export function slipOpeningStocks(db,q){
+export function slipOpeningStocks(db,q,pinned=null){
   const code=q.code?.trim().toLowerCase();
   if(!code||!openingViewer(db)||!Array.isArray(db.stock))return [];
   const products=db.finance.products.filter(p=>p.code.toLowerCase()===code);
   if(products.length!==1)return [];
   const p=products[0],profile=db.itemProfiles?.find(i=>i.code===p.code);
-  if(!p.name.toLowerCase().includes(q.product?.trim().toLowerCase()||"")||
+  if(pinned&&(!pinned.id||p.id!==pinned.id||p.code!==pinned.code))return [];
+  if((q.historyUnit&&p.unit!==q.historyUnit)||
+    !p.name.toLowerCase().includes(q.product?.trim().toLowerCase()||"")||
     !(profile?.specification||"").toLowerCase().includes(q.currentSpec?.trim().toLowerCase()||""))return [];
   return db.stock.filter(s=>s.code===p.code);
 }
 
-export function slipOpeningLines(db,stocks,result){
+export function slipOpeningLines(db,stocks,result,showOpeningPrice=true){
   const rows=result?.balances;
   if(!stocks.length||!openingViewer(db)||!openingViewer(result)||result.actor!==db.actor||
     !Array.isArray(rows)||rows.length!==stocks.length)return null;
   const seen=new Set(),lines=[];
   for(const [i,s] of stocks.entries()){
     const b=rows[i];
-    if(!b||!s.id||seen.has(s.id)||b.id!==s.id||b.code!==s.code||b.warehouse!==s.warehouse||
+    if(!b||!s.id||seen.has(s.id)||b.id!==s.id||b.code!==s.code||b.name!==s.name||b.warehouse!==s.warehouse||
       b.unit!==s.unit||!Number.isSafeInteger(b.opening)||b.opening<0||b.opening>99999999)return null;
     seen.add(s.id);
-    lines.push(b.warehouse+" · 기초재고 "+fmt(b.opening)+b.unit);
+    const kit=db.componentRecipes?.[s.id]?.parts?.length;
+    lines.push(b.warehouse+" · 기초재고 "+fmt(b.opening)+b.unit+
+      (kit?" (세트 본품 기준 · 구성품으로 만들 수 있는 수량 제외)":""));
   }
-  const price=db.itemProfiles?.find(i=>i.code===stocks[0].code)?.opening_price;
+  // A catalogue opening value is not a trade price in the item picker.
+  const profiles=showOpeningPrice?db.itemProfiles?.filter(i=>i.code===stocks[0].code):null;
+  const price=profiles?.length===1?profiles[0].opening_price:null;
   if(Number.isSafeInteger(price)&&price>=0)lines.push("품목대장 조회 당시 기초재고가 "+fmt(price)+"원");
   return lines;
 }
 
-function openingReference(db,api,stocks){
+function openingReference(db,api,stocks,showOpeningPrice){
   const panel=document.createElement("p"),button=document.createElement("button"),note=document.createElement("span");
   panel.dataset.openingInfo="";
   panel.dataset.internalNote="";
@@ -2416,7 +2422,7 @@ function openingReference(db,api,stocks){
   button.textContent="기초재고 조회";
   note.setAttribute("aria-live","polite");
   panel.style.overflowWrap="anywhere";
-  panel.append(button," ",stocks[0].code+" · 검색 기간과 관계없이 창고별로 조회합니다. 전표 합계와 인쇄에서 제외됩니다.",note);
+  panel.append(button," ",stocks[0].code+" · 기간·거래처와 관계없이 창고별 기초재고를 조회합니다. 전표 합계와 인쇄에서 제외됩니다.",note);
   button.onclick=async()=>{
     if(stocks.length>100){
       note.textContent=" 창고 100곳을 초과합니다. 재고관리에서 창고별로 확인하세요.";
@@ -2427,7 +2433,7 @@ function openingReference(db,api,stocks){
     try{
       const result=await api({op:"opening_list",actor:db.actor,ids:stocks.map(s=>s.id)});
       if(!panel.isConnected)return;
-      const lines=slipOpeningLines(db,stocks,result);
+      const lines=slipOpeningLines(db,stocks,result,showOpeningPrice);
       if(!lines)throw new Error();
       note.replaceChildren();
       for(const line of lines)note.append(document.createElement("br"),line);
@@ -2839,9 +2845,9 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
       if(submit)chooseProduct();
       return;
     }
-    if(mode==="item"&&api){
-      const stocks=slipOpeningStocks(db,q);
-      if(stocks.length)summary.after(openingReference(db,api,stocks));
+    if((mode==="item"||historyFilters)&&api){
+      const stocks=slipOpeningStocks(db,q,pickerItem);
+      if(stocks.length)summary.after(openingReference(db,api,stocks,!pickerHistory));
     }
     if(returnOrigin&&q.partyScope==="original")q.returnOrigin=returnOrigin;
     function showReturnScope(){
@@ -5056,7 +5062,7 @@ export function batchLimitAlert(footer,limit){
   };
 }
 
-export function findLedgerRow(options,scope,type,actor,choose,db=null,field=null,traded=null,{initialQuery="",fromPrivate=false,showChoices=false,favoritesOnly=false,reviewCurrent=false,batchLimit=0,batchReference,verifyCatalog,stockSide,historyPartyId,adjustPrice,privateNotice}={}){
+export function findLedgerRow(options,scope,type,actor,choose,db=null,field=null,traded=null,{initialQuery="",fromPrivate=false,showChoices=false,favoritesOnly=false,reviewCurrent=false,batchLimit=0,batchReference,verifyCatalog,stockSide,historyPartyId,openingApi,adjustPrice,privateNotice}={}){
   const item=type==="sku",cash=type==="cash",combined=type==="books";
   const search=item&&field?.closest("#slipSearch[open]");
   // A file preview stays open under its draft. Allow only its party field to
@@ -5829,7 +5835,7 @@ export function findLedgerRow(options,scope,type,actor,choose,db=null,field=null
     // F8 opens history over this picker. Never apply a pending selection underneath it.
     if(register?.hasAttribute("data-price-checking"))modal.querySelector("[data-price-check]")?.remove();
     const voucherParty=historyPartyId&&db.parties.find(p=>p.id===historyPartyId);
-    slipSearch(db,null,product.code,null,null,{fromItemPicker:true,fromPrivateEditor:privateSku,side:stockSide,voucherParty},product);
+    slipSearch(db,null,product.code,null,null,{fromItemPicker:true,fromPrivateEditor:privateSku,side:stockSide,voucherParty},product,"",openingApi);
   }
   (panel||list).onclick=e=>{
     const priceOnly=e.target.closest("[data-price-only]");

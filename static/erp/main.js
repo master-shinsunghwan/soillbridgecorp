@@ -300,6 +300,23 @@ function transferDestination(row){
 }
 const nameOf = r => item(r)?.name || r.name;
 const stockView = () => ["stock","products"].includes(active);
+// Store only the layout flag and column keys. Product searches and registration links can
+// temporarily show the compact columns without changing this preference.
+function rememberProductDetail(enabled){
+  if(db.actor==null)return;
+  try{
+    const key="erp.productDetail."+db.actor;
+    const columns="erp.productColumns."+db.actor;
+    if(enabled){
+      if(db.finance)localStorage.setItem(columns,JSON.stringify(displayFields().map(f=>f.key)));
+      localStorage.setItem(key,"1");
+    }
+    else{
+      localStorage.removeItem(key);
+      localStorage.removeItem(columns);
+    }
+  }catch{}
+}
 function displayFields(){
   const fields=productDisplayFields(db.finance);
   if(!fields.length||!view().showItemDetail)return [];
@@ -660,6 +677,21 @@ function drawFilteredList(){
 }
 function draw(){
   const v=view(), warehouses=[...new Set(db.stock.map(s=>s.warehouse))];
+  if(active==="products"&&v.showItemDetail===undefined){
+    v.showItemDetail=false;
+    if(db.actor!=null){
+      try{
+        v.showItemDetail=localStorage.getItem("erp.productDetail."+db.actor)==="1";
+        if(v.showItemDetail&&db.finance){
+          const keys=JSON.parse(localStorage.getItem("erp.productColumns."+db.actor));
+          const fields=productDisplayFields(db.finance);
+          if(Array.isArray(keys)&&keys.length===2&&keys[0]!==keys[1]&&
+              fields.some(f=>!f.second&&f.key===keys[0])&&fields.some(f=>f.key===keys[1]))
+            [v.itemFirst,v.itemSecond]=keys;
+        }
+      }catch{}
+    }
+  }
   const {fieldSelect,measureSelect,measure}=prepareMovementFields(v);
   if(v.category&&v.category!=="none"&&!categories.has(Number(v.category)))v.category="";
   if(active==="journal"&&v.period===undefined)setPeriod(v,"0");
@@ -861,7 +893,7 @@ function draw(){
   }
   if(active==="products"){
     $("commands").insertAdjacentHTML("afterbegin",`<label><input type="checkbox" id="onlyStock" ${v.hasStock?"checked":""}> 재고 품목만</label>
-      <label><input type="checkbox" id="showItemDetail" ${v.showItemDetail?"checked":""}> 품목명칭 상세히</label>
+      <label><input type="checkbox" id="showItemDetail" title="이 브라우저에서 사용자별로 기억합니다. 초기화하면 기본 보기로 돌아갑니다." ${v.showItemDetail?"checked":""}> 품목명칭 상세히</label>
       <select id="productType" aria-label="품목구분 조회"><option value="">전체 구분</option><option value="none">미지정</option>
         ${itemTypes.map(type=>`<option>${type}</option>`).join("")}<option value="kit">세트 · 구성 등록</option></select>
       <select id="reportFilter" aria-label="보고서 출력 설정 조회"><option value="">미출력 포함 전체</option>
@@ -967,6 +999,7 @@ function draw(){
     }
     $("showItemDetail").onchange=e=>{
       v.showItemDetail=e.target.checked;
+      rememberProductDetail(v.showItemDetail);
       changeProductColumns();
     };
     if(v.showItemDetail&&db.finance){
@@ -982,7 +1015,7 @@ function draw(){
           select.add(option);
         }
         select.value=chosen[i].key;
-        select.onchange=()=>{v[key]=select.value;changeProductColumns();};
+        select.onchange=()=>{v[key]=select.value;rememberProductDetail(true);changeProductColumns();};
         $("reportFilter").before(select);
       }
     }
@@ -2635,7 +2668,10 @@ document.addEventListener("click",e=>{
     else if(party.trade_side)ledger.open("privateItems",null,{scope:party.id,side:party.trade_side});
     return;
   }
-  if(d.resetList!==undefined){view().hasStock=false;go(active,"");return;}
+  if(d.resetList!==undefined){
+    if(active==="products")rememberProductDetail(false);
+    view().hasStock=false;go(active,"");return;
+  }
   if(active==="products"&&["itemType","category"].includes(d.productFilter)){
     const select=$(d.productFilter==="itemType"?"productType":"productCategory");
     select.value=d.value;
