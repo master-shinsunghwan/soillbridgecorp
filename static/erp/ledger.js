@@ -21530,8 +21530,9 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     });
     let copyHeading;
     if(copying){
-      if(favorite&&payload.quickEntry)payload.favoriteOrigin=r.id;
-      else if(!favorite&&!statementCopy)payload.copyOrigin=r.id;
+      if(statementCopy)payload.statementSources=statementCopy.map(line=>line.id);
+      else if(favorite&&payload.quickEntry)payload.favoriteOrigin=r.id;
+      else if(!favorite)payload.copyOrigin=r.id;
       const f=form.elements;
       const sourceLine=copyReview&&!copyCharge?r:null;
       const product=sourceLine&&db.finance.products.find(p=>p.id===sourceLine.sku_id);

@@ -2035,6 +2035,40 @@ class Inventory(unittest.TestCase):
                 discarded_list(db, dict(args, manualDiscard=""))
         self.quantity(100,0,0,100)
 
+    def test_statement_copy_rechecks_original_and_returns(self):
+        self.write("sku", code=self.code+"C", name="컵", unit="개", warehouse="본창고", safety=0)
+        skus = {p["code"]: str(p["id"]) for p in self.ledger_state()["products"]}
+        sku, cup = skus[self.code.upper()], skus[self.code.upper()+"C"]
+        item = dict(sku=cup, qty=2, price=500, tax=100, memo="컵")
+        group = self.entry("sale", False, sku=sku, oneVoucher=True, extraItems=[item])
+        rows = sorted((e for e in self.ledger_state()["entries"] if e["manual_group"]==group),
+                      key=lambda e:e["serial"])
+        ids = [str(e["id"]) for e in rows]
+        self.write("post", manualGroup=group, manualLines=[dict(id=key) for key in ids], manualTotal=133100)
+        other = self.entry("sale", False, sku=cup)
+        self.write("post", entry=other, basis=ids[1], priceChecked="yes")
+        for values in [[], ids[:1], ids[1:], ids[::-1], [group,group], [group,other]]:
+            with self.assertRaises(erp.Invalid):
+                self.entry("sale", False, sku=sku, statementSources=values)
+        pending = self.entry("sale_return", False, target=ids[1], qty=1, price=500, tax=50)
+        with self.assertRaisesRegex(erp.Invalid, "반입"):
+            self.entry("sale", False, sku=sku, statementSources=ids)
+        self.write("discard", entry=pending)
+        key = str(uuid4())
+        fields = dict(kind="sale", date="2026-02-02", reference=key, memo="복사", sku=sku, party=self.part,
+                      price=2961, tax=299, qty=1, oneVoucher=True, extraItems=[item], statementSources=ids)
+        self.write("draft", request=key, **fields)
+        self.write("reverse", entry=other, date="2026-02-02", reason="단품 취소")
+        with self.assertRaisesRegex(erp.Invalid, "취소"):
+            self.entry("sale", False, sku=sku, statementSources=[other])
+        self.entry("sale_return", target=ids[1], qty=1, price=500, tax=50)
+        with self.assertRaisesRegex(erp.Invalid, "반입"):
+            self.entry("sale", False, sku=sku, statementSources=ids)
+        self.assertTrue(self.write("draft", request=key, **fields)["duplicate"])
+        copies = [r for r in self.ledger_state()["entries"] if r["manual_group"] == key]
+        self.assertEqual(sorted(r["gross"] for r in copies), [1100,3260])
+        self.quantity(100,0,0,100)
+
     def test_one_voucher_header_protects_all_lines(self):
         self.write("sku", code=self.code+"C", name="컵", unit="개", warehouse="본창고", safety=0)
         skus = {p["code"]: str(p["id"]) for p in self.ledger_state()["products"]}

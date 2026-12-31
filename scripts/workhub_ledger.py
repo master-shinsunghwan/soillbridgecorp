@@ -1463,16 +1463,51 @@ def rounded_product_tax(db, row):
 
 def locked_copy_sources(db, ids):
     # Dispatch freight belongs to the booking even when it has no item-level order fields.
-    sources = {r["id"]: r for r in db.execute("""SELECT e.* FROM erp.ledger_entry e
+    # Match the serial order used to lock a complete voucher during reversal.
+    sources = {r["id"]: r for r in db.execute("""SELECT e.*,
+            a.payload->'oneVoucher' AS copy_voucher,
+            CASE WHEN jsonb_typeof(a.payload->'extraItems')='array'
+                 THEN jsonb_array_length(a.payload->'extraItems') END AS copy_extras,
+            a.payload->>'manualItem' AS copy_position, a.payload->>'groupRequest' AS copy_header
+        FROM erp.ledger_entry e
         JOIN erp.action a ON a.id=e.id
         WHERE e.id=ANY(%s) AND e.state='posted' AND e.reversal_id IS NULL AND e.target_id IS NULL
         AND e.kind IN ('sale','purchase','income','expense') AND e.receipt_group IS NULL
         AND e.credit_source_id IS NULL AND e.bank_ref IS NULL AND e.movement_id IS NULL
         AND e.balju_link IS NULL AND e.balju_line IS NULL AND e.balju_order IS NULL
-        AND NOT (a.payload ? 'bookingBatch') ORDER BY e.id FOR UPDATE OF e""", (ids,)).fetchall()}
+        AND NOT (a.payload ? 'bookingBatch') ORDER BY e.serial FOR UPDATE OF e""", (ids,)).fetchall()}
     if len(sources) != len(ids):
         raise Invalid("복사할 수 없는 전표가 있습니다. 연결·취소 여부를 다시 확인하세요.")
     return sources
+
+
+def check_statement_copy(db, data):
+    # The register supplies the original voucher in item order, even if the user
+    # edits, removes or adds items in the new sale. Never match on displayed numbers.
+    values = data["statementSources"]
+    if (data["op"] != "draft" or data.get("kind") != "sale"
+            or not isinstance(values, list) or not 1 <= len(values) <= 10
+            or any(k in data for k in ("copyOrigin", "favoriteOrigin", "replacesQuick", "quickEntry",
+                                       "movement", "target", "baljuLine", "baljuOrder", "baljuAmount",
+                                       "bookingBatch", "bankRef", "creditSource", "manualItem", "groupRequest"))):
+        raise Invalid("거래명세서에서 복사할 수기 매출 전표를 확인하세요.")
+    ids = [ident({"id": value}, "id") for value in values]
+    sources = locked_copy_sources(db, ids)
+    # Check both membership and completeness from the immutable action metadata.
+    metadata = list(sources.values())
+    first = sources[ids[0]]
+    if (list(sources) != ids or first["copy_position"] is not None
+            or (first["copy_extras"] or 0) != len(ids)-1
+            or any(row["kind"] != "sale" or not row["sku_id"] or row["cost_type"]
+                   or row["party_id"] != first["party_id"] or row["trade_date"] != first["trade_date"]
+                   for row in sources.values())
+            or (len(ids) > 1 and not all(m["copy_voucher"] is True for m in metadata))
+            or any(m["copy_position"] != str(i) or m["copy_header"] != str(ids[0])
+                   for i, m in enumerate(metadata[1:], 2))):
+        raise Invalid("원전표의 모든 품목을 순서대로 다시 선택하세요.")
+    if db.execute("""SELECT 1 FROM erp.ledger_entry WHERE target_id=ANY(%s)
+            AND kind='sale_return' AND state<>'discarded' AND reversal_id IS NULL LIMIT 1""", (ids,)).fetchone():
+        raise Invalid("원전표에 반입 내역이 있습니다. 명세서 목록을 다시 확인하세요.")
 
 
 def copy_slips(db, uid, data):
@@ -1592,8 +1627,7 @@ def settlement_parts(db, data, exclude=()):
                         AND NOT (a.payload ? 'extraItems'))
            OR (a.payload->'oneVoucher'='true'::jsonb AND
               (e.id=%s OR (a.payload->>'groupRequest'=%s AND NOT (a.payload ? 'op') AND a.payload ? 'manualItem')))
-        ORDER BY e.id FOR UPDATE OF e""", (voucher, voucher, str(voucher))).fetchall()
-    rows.sort(key=lambda r: r["serial"])
+        ORDER BY e.serial FOR UPDATE OF e""", (voucher, voucher, str(voucher))).fetchall()
     if (not rows or rows[0]["id"] != voucher or
             (len(rows) == 1 and not rows[0]["payload"].get("paymentPlan")) or
             len(rows[0]["payload"].get("extraItems", [])) + 1 != len(rows) or
@@ -1956,6 +1990,10 @@ def revise_quick(db, uid, data):
 
 def apply(db, uid, data, *, stock_allowed=True):
     op = data["op"]
+    if "statementSources" in data:
+        check_statement_copy(db, data)
+        # The action payload keeps the reviewed source IDs for idempotent retries.
+        data = {k: v for k, v in data.items() if k != "statementSources"}
     if "copyOrigin" in data or "favoriteOrigin" in data:
         favorite = "favoriteOrigin" in data
         if (op != "draft" or data.get("kind") not in TRADES | {"income", "expense"}
