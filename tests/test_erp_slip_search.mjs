@@ -3808,6 +3808,22 @@ import {slipLineTable,slipQuantities,slipColumns,slipPrintTitle,singlePrintItem,
     finance:{entries:[first,last],products:[{id:"pan"},{id:"lid",code:"L",unit:"개"}]}};
   const verify=(entries,fields={})=>statementCopyError(snapshot,{...snapshot,finance:{...snapshot.finance,entries},...fields},[first,last]);
   assert.equal(verify([last,first]),"");
+  const originals=[first,last].map(line=>({...line,price:2000,quantity:1,gross:2200,tax:200,credit_amount:0}));
+  const register={...snapshot,finance:{...snapshot.finance,entries:originals,closedPeriods:[],
+    activity:originals.map(({id})=>({id,factor:1}))}};
+  const partial={op:"draft",kind:"sale",date:"2026-12-28",party:"P",sku:"pan",qty:2,price:3000,tax:600,
+    statementSources:[first.id,last.id]};
+  const verifyDraft=prepareDraftTermsCheck(register,partial,null);
+  const refreshed=patch=>({...register,finance:{...register.finance,...patch}});
+  assert.equal(verifyDraft(register),"");
+  for(const parties of [null,[null],[]])assert.match(verifyDraft({...register,parties}),/원전표|매출처/);
+  assert.match(verifyDraft(refreshed({entries:[...originals,null]})),/원전표|식별자/);
+  assert.match(verifyDraft(refreshed({products:[{id:"pan"},{id:"lid",code:"L",unit:"박스"}]})),/단위/);
+  assert.match(verifyDraft(refreshed({entries:[originals[0]]})),/찾지 못/);
+  assert.match(verifyDraft(refreshed({entries:[...originals,{id:"r",kind:"sale_return",state:"draft",target_id:last.id}]})),/반입/);
+  for(const ids of [[last.id,first.id],[first.id,first.id],[first.id],[],["missing"]])
+    assert.match(prepareDraftTermsCheck(register,{...partial,statementSources:ids},null)(register),/원전표/);
+  console.log("PASS statement drafts recheck every selected source even after removing lines in the editor");
   const s={id:"S",trade_side:"sale",name:"예시",code:"S1"},p={id:"P",trade_side:"purchase",name:"예시",code:"P1"};
   const copyParties=(fresh,side="sale")=>copyTradeParties([s,p],fresh,side);
   assert.deepEqual(copyParties([p,{...s}]),[s]);
@@ -11246,8 +11262,8 @@ import {filterRecentPrices,recentVoucherLabel,recentSupplyPreview,recentBookKey,
     assert.match(verifyStock(snapshot(saved,saved),single.request),/전표 식별자/);
     assert.match(verifyStock(snapshot({...saved,id:"other"}),"other"),/취소/);
     for(const key of ["copyOrigin","favoriteOrigin"]){
-      const copy=prepareDraftTermsCheck(history,{...single,manualStock:"",[key]:"source"},pair);
-      const record={...saved,manual_stock_id:null,copy_origin_id:"source"};
+      const copy=prepareDraftTermsCheck(history,{...single,manualStock:"",[key]:original.id},pair);
+      const record={...saved,manual_stock_id:null,copy_origin_id:original.id};
       assert.equal(copy(snapshot(record),single.request),"");
       assert.match(copy(snapshot({...record,copy_origin_id:"other"}),single.request),/취소/);
     }
@@ -12137,6 +12153,30 @@ import {copyBlockReason,copiedChargeSummary,copySourceError,copiedCashLabel,jour
   const review=latest=>copySourceError({actor:1,permissions:["erp_finance_view","erp_finance_write"],
     finance:{entries:[row],books:latest}},db,row,true);
   assert.equal(review([b,{...a,balance:5000}]),"");
+  const entry={...row,trade_date:"2026-12-28",quantity:1,tax:0,credit_amount:0};
+  const ledger={...db,permissions:["erp_finance_view","erp_finance_write"],
+    finance:{books,entries:[entry],activity:[{id:row.id,factor:1}],closedPeriods:[]}};
+  const transfer={op:"draft",kind:"expense",date:"2026-12-30",book:b.id,price:999,request:"retry"};
+  for(const origin of ["copyOrigin","favoriteOrigin"]){
+    const data={...transfer,[origin]:row.id,quickEntry:origin==="favoriteOrigin"};
+    const checkCopy=prepareDraftTermsCheck(ledger,data,null);
+    const latest=(change={})=>({...ledger,finance:{...ledger.finance,...change}});
+    assert.equal(checkCopy(latest({books:[{...a,balance:777},b]})),"");
+    assert.match(checkCopy(latest({books:[a]})),/초안의 입출금/);
+    assert.match(checkCopy(latest({books:[a,{...b,name:"변경"}]})),/초안의 입출금/);
+    assert.match(checkCopy(latest({books:[b]})),/입출금 장부/);
+    assert.match(checkCopy(latest({entries:[{...entry,bank_ref:"linked"}]})),/통장 거래/);
+    assert.match(checkCopy(latest({entries:[entry,entry]})),/전표 식별자/);
+    assert.match(checkCopy({...ledger,actor:2}),/사용자/);
+    const saved={...entry,id:data.request,kind:data.kind,book_id:data.book,price:999,gross:999,author:1,
+      quick_entry:data.quickEntry,trade_date:data.date,state:"draft",copy_origin_id:row.id};
+    const retry=overrides=>checkCopy(latest({entries:[{...entry,reversal_id:"rev"},{...saved,...overrides}]}),data.request);
+    assert.equal(retry({}),"");
+    for(const change of [{book_id:a.id},{copy_origin_id:"other"},{author:2},{tax:1},{quick_entry:!data.quickEntry}])
+      assert.match(retry(change),/취소/);
+  }
+  assert.equal(prepareDraftTermsCheck(ledger,transfer,null),undefined);
+  console.log("PASS single and favorite cash copies recheck source and destination, retaining exact retry identity");
   for(const latest of [[b],undefined,[a,a],[{...a,name:"폐쇄"}],[{...a,opening_date:"2026-01-03"}],[{...a,balance:null}]])
     assert.match(review(latest),/입출금 장부 정보가 변경/);
   assert.equal(copiedCashLabel(books,"","a","a"),"초안 장부 · 본사");
@@ -12355,6 +12395,22 @@ import {copyReviewError,copyLineHTML} from "../static/erp/ledger.js";
   };
   assert.match(copyReviewError(db,{...db,finance:{entries:[row],closedPeriods:[],activity:[]}},[row]),/장부/);
   assert.equal(check([ret,draft]),"");
+  const pan={id:row.sku_id,code:"P",unit:"개",name:"팬"},other={...pan,id:"lid",code:"L"};
+  const base={actor:3,permissions:["erp_finance_view","erp_finance_write"],parties:[party],
+    finance:{products:[pan,other],entries:[row],closedPeriods:[],activity:[{id:row.id,factor:1}]}};
+  const copy={op:"draft",kind:"sale",party:party.id,sku:other.id,qty:1,price:5000,tax:500,copyOrigin:row.id};
+  const verify=prepareDraftTermsCheck(base,copy,null);
+  const updated=changes=>({...base,finance:{...base.finance,...changes}});
+  assert.equal(verify(base),"");
+  assert.match(verify(updated({products:[pan,{...other,unit:"묶음"}]})),/단위/);
+  assert.match(verify(updated({products:[other]})),/품목/);
+  assert.match(verify(updated({entries:[{...row,balju_line:"order-line"}]})),/발주모아/);
+  assert.match(verify(updated({entries:[{...row,movement_id:"stock"}]})),/물류/);
+  assert.match(verify(updated({entries:[{...row,price:3999}]})),/원전표 내용/);
+  assert.match(verify(updated({entries:[row,{...draft,quantity:11,gross:35539}]})),/반품/);
+  assert.match(verify({...base,parties:[]}),/거래처/);
+  assert.equal(prepareDraftTermsCheck(base,{...copy,replacesQuick:row.id},null),undefined);
+  console.log("PASS single copy without retained terms allows edits and blocks stale origins, products and returns");
   assert.equal(check([ret,{...draft,reversal_id:"x"}]),"");
   assert.match(check([ret,ret]),/중복/);
   assert.match(check([ret],[{...party,code:"S2"}]),/거래처/);

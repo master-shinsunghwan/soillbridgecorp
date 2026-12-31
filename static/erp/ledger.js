@@ -1943,12 +1943,13 @@ export function copiedChargeSummary(row){
 // A statement register lists individual sale lines. Only one complete voucher
 // may seed a new draft, even when the list is filtered or sorted differently.
 export function statementCopySource(db,sales){
-  if(!sales.length||sales.length>10)return null;
+  if(!sales.length||sales.length>10||!Array.isArray(db.parties)||db.parties.some(p=>!p)||
+      !Array.isArray(db.finance?.products)||!Array.isArray(db.finance.entries)||db.finance.entries.some(e=>!e))return null;
   const first=sales[0],ids=new Set(sales.map(e=>e.id));
   if(ids.size!==sales.length||!db.parties.some(p=>p.id===first.party_id&&p.trade_side==="sale"))return null;
   if(sales.some(e=>!copyableSlip(e,false)||e.kind!=="sale"||e.balju_order||e.cost_type||
       e.party_id!==first.party_id||e.trade_date!==first.trade_date||!e.sku_id||
-      !db.finance.products.some(p=>p.id===e.sku_id)))return null;
+      !db.finance.products.some(p=>p?.id===e.sku_id)))return null;
   if(db.finance.entries.some(e=>e.kind==="sale_return"&&ids.has(e.target_id)&&
       (e.state==="draft"||e.state==="posted"&&!e.reversal_id&&e.factor!==-1)))return null;
   if(sales.length===1)return first.manual_group||first.voucher_ref?null:sales;
@@ -7146,28 +7147,70 @@ export function draftTermsError(db,fresh,{party,kind,date},lines,bulk=false){
   return "";
 }
 
+// Check the original independently of edits in the new draft. A different
+// destination book or product is allowed, but it too must still be identifiable.
+function draftCopyError(opening,fresh,data,cash){
+  const ids=data.statementSources||[data.copyOrigin||data.favoriteOrigin];
+  const sources=ids.map(id=>uniqueRecord(opening.finance.entries,id));
+  if(!sources.length||sources.some(row=>!row))return "복사 원전표를 확인하지 못했습니다. 장부를 다시 조회하세요.";
+  const original=sources[0];
+  if(data.statementSources){
+    // Even if a line was removed from the new draft, its original still
+    // belongs to the complete voucher selected in the statement register.
+    const ordered=statementCopySource(opening,sources);
+    if(!ordered||ordered.some((row,i)=>row.id!==ids[i]))return "원전표의 품목과 순서를 다시 확인하세요.";
+  }
+  const issue=data.statementSources?statementCopyError(opening,fresh,sources):copySourceError(fresh,opening,original,cash);
+  if(issue)return issue;
+  const review=copyReviewError(opening,fresh,sources);
+  if(review)return review;
+  if(cash){
+    if(data.book!==original.book_id&&!sameCashBook(uniqueRecord(opening.finance.books,data.book),
+        uniqueRecord(fresh.finance.books,data.book)))return "초안의 입출금 장부 정보가 변경되었습니다. 장부를 다시 조회하세요.";
+    return "";
+  }
+  if(!tradePartyMatches(opening,fresh,data.party,data.kind))return "초안의 거래처 코드와 거래 구분을 확인하세요.";
+  for(const {sku} of [data,...(data.extraItems||[])]){
+    if(!sku||sources.some(row=>row.sku_id===sku))continue;
+    const error=priceProductError(opening,fresh,sku);
+    if(error)return error;
+  }
+  return "";
+}
+
 // Recheck the displayed product and private terms at save as well as at
 // insertion. Never send picker metadata or the comparison price to the API.
 export function prepareDraftTermsCheck(opening,data,active,{lines=[],current=0,stock=opening}={}){
-  if(data.op!=="draft"||!trades.includes(data.kind)||!data.sku||data.costType)return;
-  const rows=[data,...(data.extraItems||[])];
+  if(data.op!=="draft"||data.replacesQuick)return;
+  const origin=data.copyOrigin||data.favoriteOrigin;
+  const copying=origin||data.statementSources;
+  const cash=["income","expense"].includes(data.kind);
+  const product=trades.includes(data.kind)&&data.sku&&!data.costType;
+  if(!product&&!copying)return;
+  const rows=product?[data,...(data.extraItems||[])]:[];
   const bulk=rows.some((row,i)=>row.sku&&lines[i]?.pickedSku===row.sku);
   const reviewed=rows.map((row,i)=>batchDraftLine(data,row,i===current?active:lines[i]?.appliedTerms));
   // Only an explicit stock selection depends on warehouse identity. Keep
   // ledger-only lines out of stock checks without changing row numbers.
   const warehouses=rows.some(row=>row.manualStock)&&rows.map(row=>row.manualStock?row:{});
-  if(!warehouses&&!bulk&&!reviewed.some(row=>row.catalogTerms||row.privateTerms||row.recentQtyId||row.recentPriceId))return;
+  if(!copying&&!warehouses&&!bulk&&!reviewed.some(row=>row.catalogTerms||row.privateTerms||row.recentQtyId||row.recentPriceId))return;
   return (fresh,retry)=>{
     // A lost response does not prove that the server accepted the draft.
     // Only an existing entry for this exact request can bypass repricing.
     if(retry&&retry===data.request&&!priceAccessError(opening,fresh)){
       const saved=uniqueRecord(fresh.finance?.entries,retry);
-      if(saved&&saved.author===opening.actor&&saved.kind===data.kind&&saved.party_id===data.party&&
-          saved.sku_id===data.sku&&saved.quantity===data.qty&&saved.price===data.price&&saved.tax===data.tax&&
+      if(saved&&saved.author===opening.actor&&saved.kind===data.kind&&saved.price===data.price&&
+          (saved.party_id||"")===(data.party||"")&&(saved.book_id||"")===(data.book||"")&&
+          (saved.sku_id||"")===(data.sku||"")&&(saved.cost_type||"")===(data.costType||"")&&
+          saved.quantity===(cash?1:data.qty)&&saved.tax===(cash?0:data.tax)&&
           saved.trade_date===data.date&&saved.quick_entry===!!data.quickEntry&&
           (saved.manual_stock_id||"")===(data.manualStock||"")&&
-          (saved.copy_origin_id||"")===(data.copyOrigin||data.favoriteOrigin||"")&&
+          (saved.copy_origin_id||"")===(origin||"")&&
           (!data.extraItems||manualDraftResult(fresh,data,{duplicate:true}).ok))return "";
+    }
+    if(copying){
+      const problem=draftCopyError(opening,fresh,data,cash);
+      if(problem||!product)return problem;
     }
     const issue=draftTermsError(opening,fresh,data,reviewed,bulk);
     if(issue||!warehouses)return issue;
@@ -22637,12 +22680,13 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     }
     if($("addManualItem"))batch=manualItemEditor(form,products,payload,historyDb,terms,taxFreeItems,priceEntries,{inspectHistory,linkData,linkedReturnNote,priceContext,entryOffers},focusSlipField,
       multiCopy?statementCopy.slice(1):[],refreshInput,verifyPrice,verifyTax,finishAmount);
+    if(batch||singleReview||copying){
+      // Single copies, including cash and charges, have no multi-line editor.
+      checkDraftTerms=data=>batch?batch.draftTermsCheck(data,stockData):
+        prepareDraftTermsCheck(copySnapshot||historyDb,data,terms.current,{stock:stockData});
+    }
     if(batch||singleReview){
       checkTotal=bindTotalCheck(form,batch,focusSlipField,taxFreeItems,terms);
-      // Stock-ledger entries and single copies have no multi-line editor.
-      // Read their live choice at submit, using the register shown at open.
-      checkDraftTerms=data=>batch?batch.draftTermsCheck(data,stockData):
-        prepareDraftTermsCheck(historyDb,data,terms.current,{stock:stockData});
       // A single copied line has no batch editor. Capture the catalog used for its review too.
       if(db.permissions.includes("erp_view")&&Array.isArray(db.itemProfiles))reviewedExemptSkus=taxFreeItems;
     }
@@ -24655,7 +24699,9 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
           let fresh;
           try{fresh=await api();}
           catch{
-            $("moneyError").textContent="선택 품목의 최신 정보를 확인하지 못했습니다. 다시 저장해 주세요.";
+            $("moneyError").textContent=data.copyOrigin||data.favoriteOrigin||data.statementSources?
+              "복사 원전표를 확인하지 못했습니다. 다시 저장해 주세요.":
+              "선택 품목의 최신 정보를 확인하지 못했습니다. 다시 저장해 주세요.";
             return;
           }
           const issue=checkTerms(fresh,retry);
