@@ -170,7 +170,7 @@ import {plannedBookPreview,previewTradeRow} from "../static/erp/ledger.js";
   assert.equal(book.balance,200);
   console.log("PASS hypothetical settlement uses full valid trade only");
 }
-import {manualBookCaption,roundItemGross,roundedManualAmounts,lineRoundingBasis,retainedRoundingBasis,manualLineAdjustment,taxForRepricedLine} from "../static/erp/ledger.js";
+import {manualBookCaption,roundItemGross,roundedManualAmounts,lineRoundingBasis,retainedRoundingBasis,manualLineAdjustment,taxForRepricedLine,taxBeforeRounding} from "../static/erp/ledger.js";
 {
   const shared={id:"hidden",name:"같은 상호",code:"S1"};
   assert.equal(manualBookCaption(shared,false),"S1 · 같은 상호");
@@ -204,6 +204,16 @@ import {manualBookCaption,roundItemGross,roundedManualAmounts,lineRoundingBasis,
   // Same displayed tax, two different inputs. Never round a previous adjustment again.
   const edited={...row,price:"2966"};
   assert.equal(taxForRepricedLine(row,up),"299");
+  for(const [basis,raw,delta] of [[up,"296","+3"],[down,"301","-2"]]){
+    const tax=taxBeforeRounding(row,basis);
+    assert.equal(tax,raw);
+    assert.equal(taxBeforeRounding(edited,basis),raw);
+    const text=calculatorTradePreview(row.kind,"",row.qty,tax,Number(row.price));
+    assert.ok(text.includes("조정 세액 299원")&&text.includes("세액 "+delta+"원"),text);
+    assert.equal(taxBeforeRounding({...row,tax:"300"},basis),"300");
+    for(const key of ["party","kind","sku"])assert.equal(taxBeforeRounding({...row,[key]:"other"},basis),"299");
+  }
+  console.log("PASS calculator reopens a rounded product with its own entered tax and exact adjustment");
   assert.equal(taxForRepricedLine(edited,up),"296");
   assert.equal(taxForRepricedLine(edited,down),"301");
   assert.equal(taxForRepricedLine({...row,qty:"6"},up),"296");

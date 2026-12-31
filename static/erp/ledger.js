@@ -8732,10 +8732,14 @@ export function retainedRoundingBasis(row,basis){
 
 // The displayed tax already includes the last ten-won adjustment. Repricing
 // the same item must start from the entered tax, even after several edits.
-export function taxForRepricedLine(row,basis){
-  if(!basis||basis.party!==row.party||basis.kind!==row.kind||basis.sku!==row.sku||
-      basis.tax!==row.tax||(basis.qty===row.qty&&basis.price===row.price))return row.tax;
+export function taxBeforeRounding(row,basis){
+  if(!basis||basis.party!==row.party||basis.kind!==row.kind||basis.sku!==row.sku||basis.tax!==row.tax)return row.tax;
   return String(basis.change.tax-basis.change.delta);
+}
+
+export function taxForRepricedLine(row,basis){
+  if(basis&&basis.qty===row.qty&&basis.price===row.price)return row.tax;
+  return taxBeforeRounding(row,basis);
 }
 
 // While typing, use the projected change. After blur, use only the basis saved for this row.
@@ -8881,8 +8885,7 @@ export function calculatorBookPreview(book,kind,value,html=false){
   return `${book.name} · ${label} · ${text}`;
 }
 
-// This is a preview of one manual line. The calculator only writes price,
-// so show the entered tax explicitly instead of deriving or replacing it.
+// Preview a single line using its entered tax. Freight keeps its original amount.
 export function calculatorTradePreview(kind,charge,qty,tax,price,exempt=false){
   if(!trades.includes(kind)||!Number.isSafeInteger(price)||price<=0)return "";
   if(charge&&(!Object.hasOwn(costs,charge)||qty!=="1"))return "비용 항목과 수량을 확인하세요.";
@@ -8910,7 +8913,7 @@ function calculatorPriceNote(terms,kind,party,sku,qty,price){
   return label+" · 수량 변경 후 할인액 "+money(now)+"원 · 할인액 재확인";
 }
 
-function openPriceCalculator(form,manualSale,cashBook,exempt,roundingBasis,manualTerms){
+function openPriceCalculator(form,manualSale,cashBook,exempt,roundingBasis,manualTerms,finishAmount){
   const f=form.elements,price=f.price;
   if(!form.closest("dialog[open]")||!price||price.disabled||price.readOnly||$("moneySubmit").disabled||$("priceCalculator")?.open)return;
   $("priceCalculator")?.remove();
@@ -8975,8 +8978,9 @@ function openPriceCalculator(form,manualSale,cashBook,exempt,roundingBasis,manua
     else output.innerHTML=(base?amountHTML(base,true)+" → ":"")+amountHTML(result,true);
     output.classList.toggle("calcError",!!input.value&&!!error);
     if(trade){
-      const baseTax=charge?tax:taxForRepricedLine({party:f.party.value,kind,sku:f.sku.value,
-        qty:quantity,price:String(result),tax},roundingBasis);
+      // Reopening a rounded line must show the same before/after as the voucher,
+      // even if an expression or a discount results in the same unit price.
+      const baseTax=charge?tax:taxBeforeRounding({party:f.party.value,kind,sku:f.sku.value,tax},roundingBasis);
       const text=calculatorTradePreview(kind,charge,quantity,baseTax,result,exempt);
       trade.hidden=!text;
       trade.innerHTML=highlightWon(esc(text));
@@ -9093,13 +9097,19 @@ function openPriceCalculator(form,manualSale,cashBook,exempt,roundingBasis,manua
       return;
     }
     if(fixed()&&(!manualSale||kind!=="sale"||charge))return;
-    if(manualTerms&&adjust&&!charge&&f.party.value&&f.sku.value&&base&&base!==result&&initial!==String(result)){
+    // Equal final prices can come from different discounts. Keep a matching
+    // catalogue quote intact, but replace the previous manual calculation.
+    if(manualTerms&&adjust&&!charge&&f.party.value&&f.sku.value&&base&&base!==result&&
+        manualTerms.current?.price!==String(result)){
       const scope={kind,party:f.party.value,sku:f.sku.value};
       manualTerms.current={...manualTerms.current,...scope,
         calculation:{base,price:String(result),qty:quantity,direction:direction.value,value:percent.value}};
     }
     price.value=String(result);
     price.dispatchEvent(new Event("input",{bubbles:true}));
+    // The calculator commits a complete price. Do not leave the tax field
+    // showing the unadjusted value until the operator leaves the price cell.
+    if(trade&&!charge)finishAmount();
     closeCalculator();
   };
   modal.onclose=()=>modal.remove();
@@ -22831,10 +22841,11 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     const pad=$("pricePad");
     if(pad)pad.onclick=()=>{
       if((batch||movementTax)?.deferTaxReview(pad))return;
+      if(form.elements.qty)finishAmount();
       const f=form.elements;
       const cashBook=needsBook&&!connected&&f.date.validity.valid&&!form.querySelector("[data-refresh-cash-balance]:disabled")?
         balanceDb.finance.books.find(b=>b.id===f.book.value&&b.opening_date<=f.date.value):null;
-      openPriceCalculator(form,!source&&!shipment&&!connected&&!f.costType?.value&&f.kind?.value==="sale",cashBook,taxFreeItems.has(f.sku?.value),terms.roundingBasis,manualAmountsEntry?terms:null);
+      openPriceCalculator(form,!source&&!shipment&&!connected&&!f.costType?.value&&f.kind?.value==="sale",cashBook,taxFreeItems.has(f.sku?.value),terms.roundingBasis,manualAmountsEntry?terms:null,finishAmount);
     };
     const repeatCash=form.querySelector("[data-repeat-cash]");
     const repeatTrade=form.querySelector("[data-repeat-trade]");
@@ -23794,6 +23805,8 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
           `품목·수량·단가를 모두 입력하기 전에 적은 세액 ${money(basis.tax)}원입니다. 다시 계산하거나 유지할지 확인하세요.`:
           changed&&terms.taxBasis.scopeChanged?
           `거래처, 거래 구분 또는 품목이 바뀌었습니다. 세액 ${money(basis.tax)}원을 다시 계산하거나 유지할지 확인하세요.`:
+          changed&&rounding&&!rounding.error?
+            `이전 수량 ${money(basis.qty)} × 단가 ${money(basis.price)}원 기준 (${basis.method}) · 현재 품목 합계 반올림 전 세액 ${money(rounding.tax-rounding.delta)}원 → 조정 세액 ${money(rounding.tax)}원. 다시 계산하거나 유지할지 확인하세요.`:
           changed?`세액 ${money(basis.tax)}원은 이전 수량 ${money(basis.qty)} × 단가 ${money(basis.price)}원 기준입니다 (${basis.method}). 세액을 다시 계산하거나 직접 입력하세요.`:"";
         terms.keepTax.hidden=!changed||!manualTaxBasis(f,copyReview);
         terms.reviewTax.hidden=!changed||calculate.hidden||calculate.disabled;
