@@ -1275,7 +1275,9 @@ def discarded_list(db, data):
         raise Invalid("검색 항목을 확인하세요.")
     if field != "all" and not term:
         raise Invalid("검색할 번호나 코드를 입력하세요.")
-    # Expose only the fields needed for the discarded draft register, never action payloads.
+    # A grouped discard has a parent action and server-generated child actions.
+    # Scope its read-back before pagination, without exposing the action payloads.
+    request = ident(data, "manualDiscard") if "manualDiscard" in data else None
     rows = db.execute("""WITH current_books AS (
             SELECT DISTINCT ON (book) (payload->>'book')::uuid AS book,
                    (payload->>'bookNo')::int AS book_no
@@ -1302,6 +1304,9 @@ def discarded_list(db, data):
         LEFT JOIN erp.sku s ON s.id=e.sku_id AND e.kind IN ('sale','purchase','sale_return','purchase_return')
         LEFT JOIN current_books c ON c.book=e.book_id
         WHERE e.state='discarded'
+            AND (%s::uuid IS NULL OR (d.operation='discard' AND
+                 ((d.id=%s AND d.payload ? 'manualGroup') OR
+                  (NOT (d.payload ? 'op') AND d.payload->>'groupRequest'=%s))))
             AND (CASE WHEN %s='trade' THEN e.trade_date
                       ELSE (d.created_at AT TIME ZONE 'Asia/Seoul')::date END) BETWEEN %s AND %s
             AND CASE %s
@@ -1312,8 +1317,11 @@ def discarded_list(db, data):
                 ELSE strpos(lower(concat_ws(' ',e.reference,p.name,p.code,b.name,e.memo,e.serial,c.book_no,s.code,s.name)),lower(%s))>0
             END
         ORDER BY d.created_at DESC,e.serial DESC LIMIT 201""",
-        (basis, first, last, field, term, term, term, term, term)).fetchall()
-    return {"items": rows[:200], "more": len(rows)>200, "dateBasis": basis}
+        (request, request, str(request), basis, first, last, field, term, term, term, term, term)).fetchall()
+    result = {"items": rows[:200], "more": len(rows)>200, "dateBasis": basis}
+    if request:
+        result["manualDiscard"] = str(request)
+    return result
 
 
 def plan_history(db, data):

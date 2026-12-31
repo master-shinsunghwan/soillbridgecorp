@@ -8266,23 +8266,64 @@ function manualCountMatches(result,count){
   return result?.saved===true&&result.count===count;
 }
 
+// Discarded lines leave the active ledger. Absence alone cannot prove which
+// request removed them, so read the register by the exact discard action.
+async function manualDiscardRegister(api,data,reviewed){
+  const date=reviewed?.[0]?.trade_date;
+  if(!date||!data.request)return null;
+  try{
+    return await api({op:"discarded_list",actor:data.actor,manualDiscard:data.request,
+      dateBasis:"trade",from:date,to:date});
+  }catch{
+    return null;
+  }
+}
+
+function matchesManualDiscard(finance,index,data,reviewed,register){
+  if(register?.manualDiscard!==data.request||register.dateBasis!=="trade"||register.more!==false||
+      !uniqueEntryIds(register.items)||register.items.length!==reviewed.length||
+      !uniqueEntryIds(reviewed)||!Array.isArray(finance.products))return false;
+  const rows=new Map(register.items.map(r=>[r.id,r]));
+  const codes=new Map(finance.products.map(p=>[p.id,p.code]));
+  let total=0;
+  for(const [i,before] of reviewed.entries()){
+    const row=rows.get(before.id);
+    if(!row||index.has(before.id)||data.manualLines[i]?.id!==before.id||
+        before.state!=="draft"||before.reversal_id||before.manual_group!==data.manualGroup||
+        before.balju_line||before.balju_order||before.balju_link||before.movement_id||
+        row.discard_method!=="manual"||row.reviewer!==data.actor||!row.discarded_at||
+        !row.sku_code||row.sku_code!==codes.get(before.sku_id)||!row.party_code||
+        ["serial","author","reference","trade_date","kind","party_code","memo","quantity","price","tax","gross"]
+          .some(k=>row[k]!==before[k]))return false;
+    total+=row.gross;
+  }
+  return total===data.manualTotal;
+}
+
 // A decision's first action uses the request ID. Each additional item has
 // its own action ID and journal entry, including a separate reversal if cancelled.
-export function manualDecisionResult(snapshot,data,result,reviewed){
-  const reverse=data.op==="reverse",action=reverse?"취소":"확정";
-  const unknown={ok:false,message:"전표 "+action+" 결과 미확인 · 다시 처리하기 전에 장부에서 전체 품목을 확인하세요."};
+export function manualDecisionResult(snapshot,data,result,reviewed,register){
+  const discard=data.op==="discard",reverse=data.op==="reverse",action=discard?"폐기":reverse?"취소":"확정";
+  const unknown={ok:false,message:discard?
+    "전표 폐기 결과 미확인 · 다시 처리하기 전에 폐기한 초안에서 전체 품목을 확인하세요.":
+    "전표 "+action+" 결과 미확인 · 다시 처리하기 전에 장부에서 전체 품목을 확인하세요."};
   const count=data.manualLines?.length;
-  if(!data.request||!data.actor||!data.manualGroup||(!reverse&&data.op!=="post")||
+  if(!data.request||!data.actor||!data.manualGroup||(!discard&&!reverse&&data.op!=="post")||
       !Array.isArray(reviewed)||count!==reviewed.length||count<2||count>10||
       !manualCountMatches(result,count)||!snapshot?.finance)return unknown;
   const index=journalEntryIndex(snapshot.finance);
-  if(!index||snapshot.finance.entries.filter(r=>r.manual_group===data.manualGroup).length!==count)return unknown;
+  if(!index||reviewed[0]?.id!==data.manualGroup||reviewed[0].manual_count!==count||
+      snapshot.finance.entries.filter(r=>r.manual_group===data.manualGroup).length!==(discard?0:count))return unknown;
+  if(discard){
+    if(!matchesManualDiscard(snapshot.finance,index,data,reviewed,register))return unknown;
+    return {ok:true,message:result.duplicate===true?
+      "기존 요청 · "+count+"개 품목 폐기 확인 · 추가 처리 없음":null};
+  }
   const decisions=new Set();
   let total=0;
   for(const [i,before] of reviewed.entries()){
     const row=index.get(before.id);
     if(!row||data.manualLines[i]?.id!==before.id||row.manual_group!==data.manualGroup||
-        (i===0&&(row.id!==data.manualGroup||row.manual_count!==count))||
         before.state!==(reverse?"posted":"draft")||before.reversal_id||row.state!=="posted"||
         !sameVoucherFields(before,row)||row.balju_line||row.balju_order||row.balju_link||row.movement_id||
         ["serial","author","memo","manual_group","manual_count","voucher_count"].some(k=>row[k]!==before[k]))
@@ -20659,7 +20700,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     })));
     payload={op,request:requestKey(),actor:db.actor,manualGroup:head.id,manualTotal:Number(total),
       manualLines:group.map(e=>({id:e.id}))};
-    if(op==="post"||op==="reverse")manualReviews.set(payload,group);
+    manualReviews.set(payload,group);
     $("moneyTitle").textContent=kinds[head.kind]+" · "+action;
     $("moneyFields").innerHTML=`<p>${esc(head.trade_date)} · ${esc(head.party)} · ${esc(head.party_code)}</p>
       <div class="manualReview">${group.map((e,i)=>`<section>
@@ -24203,7 +24244,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     const linkedDraft=data.op==="draft"&&data.movement&&["sale","sale_return"].includes(data.kind);
     const movement=linkedDraft&&draftMovements.get(payload);
     const manualBatch=data.op==="draft"&&Array.isArray(data.extraItems);
-    const manualDecision=data.manualGroup&&["post","reverse"].includes(data.op);
+    const manualDecision=data.manualGroup&&["post","reverse","discard"].includes(data.op);
     const reviewed=manualDecision&&manualReviews.get(payload);
     const verifyResult=linkedDraft||manualBatch||manualDecision;
     let acknowledgement;
@@ -24266,9 +24307,11 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       // Never substitute a different voucher or replace the ledger with a partial response.
       let receipt;
       if(!verifyResult)selectSaved();
+      const register=manualDecision&&data.op==="discard"&&manualCountMatches(acknowledgement,reviewed?.length)?
+        await manualDiscardRegister(api,data,reviewed):null;
       const pending=manualDecision?"처리 응답 수신 · 재처리 전 장부를 확인하세요.":"저장 응답 수신 · 재입력 전 장부를 확인하세요.";
       const refreshed=verifyResult?await refresh(pending,"snapshot",snapshot=>{
-        receipt=manualDecision?manualDecisionResult(snapshot,data,acknowledgement,reviewed):
+        receipt=manualDecision?manualDecisionResult(snapshot,data,acknowledgement,reviewed,register):
           manualBatch?manualDraftResult(snapshot,data,acknowledgement):
           movementDraftResult(snapshot,data,movement,acknowledgement.duplicate===true);
         if(receipt.ok&&view===savedView)selectSaved();

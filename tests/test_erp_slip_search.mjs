@@ -1353,6 +1353,27 @@ import {decisionSelection,draftDecisionIncludes,submitLedgerAction,settlementHis
       assert.equal(run({},undefined,rows,activity,change).ok,false);
   }
   console.log("PASS manual decisions verify reviewed lines, action IDs, journal effects and counts");
+  const drafts=reviewed.map(r=>({...r,reference:"SB-"+r.id,party_code:"ABC"}));
+  const discard={op:"discard",request:"D",actor:4,manualGroup:"A",manualTotal:2200,
+    manualLines:drafts.map(({id})=>({id}))};
+  const book={entries:[],activity:[],products:drafts.map(r=>({id:r.sku_id,code:r.sku_id+"-code"}))};
+  const items=drafts.map(r=>({...r,sku_code:r.sku_id+"-code",discarded_at:"2026-12-24",
+    discard_method:"manual",reviewer:4})).reverse();
+  const check=(change={},finance=book,ack={saved:true,count:2},rows=drafts)=>
+    manualDecisionResult({finance},discard,ack,rows,{manualDiscard:"D",dateBasis:"trade",more:false,items,...change});
+  assert.equal(check().ok,true);
+  assert.match(check({},book,{duplicate:true}).message,/추가 처리 없음/);
+  assert.equal(check({},book,{saved:true,count:1}).ok,false);
+  assert.equal(check({},{...book,entries:[drafts[1]]}).ok,false);
+  assert.equal(check({},{...book,activity:[{id:"A",factor:1}]}).ok,false);
+  assert.equal(check({},book,undefined,[drafts[0],{...drafts[1],balju_line:"Q"}]).ok,false);
+  for(const change of [{manualDiscard:"OTHER"},{dateBasis:"discarded"},{more:true},{items:[]},
+      {items:[items[0],items[0]]},{items:[items[0]]}])assert.equal(check(change).ok,false);
+  for(const patch of [{reviewer:1},{discard_method:"single"},{discarded_at:null},{serial:22},
+      {trade_date:"2026-12-23"},{sku_code:"other"},{party_code:"Z"},{price:1090},{tax:10},
+      {quantity:2},{author:4},{reference:"another"},{memo:"changed"}])
+    assert.equal(check({items:[{...items[0],...patch},items[1]]}).ok,false);
+  console.log("PASS manual discard verifies original rows in the request-specific register and active ledger");
 }
 {
   const first={sku:"S",qty:3,price:2961,tax:897,memo:" 첫째 "};

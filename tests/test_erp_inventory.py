@@ -2018,8 +2018,21 @@ class Inventory(unittest.TestCase):
                    baljuLine=self.code, baljuAmount=3000, separateReason="가상 중복 검증")
         with self.assertRaisesRegex(erp.Invalid, "2번째 품목 · 발주모아"):
             self.write("post", **other)
-        self.write("discard", **other)
+        from workhub_ledger import discarded_list
+        request = str(uuid4())
+        self.write("discard", request=request, **other)
         self.assertFalse(any(e["manual_group"]==other["manualGroup"] for e in self.ledger_state()["entries"]))
+        day = datetime.now(erp.KST).date().isoformat()
+        with erp.connect() as db:
+            db.execute("SET TRANSACTION READ ONLY")
+            args = {"from": day, "to": day, "manualDiscard": request}
+            result = discarded_list(db, args)
+            self.assertEqual(result["manualDiscard"], request)
+            self.assertEqual({str(row["id"]) for row in result["items"]}, {e["id"] for e in other["manualLines"]})
+            self.assertTrue(all(row["discard_method"] == "manual" for row in result["items"]))
+            self.assertFalse(discarded_list(db, dict(args, manualDiscard=other["manualGroup"]))["items"])
+            with self.assertRaises(erp.Invalid):
+                discarded_list(db, dict(args, manualDiscard=""))
         self.quantity(100,0,0,100)
 
     def test_one_voucher_header_protects_all_lines(self):
