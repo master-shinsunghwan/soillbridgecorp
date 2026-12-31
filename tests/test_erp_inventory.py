@@ -2945,6 +2945,29 @@ class Inventory(unittest.TestCase):
         self.assertEqual(len(current),1)
         self.assertIn((current[0]["state"],current[0]["memo"]), [("posted","세 번째"),("draft","네 번째")])
 
+    def test_quick_revision_checks_latest_exemption_before_replacing_draft(self):
+        sku = str(next(p["id"] for p in self.ledger_state()["products"] if p["code"] == self.code.upper()))
+        keys = [str(uuid4()), str(uuid4())]
+        base = dict(party=self.part, sku=sku, qty=1, price=2961, tax=296,
+                    memo="원본", date="2026-02-02", quickEntry=True)
+        for key, kind in zip(keys, ("purchase", "sale")):
+            self.write("draft", request=key, reference=key, kind=kind, **base)
+        self.write("item_profile", sku=sku, revision=0, alias="", brand="", qty=None, price=None, taxFree=True)
+        for key, kind in zip(keys, ("purchase", "sale")):
+            change = dict(base, kind=kind, reference=key, replacesQuick=key, memo="변경")
+            for price, tax in ((2961, 299), (2961, 296), (3257, 0), (3254, 0)):
+                with self.assertRaisesRegex(erp.Invalid, "면세"):
+                    self.write("draft", **dict(change, price=price, tax=tax))
+            original, = [r for r in self.ledger_state()["entries"] if r["reference"] == key]
+            self.assertEqual((str(original["id"]), original["tax"], original["gross"]), (key, 299, 3260))
+            fixed = dict(change, request=str(uuid4()), price=3255, qty=2, tax=0)
+            self.write("draft", **fixed)
+            self.assertTrue(self.write("draft", **fixed)["duplicate"])
+            revised, = [r for r in self.ledger_state()["entries"] if r["reference"] == key]
+            self.assertEqual((revised["state"], revised["price"], revised["tax"], revised["gross"]),
+                             ("draft", 3255, 0, 6510))
+        self.quantity(100,0,0,100)
+
     def test_quick_revision_rechecks_import_and_stock_and_blocks_replacement_race(self):
         sku = str(next(p["id"] for p in self.ledger_state()["products"] if p["code"] == self.code.upper()))
         base = dict(kind="sale", party=self.part, sku=sku, qty=1, price=1000, tax=100,

@@ -1426,6 +1426,13 @@ def copy_prefix(uid, data):
     return f"CP-{day(data):%Y%m%d}-{uid.hex[:10]}-"
 
 
+def product_tax_exempt(db, sku):
+    profile = db.execute("""SELECT a.payload->'taxFree'='true'::jsonb AS exempt
+        FROM erp.item_profile i JOIN erp.action a ON a.id=i.id WHERE i.sku_id=%s
+        ORDER BY i.revision DESC LIMIT 1""", (sku,)).fetchone()
+    return bool(profile and profile["exempt"])
+
+
 def rounded_product_tax(db, row):
     """Copy the supply unchanged. Apply the policy to each new product line only."""
     if row["cost_type"]:
@@ -1434,12 +1441,8 @@ def rounded_product_tax(db, row):
     gross = (supply + row["tax"] + 5) // 10 * 10
     if gross < supply or gross >= 10**12:
         raise Invalid("품목별 10원 반올림 후 세액 또는 합계를 확인하세요.")
-    if gross != supply and not row["tax"] and row["sku_id"]:
-        profile = db.execute("""SELECT a.payload->'taxFree'='true'::jsonb AS exempt
-            FROM erp.item_profile i JOIN erp.action a ON a.id=i.id WHERE i.sku_id=%s
-            ORDER BY i.revision DESC LIMIT 1""", (row["sku_id"],)).fetchone()
-        if profile and profile["exempt"]:
-            raise Invalid("면세 품목의 공급가액이 10원 단위인지 확인하세요.")
+    if gross != supply and not row["tax"] and row["sku_id"] and product_tax_exempt(db, row["sku_id"]):
+        raise Invalid("면세 품목의 공급가액이 10원 단위인지 확인하세요.")
     return gross - supply
 
 
@@ -1880,6 +1883,15 @@ def revise_quick(db, uid, data):
             or (not trade and ident(data, "book") != row["book_id"])):
         raise Invalid("거래처·품목·장부와 거래 조건은 원래 초안과 같아야 합니다.")
     check_date(db, row, row["trade_date"])
+    if trade:
+        # save_item_profile locks this same SKU for updates. Read the current
+        # profile after acquiring the lock, even if the total is already rounded.
+        get(db, "SELECT id FROM erp.sku WHERE id=%s FOR UPDATE", (row["sku_id"],))
+        if product_tax_exempt(db, row["sku_id"]):
+            if money(data, "tax"):
+                raise Invalid("면세 품목입니다. 발행내역을 다시 조회하고 세액을 확인하세요.")
+            if number(data) * money(data, "price", 1) % 10:
+                raise Invalid("면세 품목의 공급가액이 10원 단위인지 확인하세요.")
     db.execute("UPDATE erp.ledger_entry SET state='discarded',decision_id=%s WHERE id=%s", (uid, previous))
     gross = draft(db, uid, data)
     if (row["gross"] == gross and row["price"] == data["price"]
