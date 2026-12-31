@@ -9176,7 +9176,7 @@ import {manualKitAvailability,warehouseKitCapacity,manualKitRequirements,manualS
   assert.equal(manualKitAvailability(stocks,parts,"4"),null);
   console.log("PASS manual kit capacity uses only available units by component warehouse");
 }
-import {orderInputLimit,checkedInventoryHolds,gradeReference,manualItemReference,manualPriceError,batchItemReference,batchCatalogError,batchSelectionError,batchDraftLine,draftStockError,manualDecisionStockError,manualStockPreview,manualStockWarnings,manualHoldHint,returnStockLimit,returnQuantityOptions} from "../static/erp/ledger.js";
+import {orderInputLimit,checkedInventoryHolds,gradeReference,manualItemReference,manualPriceError,batchItemReference,batchCatalogError,batchSelectionError,batchDraftLine,draftTermsError,draftStockError,manualDecisionStockError,manualStockPreview,manualStockWarnings,manualHoldHint,returnStockLimit,returnQuantityOptions} from "../static/erp/ledger.js";
 {
   const stock={id:"W",actual:23,held:6,reserved:8,blocked:1,safety:1,available:7};
   const hold={id:"H",stock_id:"W",status:"approved",quantity:6,remaining:4};
@@ -9623,6 +9623,16 @@ import {batchReferenceValues,batchPriceOnly,batchAdjustmentTotals,normalizePrice
   assert.match(concurrent(reprice,[live(adjusted,typed),live(pair,applied)]),/2번째 품목 · PAN · 기준 단가/);
   assert.match(concurrent({...withQuote,itemProfiles:[{...profile,quantity:42}]},[live(pair,applied),live(adjusted,typed)]),/2번째 품목 · PAN · 기준 수량/);
   console.log("PASS split lines keep distinct checks and explicit catalogue choices still verify competing private quotes");
+  const privateTerms={...scope,sku:"p",qty:"2",price:"2100",qtyOrigin:"전용품목",privatePriceOrigin:true};
+  const direct=(changed,values)=>draftTermsError(withQuote,changed,scope,[live({sku:"p",...values},privateTerms)]);
+  for(const row of [{qty:2,price:1600},{qty:1,price:2100},{qty:2,price:2100}]){
+    assert.equal(direct(withQuote,row),"");
+    assert.match(direct(db,row),/전용품목/);
+  }
+  assert.equal(direct(db,{qty:1,price:1600}),"");
+  assert.match(draftTermsError(db,fresh({purchase_price:1600}),scope,[live(pair,applied)]),/기준 단가/);
+  assert.equal(draftTermsError(db,fresh({quantity:9}),scope,[live(pair,applied)]),"");
+  console.log("PASS explicit non-bulk prices and private quantities are verified until manually replaced");
   assert.equal(check(finance({privateItems:[{...quote,suspended:true}]})),"");
   assert.equal(check(finance({privateItems:[{...quote,party_id:"S",side:"sale"}]})),"");
   assert.match(check(finance({products:[{...item,unit:"세트"}]})),/단위/);
@@ -11174,6 +11184,28 @@ import {filterRecentPrices,recentVoucherLabel,recentSupplyPreview,recentBookKey,
   for(const change of [{trade_date:"2026-12-24"},{party_id:"S02"},{kind:"purchase"},{sku_id:"p"},{reversal_id:"rev"}])
     assert.equal(check(withNew(change),true),"");
   console.log("PASS latest button rechecks the newest eligible line while explicit historical prices remain selectable");
+  {
+    const draft={kind:scope.kind,party:scope.party_id,date:scope.trade_date};
+    const line={...draft,sku:scope.sku_id,qty:"7",price:"1500"};
+    const pair={...line,recentId:original.id,recentPair:true};
+    const second={...original,id:"second",quantity:3,price:2500,tax:750,balju_line:"UID-2"};
+    const history={...scoped,finance:{...db.finance,entries:[original,second]}};
+    const verify=(terms,entries,values=line)=>draftTermsError(history,
+      {...history,finance:{...history.finance,entries}},draft,[batchDraftLine(draft,values,terms)]);
+    assert.equal(verify(pair,[original,newRow]),"");
+    assert.match(verify(pair,[{...original,balju_line:"UID-2"}]),/원전표 내용/);
+    const manual={...line,price:"2500"};
+    const qtyOnly=checkAppliedTerms(pair,manual).keep;
+    assert.match(verify(qtyOnly,[second],manual),/취소/);
+    assert.equal(verify(qtyOnly,[original],manual),"");
+    const mixed={...manual,recentQtyId:original.id,recentId:second.id,recentPair:false};
+    assert.equal(verify(mixed,[original,second],manual),"");
+    assert.match(verify(mixed,[second],manual),/취소/);
+    assert.match(verify(mixed,[original],manual),/취소/);
+    assert.equal(verify(mixed,[],{...line,qty:"9",price:"500"}),"");
+    assert.match(verify({...pair,qty:"6"},[original],{...line,qty:"6"}),/수량·단가/);
+    console.log("PASS manual drafts verify both retained historical receipts without requiring the latest price");
+  }
   assert.deepEqual(recentPrices(entries.values(),scope,true),[entries[4],sale,older]);
   assert.deepEqual(recentPrices(entries,{...scope,party_id:null},true),[]);
   assert.deepEqual(recentPrices(entries,{...scope,kind:"purchase"}),[entries.at(-1)]);

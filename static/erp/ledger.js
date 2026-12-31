@@ -7112,7 +7112,38 @@ export function batchDraftLine({kind,party},{sku,qty,price},applied){
     if(applied.adjustment)retained.adjustment={...applied.adjustment};
   }
   if(retained.qty||retained.price)row.catalogTerms=retained;
+  if(applied.qty===row.qty){
+    if(applied.qtyOrigin==="전용품목")row.privateTerms=true;
+    const id=applied.recentQtyId||(applied.recentPair&&applied.recentId);
+    if(id)row.recentQtyId=id;
+  }
+  if(applied.price===row.price){
+    if(applied.privatePriceOrigin)row.privateTerms=true;
+    if(applied.recentId)row.recentPriceId=applied.recentId;
+  }
   return row;
+}
+
+// Recheck the actual chosen receipt, even if a newer one has since posted.
+// A line can retain its quantity from one receipt and its price from another.
+export function draftTermsError(db,fresh,{party,kind,date},lines,bulk=false){
+  const error=batchReviewError(db,fresh,party,kind,lines,{draft:true,bulk});
+  if(error)return error;
+  for(const [index,line] of lines.entries()){
+    const {sku,recentQtyId,recentPriceId}=line;
+    if(!recentQtyId&&!recentPriceId)continue;
+    const scope={party_id:party,kind,sku_id:sku,trade_date:date};
+    const code=uniqueRecord(db.finance.products,sku)?.code||"미확인";
+    for(const id of new Set([recentQtyId,recentPriceId])){
+      if(!id)continue;
+      const source=uniqueRecord(db.finance.entries,id);
+      const issue=!source||id===recentQtyId&&String(source.quantity)!==line.qty||
+        id===recentPriceId&&String(source.price)!==line.price?
+        "선택한 거래의 수량·단가를 다시 확인하세요.":priceSourceError(db,fresh,source,scope);
+      if(issue)return (index+1)+"번째 품목 · "+code+" · "+issue;
+    }
+  }
+  return "";
 }
 
 // A saved voucher can split an item across warehouses. Its duplicate checks
@@ -7123,12 +7154,13 @@ function batchReviewError(db,fresh,party,kind,lines,options){
   if(!fresh.finance||!tradePartyMatches(db,fresh,party,kind))
     return "거래처 코드·상호·거래 구분을 다시 확인하세요.";
   for(const [index,line] of lines.entries()){
-    if(line.catalogTerms)continue;
+    if(line.catalogTerms||options?.draft&&!options.bulk&&!line.privateTerms)continue;
     const scope={party_id:party,kind,sku_id:line.sku};
     const prior=privateQuote(db.finance.privateItems,scope);
     // The full list shows a comparison even when both numbers are typed.
     // Check that comparison without imposing a quoted price on the operator.
     let issue=priceProductError(db,fresh,line.sku);
+    if(!issue&&line.privateTerms&&!prior)issue=privateEntryWarning;
     if(!issue&&prior)issue=manualPriceError(db,fresh,scope,{quote:prior});
     if(!issue&&!prior&&(privateQuote(fresh.finance.privateItems,scope)||
         !privatePriceIssue(db.finance,party,kind,line.sku)&&privatePriceIssue(fresh.finance,party,kind,line.sku)))
@@ -17627,11 +17659,12 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,{i
   const dueIssue=(rows=dueRows())=>dueEntryIssue(rows,f.date,f.party,tradeExempt());
   // Recheck the displayed product and private terms at save as well as at
   // insertion. Never send picker metadata or the comparison price to the API.
-  function bulkDraftCheck(data){
+  function draftTermsCheck(data){
     if(data.op!=="draft"||!trades.includes(data.kind)||!data.sku||data.costType)return;
     const rows=[data,...(data.extraItems||[])];
-    if(!rows.some((row,i)=>row.sku&&lines[i]?.pickedSku===row.sku))return;
+    const bulk=rows.some((row,i)=>row.sku&&lines[i]?.pickedSku===row.sku);
     const reviewed=rows.map((row,i)=>batchDraftLine(data,row,i===current?terms.current:lines[i]?.appliedTerms));
+    if(!bulk&&!reviewed.some(row=>row.catalogTerms||row.privateTerms||row.recentQtyId||row.recentPriceId))return;
     return (fresh,retry)=>{
       // A lost response does not prove that the server accepted the draft.
       // Only an existing entry for this exact request can bypass repricing.
@@ -17642,10 +17675,10 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,{i
             saved.trade_date===data.date&&saved.quick_entry===!!data.quickEntry&&
             (!data.extraItems||manualDraftResult(fresh,data,{duplicate:true}).ok))return "";
       }
-      return batchReviewError(opening,fresh,data.party,data.kind,reviewed,{draft:true});
+      return draftTermsError(opening,fresh,data,reviewed,bulk);
     };
   }
-  return {update,review,collect,bulkDraftCheck,edit,replaceStock,showChecks,canLeaveManualLine,appendFromShortcut,currentIndex:()=>current,dueRows,reviewRows,dueIssue,deferTaxReview};
+  return {update,review,collect,draftTermsCheck,edit,replaceStock,showChecks,canLeaveManualLine,appendFromShortcut,currentIndex:()=>current,dueRows,reviewRows,dueIssue,deferTaxReview};
 }
 
 // A different category can explain a repeat but never suppresses the duplicate check.
@@ -24562,7 +24595,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     const follow=data.op==="post"&&form.querySelector("[data-follow-payment]")?.checked;
     let followEntry=null,failedLine=null,duplicateReference=false,recheckSource=null,recheckReturn=null,recheckFile=false;
     const selectedMemo=selectedMemos.get(form.elements.memo);
-    const checkBulk=batch?.bulkDraftCheck(data);
+    const checkTerms=batch?.draftTermsCheck(data);
     if(repeat)repeat.disabled=true;
     const isDraft=["draft","voucher_settlement"].includes(data.op);
     writing=$("moneySubmit").disabled=$("moneyClose").disabled=true;
@@ -24582,14 +24615,14 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
             return;
           }
         }
-        if(checkBulk){
+        if(checkTerms){
           let fresh;
           try{fresh=await api();}
           catch{
             $("moneyError").textContent="선택 품목의 최신 정보를 확인하지 못했습니다. 다시 저장해 주세요.";
             return;
           }
-          const issue=checkBulk(fresh,retry);
+          const issue=checkTerms(fresh,retry);
           if(issue){$("moneyError").textContent=issue;return;}
         }
         const result=await submitLedgerAction(api,data,savedSelection);
@@ -24697,7 +24730,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       }
     }catch(err){
       $("moneyError").textContent=err.message;
-      if(err.uncertainDraft&&(data.duePlan||selectedMemo||checkBulk))uncertainDrafts.set(payload,JSON.stringify(data));
+      if(err.uncertainDraft&&(data.duePlan||selectedMemo||checkTerms))uncertainDrafts.set(payload,JSON.stringify(data));
       else if(data.duePlan&&err.message?.includes("오늘 이후의 예정일")){
         uncertainDrafts.delete(payload);
         $("setDuePlan")?.focus();
