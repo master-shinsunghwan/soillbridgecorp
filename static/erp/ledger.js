@@ -8218,6 +8218,49 @@ export async function submitLedgerAction(api,data,selection){
   throw review;
 }
 
+// Verify the saved movement against the exact selection, even if the screen
+// refreshed its order list or the original POST had to be retried.
+function movementSource(snapshot,move){
+  const order=snapshot.orders?.find(o=>o.id===move.reservation_id);
+  return {move,order};
+}
+
+export function movementDraftResult(snapshot,data,source,duplicate=false){
+  const returned=data.kind==="sale_return";
+  const kind=returned?"반입":"매출",operation=returned?"return":"ship";
+  const prefix=duplicate?"기존 요청 · ":"";
+  const unknown={ok:false,message:prefix+kind+" 저장 응답 수신 · 연결 내역 미확인. 다시 입력하기 전에 장부를 조회하세요."};
+  const rows=snapshot?.finance?.entries;
+  if(!data.actor||!data.party||!data.movement||!data.request||!source?.order||!source.move||!uniqueEntryIds(rows)||
+      !uniqueEntryIds(snapshot.orders)||!uniqueEntryIds(snapshot.fulfilment,"action_id"))return unknown;
+  const entry=rows.find(e=>e.id===data.request);
+  const move=snapshot.fulfilment.find(m=>m.action_id===data.movement);
+  const order=move&&snapshot.orders.find(o=>o.id===move.reservation_id);
+  if(!entry||!move||!order||!order.line_ref||!move.sku_id||move.operation!==operation||
+      move.party_id!==data.party||order.party_id!==data.party||order.line_ref!==move.line_ref||
+      ["action_id","operation","reservation_id","line_ref","party_id","sku_id","moved_on","quantity"]
+        .some(k=>source.move[k]!==move[k])||
+      ["id","party_id","line_ref","stock_id","balju_order","component_line","component_id","component_parent"]
+        .some(k=>source.order[k]!==order[k]))return unknown;
+  if(entry.kind!==data.kind||entry.movement_id!==data.movement||entry.party_id!==data.party||
+      entry.author!==data.actor||entry.sku_id!==move.sku_id||entry.trade_date!==data.date||
+      entry.quantity!==data.qty||entry.tax!==data.tax||entry.price!==data.price||
+      entry.gross!==data.price*data.qty+data.tax||data.qty>move.quantity)return unknown;
+  if(returned){
+    const sale=rows.find(e=>e.id===data.target);
+    const ship=sale&&snapshot.fulfilment.find(m=>m.action_id===sale.movement_id);
+    if(!sale||sale.kind!=="sale"||sale.state!=="posted"||sale.reversal_id||sale.sku_id!==move.sku_id||sale.party_id!==data.party||
+        entry.target_id!==sale.id||ship?.operation!=="ship"||ship.reservation_id!==order.id||
+        ship.sku_id!==move.sku_id||ship.party_id!==move.party_id||ship.line_ref!==move.line_ref)return unknown;
+  }else if(data.kind!=="sale"||move.quantity!==data.qty||entry.target_id||data.sku!==move.sku_id)return unknown;
+  if(entry.state!=="draft"||entry.reversal_id){
+    const state=entry.reversal_id?"취소":entry.state==="posted"?"확정":entry.state==="discarded"?"폐기":"";
+    return state?{ok:false,message:prefix+kind+" 전표가 이미 "+state+"되었습니다. 장부에서 확인하세요."}:unknown;
+  }
+  const counts=returned?"회수 1건 · 반입 초안 1건":"출고 1건 · 매출 초안 1건";
+  return {ok:true,message:prefix+counts+(duplicate?" 확인 · 추가 저장 없음":" 저장 완료")+" · 장부 확정 전"};
+}
+
 // Activity already includes signed reversals. Search filters only affect the list.
 export function partyRowEffect(row){
   return row.party_id?rowBalanceEffect(row,[["ar","미수","ar_balance"],["ap","미지급","ap_balance"]]):"";
@@ -17946,6 +17989,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     const prior=rejectedDays.get(form.elements.date);
     return prior&&prior.base===periods?prior.periods:periods;
   }
+  const draftMovements=new WeakMap();
   const uncertainDrafts=new WeakMap(),selectedMemos=new WeakMap();
   // Single-line slips can recheck the exact phrase at save, even after a cancelled search.
   function selectMemoSource(memo,db,source){
@@ -21817,6 +21861,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       $("moneyFields").prepend(warning);
     }
     if(shipment){
+      draftMovements.set(payload,movementSource(shipmentSnapshot||db,shipment));
       Object.assign(payload,{movement:shipment.action_id,party:shipment.party_id,sku:shipment.sku_id,kind:"sale"});
       for(const key of ["party","sku","kind"]){
         form.elements[key].value=payload[key];
@@ -21845,6 +21890,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       let recoverySnapshot=db;
       const checkedDates=new Map();
       const limitRecovery=(m,prior=null)=>{
+        draftMovements.set(payload,movementSource(recoverySnapshot,m));
         const remaining=r.quantity-(used?.quantity||0);
         f.qty.max=Math.min(remaining,m.free);
         if(!prior)f.qty.value=f.qty.max;
@@ -24080,6 +24126,9 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     const movementBefore=nextFocus&&form.elements.kind?.dataset.movementEntry==="true"?db:null;
     const savedView=view;
     const savedSelection=decisionSelection(data,view.id);
+    const linkedDraft=data.op==="draft"&&data.movement&&["sale","sale_return"].includes(data.kind);
+    const movement=linkedDraft&&draftMovements.get(payload);
+    let duplicateMovement=false;
     let previousLedger=null;
     if(!view.journalEntry&&area.getClientRects().length){
       if(data.op==="draft")previousLedger=filteredLedgerSnapshot();
@@ -24110,6 +24159,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
           }
         }
         const result=await submitLedgerAction(api,data,savedSelection);
+        duplicateMovement=linkedDraft&&result.duplicate===true;
         if(data.op==="voucher_settlement"&&result.duplicate){
           $("moneyError").textContent="이미 처리한 결제 요청입니다. 장부에서 현재 전표 상태를 확인하세요.";
           showChangedDecision({changedEntry:data.request,uncertainDecision:data.op,duplicate:true,message:$("moneyError").textContent});
@@ -24127,13 +24177,29 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         data.oneVoucher?"전표 초안 저장 완료 · "+(1+data.extraItems.length)+"개 품목을 확인하고 전표를 확정하세요.":
         data.extraItems?(1+data.extraItems.length)+"건 초안 저장 완료 · 전체 또는 선택한 전표를 확인하고 확정하세요.":
         data.op==="draft"?"초안 저장 완료 · 내용을 확인한 뒤 장부 확정을 눌러 주세요.":$("moneySubmit").textContent+" 완료";
-      if(previousLedger&&data.op==="discard")view.scroll=previousLedger.scroll;
-      else Object.assign(view,{drafts:isDraft||data.op==="discard",id:savedSelection,
-        factor:["post","unlink_balju"].includes(data.op)?1:data.op==="reverse"?-1:undefined,query:"",scroll:0,from:"",to:"",filters:{}});
-      if(data.op==="cash_book")view.scope=data.request;
-      if(isDraft)view.scope=isCash()?data.book:data.party;
-      if(isDraft)view.lastManual=rememberDay?{id:data.request,savedOn:kstDate()}:null;
-      const refreshed=await refresh(next);
+      function selectSaved(){
+        if(previousLedger&&data.op==="discard")view.scroll=previousLedger.scroll;
+        else Object.assign(view,{drafts:isDraft||data.op==="discard",id:savedSelection,
+          factor:["post","unlink_balju"].includes(data.op)?1:data.op==="reverse"?-1:undefined,query:"",scroll:0,from:"",to:"",filters:{}});
+        if(data.op==="cash_book")view.scope=data.request;
+        if(isDraft)view.scope=isCash()?data.book:data.party;
+        if(isDraft)view.lastManual=rememberDay?{id:data.request,savedOn:kstDate()}:null;
+      }
+      // Never substitute a different voucher or replace the ledger with a partial response.
+      let receipt;
+      if(!linkedDraft)selectSaved();
+      const refreshed=linkedDraft?await refresh("저장 응답 수신 · 재입력 전 연결 내역을 확인하세요.","snapshot",snapshot=>{
+        receipt=movementDraftResult(snapshot,data,movement,duplicateMovement);
+        if(receipt.ok&&view===savedView)selectSaved();
+        return receipt.ok;
+      }):await refresh(next);
+      if(linkedDraft){
+        if(!receipt||receipt.ok&&!refreshed)return;
+        const notice=$("notice");
+        notice.classList.toggle("success",receipt.ok);
+        notice.textContent=receipt.message;
+        if(!receipt.ok)return;
+      }
       if(previousLedger&&refreshed&&view===savedView&&area.getClientRects().length){
         if(isDraft&&selected?.id===data.request&&selected.state==="draft"){
           const back=offerLedgerReturn(previousLedger);

@@ -1323,7 +1323,40 @@ import {allocationDecisionText,allocationScopeText,allocationBreakdown,groupAmou
   assert.match(allocationScopeText(group),/2건\(5,500원\)/);
   assert.equal(allocationDecisionText(group.slice(1),"b"),"");
 }
-import {decisionSelection,draftDecisionIncludes,submitLedgerAction,settlementHistory} from "../static/erp/ledger.js";
+import {decisionSelection,draftDecisionIncludes,submitLedgerAction,settlementHistory,movementDraftResult} from "../static/erp/ledger.js";
+{
+  const order={id:"R",party_id:"P",stock_id:"W",line_ref:"line",balju_order:"O",component_line:"group"};
+  const move={action_id:"ship",reservation_id:"R",party_id:"P",sku_id:"S",quantity:3,
+    moved_on:"2026-12-20",operation:"ship",line_ref:"line"};
+  const data={kind:"sale",request:"A",actor:7,party:"P",sku:"S",price:2961,tax:897,qty:3,
+    date:"2026-12-21",movement:"ship"};
+  const row={kind:"sale",id:"A",author:7,party_id:"P",sku_id:"S",price:2961,tax:897,quantity:3,
+    trade_date:data.date,movement_id:"ship",gross:9780,state:"draft"};
+  const snapshot={finance:{entries:[row]},orders:[order],fulfilment:[move]};
+  const check=(patch={},extra={},retry=false)=>movementDraftResult({...snapshot,finance:{entries:[{...row,...patch}]},...extra},
+    data,{order,move},retry);
+  assert.match(check().message,/출고 1건 · 매출 초안 1건 저장 완료/);
+  assert.match(check({},{},true).message,/기존 요청.*추가 저장 없음/);
+  for(const patch of [{author:9},{kind:"purchase"},{id:"B"},{movement_id:"T"},{sku_id:"B"},{party_id:"B"},
+      {quantity:2},{price:2999},{gross:9776},{tax:893},{trade_date:move.moved_on},{target_id:"x"}])
+    assert.equal(check(patch).ok,false);
+  for(const extra of [{finance:{entries:[row,row]}},{orders:[{...order,balju_order:"Z"}]},
+      {orders:[{...order,component_line:"other"}]},{fulfilment:[{...move,line_ref:"new"}]},
+      {orders:[]},{fulfilment:[move,move]},{fulfilment:[]},{finance:{entries:[]}}])
+    assert.equal(check({},extra).ok,false);
+  assert.match(check({state:"posted"}).message,/이미 확정/);
+  assert.match(check({state:"posted",reversal_id:"rev"}).message,/이미 취소/);
+  assert.match(check({state:"discarded"}).message,/이미 폐기/);
+  const back={...move,operation:"return",action_id:"back"};
+  const request={...data,kind:"sale_return",request:"B",movement:"back",target:"A",sku:undefined,qty:1,tax:299};
+  const credit={...row,id:"B",kind:"sale_return",movement_id:"back",target_id:"A",quantity:1,tax:299,gross:3260};
+  const verify=(ship=move,entry=credit)=>movementDraftResult({...snapshot,fulfilment:[ship,back],
+    finance:{entries:[{...row,state:"posted"},entry]}},request,{move:back,order});
+  assert.match(verify().message,/회수 1건 · 반입 초안 1건/);
+  assert.equal(verify({...move,reservation_id:"other"}).ok,false);
+  assert.equal(verify(move,{...credit,target_id:"x"}).ok,false);
+  console.log("PASS movement drafts verify order, source sale, amounts, retry and changed state");
+}
 {
   const read=api=>settlementHistory(api,7,"request");
   const discarded={events:[{label:"전표 등록"},{label:"초안 폐기"}]};
