@@ -167,9 +167,11 @@ class SlipKeyboardTests(unittest.TestCase):
             code = page.locator("#slipSearch [name=code]")
             expect(code).to_be_focused()
             self.assertEqual(code.evaluate("e => e.value.slice(e.selectionStart,e.selectionEnd)"), "PAN")
-            # F8 uses explicit date directions, independently of the tabbed search.
+            # F8 orders the latest matching rows, independently of the tabbed search.
             expect(order.locator('[value="newest"]')).to_have_count(0)
-            expect(references).to_have_text(earliest)
+            expect(references).to_have_text(recent)
+            expect(order.locator('[value="note"]')).to_have_text("참고사항 오름순")
+            expect(page.locator("#slipSearch [role=status]")).to_contain_text("최근 10건")
             date_header = page.locator('#slipSearch th[data-label="거래일자"]')
             date_header.locator("button").click()
             expect(order).to_have_value("last")
@@ -179,6 +181,7 @@ class SlipKeyboardTests(unittest.TestCase):
             limit.fill("11")
             limit.press("Tab")
             expect(rows).to_have_count(11)
+            expect(references).to_have_text(recent[::-1] + ["ORDER-10"])
             count.select_option("100")
             page.keyboard.press("Escape")
             expect(page.locator("#slipSearch")).to_have_count(0)

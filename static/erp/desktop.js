@@ -1854,13 +1854,13 @@ export function findSlips(index,query,specs){
   return sortSlipRows(rows,query.order);
 }
 
-function sortSlipRows(rows,order){
+function sortSlipRows(rows,order,noteValue=row=>internalSearchValues(row)[0]||row.journalNote){
   const compare=(a,b)=>String(a??"").localeCompare(String(b??""),"ko",{numeric:true});
   const party=(a,b)=>compare(a.party||a.book,b.party||b.book)||compare(a.party_code,b.party_code);
   const direction={in:0,out:1,credit:2};
   const type=(a,b)=>direction[a.direction]-direction[b.direction]||compare(a.type,b.type);
   const note=sign=>(a,b)=>{
-    const first=internalSearchValues(a)[0]||a.journalNote,second=internalSearchValues(b)[0]||b.journalNote;
+    const first=noteValue(a),second=noteValue(b);
     return Number(!first)-Number(!second)||sign*compare(first,second);
   };
   const goods=(key,sign)=>(a,b)=>{
@@ -1878,10 +1878,20 @@ function sortSlipRows(rows,order){
 
 // Select the requested window before ordering its rows for display and print.
 // Keep the existing order within a date, including same-day cancellation pairs.
-function sortSlipWindow(rows,order){
-  if(order!=="first"&&order!=="last")return sortSlipRows(rows,order);
+function sortSlipWindow(rows,order,noteValue){
+  if(order!=="first"&&order!=="last")return sortSlipRows(rows,order,noteValue);
   const sign=order==="first"?1:-1;
   return rows.sort((a,b)=>a.effective_on===b.effective_on?0:a.effective_on<b.effective_on?-sign:sign);
+}
+
+// After filtering, F8 takes the most recent postings before applying column
+// order. Only text shown in the internal note cell may determine its sort.
+export function slipResultWindow(found,query){
+  const limit=Number(query.count==="custom"?query.limit:query.count)||found.length;
+  const shown=found.slice(0,limit);
+  if(query.productHistory||query.pickerHistory)
+    return sortSlipWindow(shown,query.order,row=>internalSearchValues(row)[0]);
+  return shown;
 }
 
 // Ledger quantities use the business date of each posting or reversal.
@@ -2185,7 +2195,8 @@ export function historyPrintScope(found,shown,query,orderLabel){
   const amounts=[];
   if(sales.count)amounts.push("순매출 "+fmt(sales.gross)+"원");
   if(purchases.count)amounts.push("순매입 "+fmt(purchases.gross)+"원");
-  return (query.pickerHistory?"내부용 · ":"")+heading+" · 자료 수 "+(limit==="0"?"모두":fmt(Number(limit))+"건")+
+  return (query.pickerHistory?"내부용 · ":"")+heading+" · 자료 수 "+(limit==="0"?"모두":fmt(Number(limit))+slipWindowUnit(found))+
+    (shown.length<found.length?" · 최근 거래 기준":"")+
     (amounts.length?"\n출력분 합계(세액 포함) · "+amounts.join(" · "):"");
 }
 
@@ -2222,8 +2233,10 @@ export function singlePrintItem(mode,found){
 
 const groupedSlip=r=>r.settlement_group||r.voucher_ref&&r.manual_group;
 
+const slipWindowUnit=found=>found.some(groupedSlip)?"행":"건";
+
 function slipWindowRange(rows,found){
-  const unit=found.some(groupedSlip)?"행":"건";
+  const unit=slipWindowUnit(found);
   return fmt(found.length)+unit+" 중 "+fmt(rows.length)+unit;
 }
 
@@ -2649,8 +2662,11 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
   // Only windows with a visible opt-in may restore a direction. Keep a picker
   // preference out of price checks, returns and the independent product ledger.
   const historyFilters=productHistory||pickerHistory;
-  if(historyFilters)
+  if(historyFilters){
+    fields.order.querySelector('[value="note"]').textContent="참고사항 오름순";
+    fields.order.querySelector('[value="noteDesc"]').textContent="참고사항 내림순";
     fields.direction.replaceChildren(new Option("모두","",true,true),new Option("출고","out"),new Option("입고","in"));
+  }
   if(productHistory){
     const units=new Set(index.map(row=>row.unit).filter(Boolean));
     for(const unit of [...units].sort((a,b)=>a.localeCompare(b,"ko"))){
@@ -2676,10 +2692,10 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
       }
     }catch{}
   }
-  if(productHistory)fields.order.querySelector('[value="first"]').defaultSelected=true;
-  let itemOrder=itemHistoryOrder(null,productHistory),generalOrder=fields.order.value;
+  if(historyFilters)fields.order.querySelector('[value="first"]').defaultSelected=true;
+  let itemOrder=itemHistoryOrder(null,historyFilters),generalOrder=fields.order.value;
   if(db.actor&&(tabbed||itemHistory)){
-    try{itemOrder=itemHistoryOrder(localStorage.getItem(orderKey),productHistory);}catch{}
+    try{itemOrder=itemHistoryOrder(localStorage.getItem(orderKey),historyFilters);}catch{}
   }
   if(itemHistory)fields.order.value=itemOrder;
   function saveHistoryOrder(reset=false){
@@ -2839,7 +2855,7 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
     if(party&&(q.partyScope==="current"||q.returnOrigin))q.voucherParty={id:party.id,side:view.side};
     const candidates=mode==="item"?index.filter(isItemSlip):
       printPriceHistory(index,previous||priceBasis,previous?"source":q.priceScope);
-    const filtered=findSlips(candidates,q,specs);
+    const filtered=findSlips(candidates,historyFilters?{...q,order:"last"}:q,specs);
     const matches=q.linkedAccount?linkedAccounts.match(filtered,q.linkedAccount):filtered;
     if(!matches){
       summary.textContent="연결 계정을 확인할 수 없는 전표가 있습니다. 검색 범위를 좁히거나 연결 계정을 전체로 바꿔 원전표를 확인하세요.";
@@ -2890,7 +2906,7 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
       print.disabled=stats.hidden;
       return;
     }
-    shown=found.slice(0,Number(q.count==="custom"?q.limit:q.count)||found.length);
+    shown=slipResultWindow(found,q);
     let displayOrder=q.order,orderLabel=fields.order.selectedOptions[0].text;
     if(tabbed){
       const dateOrders={first:"first",last:"first",newest:"last"};
@@ -2908,14 +2924,14 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
         (scopedMove?" · 선택한 거래처코드만 표시":"")+" · "+fields.order.selectedOptions[0].text;
     }else if(printScope)printScope.textContent=historyPrintScope(found,shown,q,fields.order.selectedOptions[0].text)+
       (aliasScope?" · "+aliasScope:"");
-    const titles=slipColumns(productHistory?"productHistory":mode,shown.some(r=>internalFields(r).length));
+    const titles=slipColumns(historyFilters?"productHistory":mode,shown.some(r=>internalFields(r).length));
     const showStocks=itemHistory||(tabbed&&mode!=="trade");
     if(showStocks)stockDetails??=historyStockDetails(db);
     const noteClass=t=>t==="참고사항 · 내부용"?' class="slipNote"':"";
     const header=t=>{
       const sort=slipHeaderOrder(t,displayOrder);
       const aria=sort?.direction?` aria-sort="${sort.direction}"`:"";
-      const body=sort?`<button type="button" data-slip-sort="${sort.next}" title="${tabbed?"표시된 내역만 ":""}${t} 정렬">${t}</button>`:t;
+      const body=sort?`<button type="button" data-slip-sort="${sort.next}" title="${tabbed||historyFilters?"표시된 내역만 ":""}${t} 정렬">${t}</button>`:t;
       return `<th data-label="${t}"${noteClass(t)}${aria}>${body}</th>`;
     };
     const groupDetail=tabbed?slipWindowDetail(mode,shown,settlementHeads):itemHistory?esc(slipVoucherScope(shown)):"";
@@ -2924,8 +2940,8 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
     if(itemHistory||tabbed)summary.textContent+=itemHistory||mode==="item"?" · 결과 행에서 Tab → 자료 수":" · 결과 행에서 Tab → 선택";
     if(directionHint)summary.textContent+=directionHint;
     if(kitHint)summary.textContent+=" · "+kitHint;
-    if(productHistory&&q.order==="first"&&shown.length<found.length)
-      summary.textContent+=" · 오래된 거래부터 표시합니다. 최신 거래는 거래일 내림순으로 확인하세요.";
+    if(historyFilters&&shown.length<found.length)
+      summary.textContent+=" · 최근 "+fmt(shown.length)+slipWindowUnit(found)+"을 먼저 골라 정렬했습니다.";
     if(scopedMove)summary.textContent+=" · 선택한 거래처코드만 표시합니다.";
     if(includesLinkedReturns(q)){
       q.linkedCharge=shown.some(r=>r.reportCharge&&r.returnSource);
@@ -2947,12 +2963,12 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
     const caption=heading?`<caption>${esc(heading)}<br><small data-print-conditions>${esc(slipPrintConditions(q,orderLabel))}</small>${groupDetail?"<br><strong>출력분 · "+groupDetail+"</strong>":""}</caption>`:"";
     const single=singlePrintItem(mode,found)?" data-single-print-item":"";
     out.innerHTML=`<table data-slip-layout="${mode}"${single}>${caption}<thead><tr>`+
-      titles.map(header).join("")+"<th>전표번호</th></tr></thead><tbody>"+
+      titles.map(header).join("")+header("전표번호")+"</tr></thead><tbody>"+
       shown.map((r,i)=>{
         const extra=r.chargeIssue?"원전표 확인 필요":r.creditCharge||(r.reportCharge?r.reportCharge+(r.kind.endsWith("_return")?" 감액":""):"");
         const goods=hasSlipGoods(r);
-        const cells={[productHistory?"거래일자":"날짜"]:r.effective_on,
-          [productHistory?"거래처명":"장부명 · 코드"]:[r.party,r.party_code,r.book].filter(Boolean).join(" · "),
+        const cells={[historyFilters?"거래일자":"날짜"]:r.effective_on,
+          [historyFilters?"거래처명":"장부명 · 코드"]:[r.party,r.party_code,r.book].filter(Boolean).join(" · "),
           "구분":extra?r.type+" · "+extra:r.type,
           "계정과목":r.account,"참고사항 · 내부용":internalSlipNotes(r),"품목코드 · 품목명":r.code+" "+r.product,
           "수량":goods?fmt(r.quantity)+r.unit:"","단가":goods?fmt(r.price):"","적요":r.memo,"금액":fmt(r.amount)};
@@ -2975,7 +2991,7 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
           (applied?`<small data-internal-note data-history-alias>거래 당시 전용 별칭 · ${esc(applied)}</small>`:"");
         return `<tr data-hit="${i}" tabindex="-1">`+titles.map(t=>
           `<td data-label="${t}"${noteClass(t)}${(t==="금액"||t==="단가")&&cells[t]?' data-amount="'+amountTone(cells[t])+'"':""}>${t==="구분"?tradeLabel(r.kind,cells[t]):esc(cells[t])}${t==="적요"?tag+note:t==="품목코드 · 품목명"?current:""}</td>`).join("")+
-          (pickerItem?`<td>${esc(printedVoucherNumber(r))}</td></tr>`:`<td><button type="button">${esc(printedVoucherNumber(r))}</button></td></tr>`);
+          (pickerItem?`<td data-label="전표번호">${esc(printedVoucherNumber(r))}</td></tr>`:`<td data-label="전표번호"><button type="button">${esc(printedVoucherNumber(r))}</button></td></tr>`);
       }).join("")+"</tbody></table>";
     out.scrollTop=out.scrollLeft=0;print.disabled=false;
     highlight(out.querySelector("[data-hit]"));
@@ -3127,7 +3143,7 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
   otherBook.onclick=()=>openSelected(true);
   out.onclick=e=>{
     const sort=e.target.closest("[data-slip-sort]")||
-      (productHistory&&e.target.closest("th")?.querySelector("[data-slip-sort]"));
+      (historyFilters&&e.target.closest("th")?.querySelector("[data-slip-sort]"));
     if(sort){
       if(tabbed)displayOrders.set(mode,sort.dataset.slipSort);
       else{

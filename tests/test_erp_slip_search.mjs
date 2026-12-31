@@ -940,6 +940,27 @@ import {movementPreferences} from "../static/erp/stock.js";
   }
   console.log("PASS movement preferences keep only validated scope and row count");
 }
+import {slipResultWindow} from "../static/erp/desktop.js";
+{
+  const recent={id:1,effective_on:"2025-01-05",price:30,journalNote:"S-101",balju_line:"A-1"};
+  const returned={id:2,effective_on:"2025-01-04",price:20,item_note:"확인 2"};
+  const sameDay={id:3,effective_on:"2025-01-04",price:40,item_note:"확인 12"};
+  const old={id:4,effective_on:"2024-01-01",price:1};
+  const found=[recent,returned,sameDay,old];
+  for(const mode of ["productHistory","pickerHistory"]){
+    const windowOf=(order,count="3")=>slipResultWindow(found,{[mode]:true,count,order});
+    assert.deepEqual(windowOf("priceAsc","1"),[recent]);
+    assert.deepEqual(windowOf("priceAsc"),[returned,recent,sameDay]);
+    assert.deepEqual(windowOf("priceAsc","0"),[old,returned,recent,sameDay]);
+    assert.deepEqual(windowOf("first"),[returned,sameDay,recent]);
+    assert.deepEqual(windowOf("last"),[recent,returned,sameDay]);
+    assert.deepEqual(windowOf("note"),[returned,sameDay,recent]);
+    assert.deepEqual(windowOf("noteDesc"),[sameDay,returned,recent]);
+  }
+  assert.deepEqual(slipResultWindow(found,{count:"1",order:"first"}),[recent]);
+  assert.deepEqual(found,[recent,returned,sameDay,old]);
+  console.log("PASS F8 orders only recent eligible rows and ignores order IDs in the internal note column");
+}
 import {emptyProductHistory,emptySelectedHistory,selectedKitHint} from "../static/erp/desktop.js";
 {
   const kit={id:"k",code:"KIT",name:"주방 세트"},other={id:"other",code:"kit",name:"단품"};
@@ -14058,6 +14079,11 @@ import {journalPrintCells,journalPrintCount,journalPartialNote,journalPrintForma
   assert.match(slipPrintTitle("trade",[manual[1]],manual),/검색 2행 중 1행 출력/);
   const history=historyPrintScope(manual,[manual[1]],{voucherParty:{side:"sale"}},"");
   assert.match(history,/검색 2행 중 1행 출력/);
+  for(const key of ["productHistory","pickerHistory"]){
+    const recent=historyPrintScope(manual,[manual[1]],{[key]:true,count:"1"},"단가 오름순");
+    assert.match(recent,/자료 수 1행 · 최근 거래 기준/);
+    assert.doesNotMatch(recent,/자료 수 1건|4,730/);
+  }
   assert.match(history,/출력분 · 전표 1건 · 상세 1행 · 묶음 전표 1건은 일부 품목만 포함/);
   console.log("PASS search print separates voucher events from visible lines, hidden allocations and cancellations");
   assert.equal(journalPartialNote([child,{entry:pay}],heads),"");
