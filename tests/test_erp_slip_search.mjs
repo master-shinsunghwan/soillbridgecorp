@@ -9633,6 +9633,21 @@ import {batchReferenceValues,batchPriceOnly,batchAdjustmentTotals,normalizePrice
   assert.match(check({itemProfiles:[{...profile,purchase_price:3200}]}),/기준 단가/);
   assert.equal(check({itemProfiles:[{...profile,purchase_price:3200}]},[manual]),"");
   console.log("PASS typed and mixed bulk selections retain manual values but recheck identity, tax and units");
+  const quote={id:"q",revision:1,alias:"뚜껑",party_id:"A",side:"purchase",sku_id:"l",
+    quantity:2,price:2100,active:true,suspended:false};
+  const current={...db,finance:{...db.finance,privateItems:[quote]}};
+  const recheck=items=>batchSelectionError(current,{...current,finance:{...current.finance,privateItems:items}},
+    "A","purchase",[basis,manual]);
+  assert.equal(recheck([quote]),"");
+  for(const update of [{revision:2},{alias:"다른 명칭"},{price:2400},{quantity:1},{suspended:true},{active:false}]){
+    assert.match(recheck([{...quote,...update}]),/2번째 품목 · LID · 전용품목/);
+  }
+  for(const items of [[],[quote,quote],undefined])assert.match(recheck(items),/전용품목/);
+  assert.match(check({finance:current.finance}),/2번째 품목 · LID · 전용품목/);
+  assert.equal(recheck([quote,{...quote,id:"q2",side:"sale",price:999}]),"");
+  assert.equal(recheck([quote,{...quote,id:"q3",party_id:"B",price:999}]),"");
+  assert.equal(recheck([quote,{...quote,id:"q4",sku_id:"other",price:999}]),"");
+  console.log("PASS a manual bulk override keeps its typed price only against the comparison actually reviewed");
 }
 {
   const item={id:"p",code:"P",unit:"개",name:"팬"};

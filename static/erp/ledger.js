@@ -7090,13 +7090,27 @@ export function batchCatalogError(db,fresh,party,kind,lines){
 // unit and tax treatment of the chosen product still have to match.
 export function batchSelectionError(db,fresh,party,kind,lines){
   if(!lines?.length||!uniqueEntryIds(lines,"sku"))return "품목이 누락되거나 중복되었습니다. 선택목록을 확인하세요.";
+  return batchReviewError(db,fresh,party,kind,lines);
+}
+
+// A saved voucher can split an item across warehouses. Its duplicate checks
+// are separate from the unique selection required by the picker.
+function batchReviewError(db,fresh,party,kind,lines){
   const error=batchCatalogError(db,fresh,party,kind,lines);
   if(error)return error;
   if(!fresh.finance||!tradePartyMatches(db,fresh,party,kind))
     return "거래처 코드·상호·거래 구분을 다시 확인하세요.";
   for(const [index,line] of lines.entries()){
     if(line.catalogTerms)continue;
-    const issue=priceProductError(db,fresh,line.sku);
+    const scope={party_id:party,kind,sku_id:line.sku};
+    const prior=privateQuote(db.finance.privateItems,scope);
+    // The full list shows a comparison even when both numbers are typed.
+    // Check that comparison without imposing a quoted price on the operator.
+    let issue=priceProductError(db,fresh,line.sku);
+    if(!issue&&prior)issue=manualPriceError(db,fresh,scope,{quote:prior});
+    if(!issue&&!prior&&(privateQuote(fresh.finance.privateItems,scope)||
+        !privatePriceIssue(db.finance,party,kind,line.sku)&&privatePriceIssue(fresh.finance,party,kind,line.sku)))
+      issue="전용품목 조건이 변경되었습니다. 장부를 다시 조회하세요.";
     if(issue){
       const code=uniqueRecord(db.finance.products,line.sku)?.code||"미확인";
       return (index+1)+"번째 품목 · "+code+" · "+issue;
@@ -16954,6 +16968,7 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,{i
   let supplyScope="";
   // The first item is read from the active form. Never carry stock, settlement,
   // private prices, notes or source references into the other editable lines.
+  const opening=db,picked=new Map();
   const lines=[{},...copyExtras.map(row=>{
     const copy=copiedStatementItem(row,db.finance.products.find(p=>p.id===row.sku_id),taxScope(f,row.sku_id));
     const change=roundItemGross(copy.qty,copy.price,copy.tax,taxFreeItems.has(copy.sku));
@@ -17081,7 +17096,8 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,{i
           new Set(ids).size!==ids.length||ids.some(id=>room.existing.has(id)||!products.has(id)))return;
       const added=selected.map(({sku,qty,price,privateBasis,catalogTerms,itemNote})=>{
         const memo=itemDescription("",null,false,db.finance.products.find(p=>p.id===sku)?.name);
-        const applied=privateBasis?{qty,price,qtyOrigin:"전용품목",privatePriceOrigin:true}:catalogTerms;
+        picked.set(sku,catalogTerms);
+        const applied=privateBasis?{qty,price,qtyOrigin:"전용품목",privatePriceOrigin:true}:catalogTerms&&{...catalogTerms};
         if(catalogTerms?.qty!=null&&!privateBasis)applied.qtyOrigin="품목대장";
         if(!privateBasis&&catalogTerms?.price!=null){
           const ref=batchItemReference(db,{party_id:party,kind,sku_id:sku});
@@ -17588,7 +17604,40 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,{i
     }));
   };
   const dueIssue=(rows=dueRows())=>dueEntryIssue(rows,f.date,f.party,tradeExempt());
-  return {update,review,collect,edit,replaceStock,showChecks,canLeaveManualLine,appendFromShortcut,currentIndex:()=>current,dueRows,reviewRows,dueIssue,deferTaxReview};
+  // Recheck the displayed product and private terms at save as well as at
+  // insertion. Never send picker metadata or the comparison price to the API.
+  function bulkDraftCheck(data){
+    if(!picked.size||data.op!=="draft"||!trades.includes(data.kind)||!data.sku||data.costType)return;
+    const rows=[data,...(data.extraItems||[])];
+    if(!rows.some(row=>picked.has(row.sku)))return;
+    const reviewed=rows.map(({sku,qty,price},index)=>{
+      const basis=picked.get(sku);
+      const applied=index===current?terms.current:lines[index]?.appliedTerms;
+      const row={sku,qty:String(qty),price:String(price)};
+      if(!basis||applied?.sku!==sku||applied.kind!==data.kind||applied.party!==data.party)return row;
+      const retained={};
+      if(applied.qtyOrigin==="품목대장"&&basis.qty===row.qty)retained.qty=row.qty;
+      if(applied.catalogLabel&&basis.price===row.price){
+        retained.price=row.price;
+        retained.adjustment=basis.adjustment;
+      }
+      if(retained.qty||retained.price)row.catalogTerms=retained;
+      return row;
+    });
+    return (fresh,retry)=>{
+      // A lost response does not prove that the server accepted the draft.
+      // Only an existing entry for this exact request can bypass repricing.
+      if(retry&&!priceAccessError(opening,fresh)){
+        const saved=uniqueRecord(fresh.finance?.entries,retry);
+        if(saved&&saved.author===opening.actor&&saved.kind===data.kind&&saved.party_id===data.party&&
+            saved.sku_id===data.sku&&saved.quantity===data.qty&&saved.price===data.price&&saved.tax===data.tax&&
+            saved.trade_date===data.date&&saved.quick_entry===!!data.quickEntry&&
+            (!data.extraItems||manualDraftResult(fresh,data,{duplicate:true}).ok))return "";
+      }
+      return batchReviewError(opening,fresh,data.party,data.kind,reviewed);
+    };
+  }
+  return {update,review,collect,bulkDraftCheck,edit,replaceStock,showChecks,canLeaveManualLine,appendFromShortcut,currentIndex:()=>current,dueRows,reviewRows,dueIssue,deferTaxReview};
 }
 
 // A different category can explain a repeat but never suppresses the duplicate check.
@@ -24505,15 +24554,16 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     const follow=data.op==="post"&&form.querySelector("[data-follow-payment]")?.checked;
     let followEntry=null,failedLine=null,duplicateReference=false,recheckSource=null,recheckReturn=null,recheckFile=false;
     const selectedMemo=selectedMemos.get(form.elements.memo);
+    const checkBulk=batch?.bulkDraftCheck(data);
     if(repeat)repeat.disabled=true;
     const isDraft=["draft","voucher_settlement"].includes(data.op);
     writing=$("moneySubmit").disabled=$("moneyClose").disabled=true;
     const unlock=isDraft||decisionLabels[data.op]?lockDraftEditor($("moneyFields"),$("moneySubmit"),$("moneyContinue")):null;
     try{
       try{
+        const retry=uncertainDrafts.has(payload)&&uncertainDrafts.get(payload)===JSON.stringify(data)?data.request:null;
         if(selectedMemo){
           selectedMemo.error="";
-          const retry=uncertainDrafts.get(payload)===JSON.stringify(data)?data.request:null;
           const {source}=selectedMemo;
           const issue=data.kind!==source.kind||data.memo!==source.body?
             "거래 구분과 적요를 다시 확인하세요. F12로 선택하거나 직접 입력하세요.":
@@ -24523,6 +24573,16 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
             $("moneyError").textContent=issue;
             return;
           }
+        }
+        if(checkBulk){
+          let fresh;
+          try{fresh=await api();}
+          catch{
+            $("moneyError").textContent="선택 품목의 최신 정보를 확인하지 못했습니다. 다시 저장해 주세요.";
+            return;
+          }
+          const issue=checkBulk(fresh,retry);
+          if(issue){$("moneyError").textContent=issue;return;}
         }
         const result=await submitLedgerAction(api,data,savedSelection);
         if(verifyResult)acknowledgement=result;
@@ -24629,7 +24689,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       }
     }catch(err){
       $("moneyError").textContent=err.message;
-      if(err.uncertainDraft&&(data.duePlan||selectedMemo))uncertainDrafts.set(payload,JSON.stringify(data));
+      if(err.uncertainDraft&&(data.duePlan||selectedMemo||checkBulk))uncertainDrafts.set(payload,JSON.stringify(data));
       else if(data.duePlan&&err.message?.includes("오늘 이후의 예정일")){
         uncertainDrafts.delete(payload);
         $("setDuePlan")?.focus();
