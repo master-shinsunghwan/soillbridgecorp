@@ -676,13 +676,16 @@ export function recentPriceMove(e,index,length){
   return Math.max(0,Math.min(length-1,index+(e.key==="ArrowUp"?-1:1)));
 }
 
-export function priceReturnNote(source,used){
-  if(!source||source.state!=="posted"||source.reversal_id||!trades.includes(source.kind)||!used?.quantity)return "";
+export function priceReturnNote(source,used,unit=null){
+  if(!source||source.state!=="posted"||source.reversal_id||!trades.includes(source.kind)||!used)return "";
+  if(![source.quantity,used.quantity,used.pending].every(Number.isSafeInteger)||source.quantity<=0||
+      used.pending<0||used.quantity<used.pending||used.quantity>source.quantity)return "반품 수량 확인 필요";
+  if(!used.quantity)return "";
   const done=used.quantity-used.pending;
   const side=source.kind==="sale"?"반입":"반출";
-  if(done<0||used.quantity>source.quantity)return "반품 수량 확인 필요";
   return [done===source.quantity?"전량 "+side+" 완료":done&&side+" 확정 "+money(done),
-    used.pending&&side+" 초안 "+money(used.pending)].filter(Boolean).join(" · ");
+    used.pending&&side+" 초안 "+money(used.pending),
+    unit!==null&&"장부상 "+side+" 가능 "+money(source.quantity-used.quantity)+unit].filter(Boolean).join(" · ");
 }
 
 export function recentPriceColumns(compare){
@@ -778,7 +781,7 @@ function chooseRecentPrice(allRows,product,form,actor,rememberTerms,marked,{retu
       cells.voucher.insertAdjacentHTML("beforeend",(adjustment||"")+originalNotes(source));
     }
     const issue=priceIssue(source);
-    const progress=issue?"":returnNote(source);
+    const progress=issue?"":returnNote(source,!compare);
     if(progress){
       const detail=document.createElement("small");
       detail.dataset.priceReturn="";
@@ -12684,12 +12687,13 @@ export function draftReturnReview({entries,products}){
     if(!sameVoucherSource(source,byId.get(source?.id)))return "";
     return linkedReturnCaption(source,linkedReturnRows(records,source),units.get(source.sku_id));
   }
-  function price(source){
-    if(!sameVoucherSource(source,byId.get(source?.id)))return "";
+  function price(source,withRoom=false){
+    if(!source||priceLineIssue(source,byId.get(source.id)))return "";
     if(inconsistent.has(source.id))return "반품 수량 확인 필요";
     const rows=records.get(source.id);
     if(!rows)return "";
-    return priceReturnNote(source,returnAllocations(rows.map(item=>item.row)).get(source.id));
+    const used=returnAllocations(rows.map(item=>item.row)).get(source.id);
+    return priceReturnNote(source,used,withRoom?units.get(source.sku_id)||"":null);
   }
   return {linked,price,priceRoom,priceIssue:source=>priceLineIssue(source,byId.get(source.id))};
 }
@@ -22744,8 +22748,14 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       if(recentId)Object.assign(terms.current,{recentId,recentPair:withQuantity});
       terms.notice.hidden=true;
     }
-    let linkSnapshot=shipmentSnapshot||historyDb,returnReview;
-    const latestReturns=()=>returnReview??=draftReturnReview(linkSnapshot.finance);
+    let linkSnapshot=shipmentSnapshot||historyDb;
+    // Keep each price list bound to its own return records. A recheck can
+    // replace the linked ledger while the opening price list stays the same.
+    const returnReviews=new WeakMap();
+    function latestReturns(data=linkSnapshot){
+      if(!returnReviews.has(data))returnReviews.set(data,draftReturnReview(data.finance));
+      return returnReviews.get(data);
+    }
     const linkedReturnNote=row=>linkSnapshot&&row.balju_line&&!row.movement_id?latestReturns().linked(row):"";
     function priceIssue(row){
       if(!row||linkSnapshot===historyDb)return "";
@@ -22786,8 +22796,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         !!priceProductError(db,historyDb,sku))?"거래처·품목 정보가 변경되었습니다. 장부를 다시 조회하세요.":"";
     }
     function priceReturnFor(data){
-      return row=>data===db?priceReturnNote(row,returned.get(row?.id)):
-        data&&row?latestReturns().price(row):"";
+      return (row,withRoom=true)=>data&&row?latestReturns(data).price(row,withRoom):"";
     }
     function inspectPrices(sku,index,target){
       const {party,kind,date}=form.elements;
@@ -22869,7 +22878,6 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         db.finance.closedPeriods=fresh.finance.closedPeriods;
       }
       linkSnapshot=fresh;
-      returnReview=null;
     }
     function linkData(party,sku){
       if(linkSnapshot===db)return db;
