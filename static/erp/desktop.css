@@ -1886,6 +1886,9 @@ body:has(#daybook:not([hidden])) #moneyTitle{position:sticky;top:0;z-index:1}
 #addManualItem,#bulkManualItems{margin:0 0 10px;color:var(--green);border-color:var(--green)}
 #manualLineDisplay:not([hidden]){display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px;padding:4px 0 8px}
 #manualLineDisplay strong{font-weight:500}
+#moneyFields [data-blank-taxes]{max-width:100%;height:auto;white-space:normal;word-break:keep-all;line-height:1.5;text-align:right;vertical-align:top}
+#moneyFields [data-blank-taxes] small{display:block;font-size:12px}
+#moneyFields [data-blank-taxes] [data-amount]{white-space:normal;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
 #manualLineDisplay [aria-pressed=true]{background:var(--selected);color:var(--green);border-color:var(--green)}
 #manualItemList [hidden]{display:none}
 #manualItemList{border-top:1px solid var(--line);margin:0 0 12px}

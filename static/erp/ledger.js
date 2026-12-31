@@ -8700,6 +8700,27 @@ export function blankTradeTaxes(lines,exempt,mode,skip=-1){
   });
 }
 
+// Two VAT methods can produce the same final amount after ten-won rounding.
+// Use only eligible blank rows, and show no partial total for a blocked batch.
+export function blankTaxButtonHTML(mode,targets){
+  if(!targets.length)return "";
+  const action=mode==="zero"?"면세 빈 세액 일괄 입력":"빈 세액 10% "+(mode==="round"?"반올림":"버림");
+  const blocked=targets.find(row=>row.error);
+  if(blocked)return action+" 보류 · "+(blocked.index+1)+"번 품목 확인";
+  let tax=0n,delta=0,count=0;
+  for(const row of targets){
+    tax+=BigInt(row.tax);
+    if(row.change){
+      delta+=row.change.delta;
+      count++;
+    }
+  }
+  const label=action+" · "+targets.length+"건 <strong>"+amountHTML(tax,true)+"</strong>";
+  if(!count)return label;
+  return label+"<small data-internal-note>조정 전 "+amountHTML(tax-BigInt(delta),true)+" · "+
+    count+"건 조정 "+amountHTML((delta>0?"+":"")+delta,true)+"</small>";
+}
+
 function wholeWonInput(value){
   return /^(?:\d{1,12}|\d{1,3}(?:,\d{3}){1,3})$/.test(value);
 }
@@ -16738,6 +16759,7 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,{i
     bindItemTax(form,note,taxFreeItems,verifyTax,()=>current,index=>lines[index].sku);
   const batchNotes=form.querySelector("[data-exempt-notes]");
   const taxButtons=form.querySelectorAll("[data-blank-taxes]");
+  const taxLabels=new Map();
   function taxTargets(mode){
     if(lines.length<2||!["purchase","sale"].includes(f.kind.value)||!f.party.value||f.costType.value||
         f.tax.disabled||f.tax.readOnly)return [];
@@ -17347,14 +17369,13 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,{i
       const mode=button.dataset.blankTaxes,targets=taxTargets(mode);
       if(!targets.length)continue;
       button.hidden=false;
-      const action=mode==="zero"?"면세 빈 세액 일괄 입력":"빈 세액 10% "+(mode==="round"?"반올림":"버림");
-      const blocked=targets.find(row=>row.error);
-      if(blocked){
-        button.textContent=action+" 보류 · "+(blocked.index+1)+"번 품목 확인";
-        continue;
+      // Blur can realign the current row between pointerdown and click.
+      // Preserve the pressed child when the blank rows have not changed.
+      const html=blankTaxButtonHTML(mode,targets);
+      if(taxLabels.get(button)!==html){
+        button.innerHTML=html;
+        taxLabels.set(button,html);
       }
-      const amount=targets.reduce((sum,row)=>sum+Number(row.tax),0);
-      button.textContent=action+" · "+targets.length+"건 "+money(amount)+"원";
     }
     const noteCount=noteTargets().length;
     if(noteCount&&["sale","purchase"].includes(f.kind.value)){

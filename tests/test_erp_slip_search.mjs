@@ -1608,7 +1608,27 @@ import {partyPeriodBalances,partyRowEffect,cashRowEffect,cashPeriodBalances,prin
   assert.equal(partyPeriodBalances(rows,"","","").ap.closing,400n);
   assert.equal(partyPeriodBalances(rows,"S","2026-12-03","2026-12-01"),null);
 }
-import {voucherTaxComparison,lineTaxComparison,blankTradeTaxes,adjustedLineTaxes} from "../static/erp/ledger.js";
+import {amountHTML} from "../static/erp/amounts.js";
+import {voucherTaxComparison,lineTaxComparison,blankTradeTaxes,blankTaxButtonHTML,adjustedLineTaxes} from "../static/erp/ledger.js";
+{
+  const row=(price,tax="")=>({sku:"A",qty:"1",price,tax});
+  const label=(items,mode="round")=>blankTaxButtonHTML(mode,blankTradeTaxes(items,new Set(),mode));
+  const editable=[row("2966"),row("3000","0"),row("2961","299")];
+  for(const [mode,amount,delta] of [["round",297,-3],["truncate",296,-2]]){
+    const html=label(editable,mode);
+    assert.match(html,/1건 .*positive">294원/);
+    assert.ok(html.includes("조정 전 "+amountHTML(amount,true)));
+    assert.ok(html.includes(amountHTML(delta,true)));
+  }
+  assert.match(label([row("2961"),row("3000")]),/1건 조정 .*positive">\+3원/);
+  assert.match(label([row("2961"),row("2966")]),/2건 조정 .*zero">0원/);
+  assert.doesNotMatch(label([row("3000")]),/조정 전/);
+  assert.doesNotMatch(label([row("2966"),row("3")]),/원|조정 전/);
+  assert.match(label([row("2966"),row("3")]),/보류 · 2번 품목 확인/);
+  assert.equal(label([row("3000","0")]),"");
+  assert.match(blankTaxButtonHTML("zero",[{index:0,tax:"0"}]),/면세 빈 세액 일괄 입력.*zero">0원/);
+  console.log("PASS preview original and adjusted VAT for blank rows only without hiding net-zero adjustments");
+}
 {
   const row=(sku,price,tax="")=>({sku,qty:"1",price,tax});
   const exempt=new Set(["B"]);
