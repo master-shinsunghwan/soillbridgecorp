@@ -307,6 +307,20 @@ export function recentBookScope(saved,hasCurrent,hasOther){
   return hasOther&&(!hasCurrent||saved==="all")?"all":"current";
 }
 
+// Trade dates belong to verified postings. Stock movements have a separate
+// timestamp and a positive delta alone cannot distinguish a purchase from a return.
+const stockTradeLabels={sale:"매출",purchase:"매입",sale_return:"반입",purchase_return:"반출"};
+
+function stockTradeMatches(entry,account,stock,product,delta){
+  if(!Object.hasOwn(stockTradeLabels,entry.kind)||entry.party_code!==account.code||
+      entry.cost_type||entry.balju_order||entry.booking_batch||entry.freight_key||
+      entry.source_shipped||entry.original_booking||!product.unit||stock.unit!==product.unit||
+      typeof entry.trade_date!=="string"||!tradeWeekday(entry.trade_date))return false;
+  const sale=entry.kind==="sale"||entry.kind==="sale_return";
+  const inbound=entry.kind==="purchase"||entry.kind==="sale_return";
+  return (!account.trade_side||account.trade_side===(sale?"sale":"purchase"))&&inbound===(delta>0);
+}
+
 // The inventory feed contains reservations as well as physical movements.
 // Filter by stable stock and partner IDs before limiting the latest rows.
 export function recentStockRows(db,fresh,{sku,party,kind}){
@@ -317,6 +331,7 @@ export function recentStockRows(db,fresh,{sku,party,kind}){
   if(!product?.code)return null;
   const stocks=uniqueRowsById(fresh.stock),partners=uniqueRowsById(fresh.parties);
   const entries=uniqueRowsById(fresh.finance.entries),prices=movementMeasure(fresh,"price");
+  let review;
   const result=[];
   for(const move of fresh.moves){
     const stock=stocks.get(move.stock_id);
@@ -328,10 +343,16 @@ export function recentStockRows(db,fresh,{sku,party,kind}){
     const entry=entries.get(move.entry_id);
     const price=known&&entry?.party_id===account.id&&entry.sku_id===sku&&entry.quantity===Math.abs(move.delta)&&
       !entry.movement_id&&!entry.balju_line&&!entry.balju_link?prices.read(move):"";
+    const priced=Number.isSafeInteger(price)&&price>=0;
+    const verified=priced&&stockTradeMatches(entry,account,stock,product,move.delta);
+    // Returns can be drafts without a physical movement. Count them from the
+    // original line in this snapshot, never from availability or the move limit.
+    const room=verified&&entry.party_id===party&&entry.kind===kind?
+      (review??=draftReturnReview(fresh.finance)).priceRoom(entry):"";
     result.push({time,delta:move.delta,operation:move.operation,warehouse:stock.warehouse,
       unit:stock.unit,party:known?account.id:"",code:known?account.code:"",name:known?account.name:"",
-      entryId:Number.isSafeInteger(price)&&price>=0?entry.id:null,
-      price:Number.isSafeInteger(price)&&price>=0?price:""});
+      tradeDate:verified?entry.trade_date:"",tradeKind:verified?entry.kind:"",room,
+      entryId:priced?entry.id:null,price:priced?price:""});
   }
   return result.sort((a,b)=>b.time-a.time);
 }
@@ -372,7 +393,7 @@ export function recentStockTerms(rows,fresh,{party,sku,kind,stock,date},opening)
     if(!product?.unit||r.unit!==product.unit||!r.warehouse||r.party!==party||r.code!==e.party_code||
         r.price!==e.price||r.operation!=="post"||e.balju_line||e.balju_link||e.movement_id||
         e.manual_stock_id!==stock||e.decision_id!==opening.get(e.id)?.decision_id||
-        priceLineIssue(opening.get(e.id),e)||!samePriceScope(e,scope)||!/^\d{4}-\d{2}-\d{2}$/.test(e.trade_date)||
+        priceLineIssue(opening.get(e.id),e)||!samePriceScope(e,scope)||r.tradeDate!==e.trade_date||r.tradeKind!==kind||
         e.balju_order||e.booking_batch||e.freight_key||e.source_shipped||e.original_booking||
         r.delta!==(kind==="sale"?-e.quantity:e.quantity)||!validQuickLine(e)||!Number.isSafeInteger(e.tax)||
         (exempt&&e.tax!==0)||roundItemGross(e.quantity,e.price,e.tax,exempt)?.error||
@@ -409,7 +430,7 @@ function openRecentStock(db,api,form,transfer){
     </section>
     <p><span role="status"></span> <button type="button" data-show-all hidden>이번만 전체 거래처 보기</button>
       <small data-preference></small></p>
-    <div class="recentRows"><table><thead><tr><th>일시 (한국)</th><th>구분</th><th>창고</th><th>실물 증감</th>
+    <div class="recentRows"><table><thead><tr><th>거래일자 · 수불 일시 (한국)</th><th>구분</th><th>창고</th><th>실물 증감</th>
       <th>원전표 단가</th><th>거래처번호</th><th>거래처명</th></tr></thead><tbody></tbody></table></div>
     <div class="buttons"><small>전체 최근 수불 500건 안에서 조회합니다. 단가는 직접 연결된 유효한 확정 전표만 표시합니다.</small>
       <button type="button" data-reload>다시 조회</button><button type="button" data-close>닫기</button></div>`;
@@ -459,9 +480,12 @@ function openRecentStock(db,api,form,transfer){
     body.innerHTML=visible.map(r=>{
       const date=new Date(r.time+32400000).toISOString().slice(0,19).replace("T"," ");
       const direction=Object.hasOwn(labels,r.operation)?labels[r.operation]:r.delta>0?"입고":"출고";
-      return `<tr><td>${date}</td><td>${direction}</td><td>${esc(r.warehouse)}</td>
+      const day=r.tradeDate?`<time datetime="${r.tradeDate}">거래일 ${r.tradeDate}</time><br>`:"";
+      const trade=r.tradeKind?tradeLabel(r.tradeKind,stockTradeLabels[r.tradeKind])+" · ":"";
+      const note=current&&r.room?`<br><small data-stock-return>조회 전용 · ${esc(r.room)}</small>`:"";
+      return `<tr><td>${day}<small>수불 ${date}</small></td><td>${trade}${esc(direction)}</td><td>${esc(r.warehouse)}</td>
         <td>${amountHTML(r.delta)}${esc(r.unit)}</td><td>${r.price===""?"—":amountHTML(r.price,true)}</td>
-        <td>${esc(r.code||"—")}</td><td>${esc(r.name||"—")}</td></tr>`;
+        <td>${esc(r.code||"—")}</td><td>${esc(r.name||"—")}${note}</td></tr>`;
     }).join("");
     const headers=modal.querySelector("thead tr").cells;
     for(const cell of body.querySelectorAll("td"))cell.dataset.label=headers[cell.cellIndex].textContent;
@@ -474,10 +498,10 @@ function openRecentStock(db,api,form,transfer){
       use.textContent="수량·단가·세액 적용";
       const amounts=document.createElement("small");
       const change=roundItemGross(entry.quantity,entry.price,entry.tax);
-      amounts.textContent=entry.trade_date+" · "+entry.reference+" · 세액 "+money(entry.tax)+"원 · "+
+      amounts.textContent=entry.reference+" · 세액 "+money(entry.tax)+"원 · "+
         (change?itemRoundingText(change):originalTotalLabel(entry));
       const warning=warehouseStockAlert([location],stock,kind,entry.quantity);
-      use.setAttribute("aria-label",[amounts.textContent,warning,use.textContent].filter(Boolean).join(" "));
+      use.setAttribute("aria-label",[r.tradeDate,stockTradeLabels[r.tradeKind],amounts.textContent,warning,use.textContent].filter(Boolean).join(" "));
       row.cells[6].append(document.createElement("br"),amounts,document.createElement("br"),use);
       if(warning){
         const notice=document.createElement("div");

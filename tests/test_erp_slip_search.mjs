@@ -6549,6 +6549,39 @@ import {recentStockRows,recentStockSelection,recentStockTerms} from "../static/e
   }
   console.log("PASS recent movements isolate physical changes by exact SKU and party, with only verified posted prices");
   const original={...entry,kind:"sale",trade_date:"2026-12-23",tax:896,gross:9779,party_code:"S"};
+  // Posting at midnight KST doesn't change the business day of the voucher.
+  const postedMove={...move,created_at:"2026-12-30T15:00:00Z"};
+  const details=(patch={},movement={},data={})=>{
+    const source={...original,...patch};
+    return recentStockRows(db,{...db,moves:[{...postedMove,...movement}],
+      finance:{...db.finance,entries:[source]},...data},scope)[0];
+  };
+  for(const [kind,delta] of [["sale",-3],["sale_return",3],["purchase",3],["purchase_return",-3]]){
+    const code=kind.startsWith("sale")?"S2":"P2";
+    const account={...party,code,trade_side:kind.split("_")[0],id:code};
+    const row=details({kind,party_id:code,party_code:code},{delta,party_id:code,party_code:code},
+      {parties:[party,account]});
+    assert.equal(row.tradeDate,"2026-12-23");
+    assert.equal(row.tradeKind,kind);
+    assert.equal(row.time,Date.parse(postedMove.created_at));
+  }
+  for(const [patch,movement] of [[{trade_date:"2026-02-29"}],[{trade_date:""}],[{party_code:"P"}],
+    [{kind:"purchase"}],[{kind:"receipt"}],[{reversal_id:"undo"}],[{balju_order:"O"}],[{balju_line:"L"}],
+    [{movement_id:"m"}],[{cost_type:"fee"}],[{}, {operation:"ship"}],[{}, {operation:"reverse"}],
+    [{},{action_id:"other"}],[{},{party_code:"P"}]]){
+    const row=details(patch,movement);
+    assert.equal(row.tradeDate,"");
+    assert.equal(row.tradeKind,"");
+  }
+  const pending={...original,id:"credit",kind:"sale_return",target_id:"e",state:"draft",quantity:1};
+  const room=(...credits)=>details({},{},{finance:{...db.finance,entries:[original,...credits]}}).room;
+  assert.equal(room(),"");
+  assert.match(room(pending),/반입 확정 0 − 초안 1 = 장부상 반입 가능 2개/);
+  assert.match(room(pending,{...pending,id:"second",state:"posted"}),/반입 확정 1 − 초안 1 = 장부상 반입 가능 1개/);
+  assert.equal(room({...pending,reversal_id:"cancel"}),"");
+  for(const patch of [{sku_id:"Q"},{party_id:"other"},{quantity:4},{quantity:0}])
+    assert.equal(room({...pending,...patch}),"반품 수량 확인 필요");
+  console.log("PASS recent stock preserves posted trade dates and distinguishes returns from physical movement times");
   const options={...scope,stock:"w",date:"2026-12-23"};
   const allowed=(patch={},selection={},extra=[],changes={},prior=original)=>{
     const source={...original,...patch};
@@ -6557,6 +6590,8 @@ import {recentStockRows,recentStockSelection,recentStockTerms} from "../static/e
     return recentStockTerms(rows,fresh,{...options,...selection},new Map([["e",prior]])).size;
   };
   assert.equal(allowed(),1);
+  const invalidDay={...original,trade_date:"2026-02-29"};
+  assert.equal(allowed(invalidDay,{},[],{},invalidDay),0);
   for(const patch of [{tax:897,gross:9780},{gross:9778},{state:"draft"},{balju_order:"o"},{movement_id:"m"},
       {reversal_id:"r"},{manual_stock_id:"b"},{decision_id:"b"},{kind:"purchase"},{cost_type:"fee"}])
     assert.equal(allowed(patch),0);
