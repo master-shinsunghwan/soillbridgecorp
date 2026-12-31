@@ -229,7 +229,66 @@ class SlipKeyboardTests(unittest.TestCase):
             expect(code).to_have_value("")
             page.locator("#slipSearch [type=reset]").click()
             expect(direction).to_have_value("")
+            self.check_date_picker(page)
             browser.close()
+
+    def check_date_picker(self, page):
+        from playwright.sync_api import expect
+
+        page.evaluate("""async () => {
+          const {findJournalDate,daybook} = await import("/desktop.js");
+          const date = "2026-12-23";
+          const entry = {id:7, serial:"7", kind:"income", state:"posted", gross:1100, tax:100,
+            reference:"TX-02", book:"현금", memo:"시험", quantity:1, price:1000, reversal_id:8, trade_date:date};
+          const rows = [-1, 1].map(factor => ({id:7, factor, effective_on:date}));
+          const db = {asOf:date, actor:"example", permissions:[], parties:[],
+            finance:{products:[], books:[], entries:[entry], activity:rows}};
+          const view = {id:7, factor:-1, from:date, to:date, period:"2", query:"시험", filters:{}};
+          document.body.innerHTML='<div id="tree"></div><div id="clock"></div><div id="daybook"></div>';
+          const render = () => daybook(db,view,render);
+          render();
+          window.pickLedgerDate = () => {
+            const show = () => {
+              document.body.innerHTML='<button data-fin="findDate">날짜</button><div id="finList">' +
+                '<table><tr class="selected" tabindex="0"><td>취소</td></tr></table>' +
+                '<div class="cards"><button class="active">취소</button></div></div>';
+            };
+            show();
+            findJournalDate({id:7, factor:-1, from:date, to:date}, rows, show, "거래처원장");
+          };
+        }""")
+        popup = page.locator("#dayPicker[open]")
+        page.locator("#dayPick").click()
+        expect(popup.get_by_role("status")).to_contain_text("검색 조건을 초기화")
+        end = popup.locator("[name=end]")
+        end.fill("2026-12-22")
+        popup.locator("[type=submit]").click()
+        expect(end).to_be_focused()
+        expect(end).to_have_attribute("aria-invalid", "true")
+        end.fill("2026-12-24")
+        expect(end).not_to_have_attribute("aria-invalid", "true")
+        popup.locator("[type=submit]").click()
+        expect(page.locator("#dayList tr.selected")).to_be_focused()
+        expect(page.locator("#dayList tr.selected")).to_contain_text("취소")
+        date_input = page.locator("#dayTo")
+        date_input.focus()
+        date_input.fill("2026-12-22")
+        expect(date_input).to_be_focused()
+        expect(page.locator("#dayList tr.selected")).to_have_count(0)
+        date_input.fill("2026-12-23")
+        expect(date_input).to_be_focused()
+        expect(page.locator("#dayList tr.selected")).to_contain_text("취소")
+        page.locator("#dayPick").click()
+        popup.locator("[name=start]").fill("2026-12-24")
+        end.fill("2026-12-24")
+        popup.locator("[type=submit]").click()
+        expect(page.locator("#dayPick")).to_be_focused()
+        for width, selector in ((1280, "tr.selected"), (320, ".cards .active")):
+            page.set_viewport_size({"width": width, "height": 700})
+            page.evaluate("pickLedgerDate()")
+            expect(popup.locator("[data-date]")).to_be_focused()
+            page.keyboard.press("Enter")
+            expect(page.locator("#finList " + selector)).to_be_focused()
 
 
 if __name__ == "__main__":

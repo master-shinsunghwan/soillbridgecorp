@@ -4595,17 +4595,37 @@ export function findJournalDate(v,source,apply,scope=""){
     };
     modal.querySelector("[role=status]").textContent+=" ↑↓ 이동 · Home 최신 · End 가장 오래된 날 · Enter 선택";
   }
+  const hint=modal.querySelector("[role=status]");
+  if(!scope&&(v.query||Object.values(v.filters||{}).some(Boolean)))hint.textContent+=" · 조회하면 검색 조건을 초기화합니다.";
+  const instruction=hint.textContent;
+  form.addEventListener("input",()=>{
+    if(f.end.hasAttribute("aria-invalid")){
+      f.end.removeAttribute("aria-invalid");
+      hint.textContent=instruction;
+    }
+  });
   function choose(from,to,period){
-    if(from&&to&&from>to){modal.querySelector("[role=status]").textContent="종료일이 시작일보다 빠릅니다.";return;}
+    if(from&&to&&from>to){
+      hint.textContent="종료일이 시작일보다 빠릅니다.";
+      f.end.setAttribute("aria-invalid","true");
+      f.end.focus();
+      return;
+    }
     modal.close();
     const selected=journalDateTarget(source,current,from,to);
     Object.assign(v,{from,to,scroll:0,query:"",filters:{},id:selected?.id??null,factor:selected?.factor});
     if(!scope)v.period=period;
     apply();
+    // Applying a date replaces the dialog opener and both lists. Keep arrow
+    // navigation on the rendered row (a card on narrow ledgers).
     const target=$(listId);
-    if(selected&&target&&v.id===selected.id&&v.factor===selected.factor){
+    const row=target&&selectedLedgerRow(target);
+    if(row&&(!selected||v.id===selected.id&&v.factor===selected.factor)){
+      row.focus({preventScroll:true});
       alignLedgerSelection(target);
       v.scroll=target.scrollTop;
+    }else{
+      (scope?document.querySelector('[data-fin="findDate"]'):$("dayPick"))?.focus();
     }
   }
   form.onclick=e=>{
@@ -6648,7 +6668,7 @@ export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,
     if(!splits.has(r))splits.set(r,journalSides(r));
     return splits.get(r);
   };
-  area.innerHTML=`<div class="journalBar"><strong><button id="dayPick" aria-haspopup="dialog" aria-keyshortcuts="F11" title="자료일자 찾기 (F11)">${["오늘 거래내역","일일 거래내역","기간 거래내역"][v.period]} ▾</button></strong>
+  area.innerHTML=`<div class="journalBar"><strong><button id="dayPick" aria-haspopup="dialog" aria-keyshortcuts="F11" title="자료일자 찾기 (F11)"></button></strong>
     <input type="date" aria-label="시작일" id="dayFrom" value="${esc(v.from)}"><input type="date" aria-label="종료일" id="dayTo" value="${esc(v.to)}">
     <button id="dayAll">전체 기간</button><button id="dayToday">오늘</button><button id="dayReload">조회</button>
     <input type="search" id="daySearch" placeholder="거래·비고·주문행${currentSpecs.size?"·현재 규격":""} 검색 (/)" title="공백으로 구분하면 같은 행의 검색어를 함께 찾습니다. 품목 메모, 적용한 전용 별칭과 발주모아 주문번호·주문행 고유번호도 검색합니다." aria-label="거래 검색" aria-keyshortcuts="/" value="${esc(v.query)}">
@@ -6760,7 +6780,17 @@ export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,
       if(firstBook&&["income","expense"].includes(button.dataset.kind))firstBook.focus();
     };
   }
-  $("tree").querySelector("button.active")?.setAttribute("title","목록에서 F5 후 Tab으로 장부 검색 · F2 또는 Insert 선택 행으로 이동");
+  function syncPeriodLabel(){
+    const label=["오늘 거래내역","일일 거래내역","기간 거래내역"][v.period];
+    $("dayPick").textContent=label+" ▾";
+    for(const button of $("tree").querySelectorAll('[data-route="journal"][data-task="date"]')){
+      const current=button.dataset.value===v.period;
+      button.classList.toggle("active",current);
+      if(current)button.title="목록에서 F5 후 Tab으로 장부 검색 · F2 또는 Insert 선택 행으로 이동";
+      else button.removeAttribute("title");
+    }
+  }
+  syncPeriodLabel();
   $("dayOrder").value=v.order||"";
   $("dayOrder").onchange=e=>{v.order=e.target.value;redisplaySelection();};
   let checked=new Set(),reviewChecks=false,pendingChecks=null;
@@ -7143,7 +7173,9 @@ export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,
   function redisplaySelection(){
     display(false,ledgerSelectionTop(list)??0);
   }
+  let invalidPeriodSelection=null;
   function display(searchChanged=false,anchor){
+    if(searchChanged)invalidPeriodSelection=null;
     const q=v.query.trim();
     const exactFilter=slipSearchTokens(q).some(exactDayToken);
     const headers=v.split?splitHeaders:tradeHeaders;
@@ -7223,6 +7255,12 @@ export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,
     }
     syncChecks();
     const exact=searchChanged===true?ledgerReferenceIndex(listRows,q):-1;
+    if(invalidPeriodSelection&&!(v.from&&v.to&&v.from>v.to)){
+      // Restore only a still-visible line on the same side of a reversal.
+      const {id,factor}=invalidPeriodSelection;
+      invalidPeriodSelection=null;
+      if(!v.id&&listRows.some(r=>rowContains(r,id,factor)))Object.assign(v,{id,factor});
+    }
     const index=exact>=0?exact:Math.max(0,listRows.findIndex(r=>rowContains(r,v.id,v.factor)));
     const back=v.returnJournalLine;
     delete v.returnJournalLine;
@@ -7239,16 +7277,33 @@ export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,
     v.itemView=!v.itemView;
     redisplaySelection();
   };
-  $("dayFrom").onchange=e=>{
-    if(e.target.validity.badInput)return;
-    v.from=e.target.value;
-    if(v.period!=="2"){v.period="1";v.to=v.from;}
-    navigate("journal");
-  };
-  $("dayTo").onchange=e=>{
-    if(e.target.validity.badInput)return;
-    v.to=e.target.value;v.period="2";navigate("journal");
-  };
+  function changeJournalDate(e){
+    // Native date controls fire change while stepping a segment with arrows.
+    // Replacing the toolbar here loses that segment and interrupts keyboard input.
+    const input=e.target;
+    if(input.validity.badInput)return;
+    const before=journalCheckScope(v);
+    if(input===$("dayFrom")){
+      v.from=input.value;
+      if(v.period!=="2"){
+        v.period="1";
+        v.to=v.from;
+        $("dayTo").value=v.to;
+      }
+    }else{
+      v.to=input.value;
+      v.period="2";
+    }
+    if(v.from&&v.to&&v.from>v.to&&v.id)invalidPeriodSelection={id:v.id,factor:v.factor};
+    if(before!==journalCheckScope(v)){
+      checked.clear();
+      pendingChecks=null;
+      reviewChecks=false;
+    }
+    syncPeriodLabel();
+    redisplaySelection();
+  }
+  $("dayFrom").onchange=$("dayTo").onchange=changeJournalDate;
   $("dayMode").onclick=()=>switchJournalView(!v.split);
   $("daySearch").title+=" · 거래일:20261201 반영일:2026-12-02 품목코드:A-028 장부번호:101 (조회 기간 내 같은 행)";
   $("daySearch").title+=" · 수량:2 단가:1,000 공급가:2000 세액:200 합계:2200 (품목 행 기준, 취소도 원금액)";
