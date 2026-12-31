@@ -1323,7 +1323,37 @@ import {allocationDecisionText,allocationScopeText,allocationBreakdown,groupAmou
   assert.match(allocationScopeText(group),/2건\(5,500원\)/);
   assert.equal(allocationDecisionText(group.slice(1),"b"),"");
 }
-import {decisionSelection,draftDecisionIncludes,submitLedgerAction,settlementHistory,movementDraftResult,manualDraftResult} from "../static/erp/ledger.js";
+import {decisionSelection,draftDecisionIncludes,submitLedgerAction,settlementHistory,movementDraftResult,manualDraftResult,manualDecisionResult} from "../static/erp/ledger.js";
+{
+  const reviewed=["A","B"].map((id,i)=>({id,manual_group:"A",manual_count:i?null:2,serial:i+1,
+    state:"draft",kind:"purchase",party_id:"P",author:3,trade_date:"2026-12-22",sku_id:"S"+i,
+    memo:"item",price:1000,tax:100,quantity:1,gross:1100,manual_stock_id:"W"}));
+  const posted=reviewed.map((e,i)=>({...e,state:"posted",decision_id:"P"+i,reviewer:4}));
+  const reversed=posted.map((e,i)=>({...e,reversal_id:"R"+i,reversed_by:4,reversed_on:"2026-12-24",reason:"정정"}));
+  for(const reverse of [false,true]){
+    const data={manualGroup:"A",manualTotal:2200,actor:4,manualLines:reviewed.map(({id})=>({id})),
+      request:reverse?"R0":"P0",op:reverse?"reverse":"post",date:"2026-12-24",reason:"정정"};
+    const rows=reverse?reversed:posted;
+    const activity=posted.map(e=>({id:e.id,factor:1}));
+    if(reverse)activity.push(...posted.map(e=>({id:e.id,factor:-1})));
+    const run=(patch={},ack={saved:true,count:2},entries=[{...rows[1],...patch},rows[0]],records=activity,change={})=>
+      manualDecisionResult({finance:{entries,activity:records}},{...data,...change},ack,reverse?posted:reviewed);
+    assert.equal(run().ok,true);
+    assert.match(run({},{duplicate:true}).message,/추가 처리 없음/);
+    for(const ack of [{saved:true,count:1},{duplicate:true,count:1},{saved:true},{}])
+      assert.equal(run({},ack).ok,false);
+    for(const patch of [{state:"draft"},{manual_group:"Z"},{serial:4},{gross:1200},{tax:200},
+        {manual_stock_id:"W2"},{sku_id:"X"},{party_id:"Q"},{movement_id:"M"},{balju_order:"Y"},
+        {decision_id:"P0"},...(reverse?[{reversal_id:"R0"},{reason:"다른 사유"},{reversed_by:5},
+        {reversed_on:"2026-12-23"}]:[{reviewer:1},{reversal_id:"R1"}])])
+      assert.equal(run(patch).ok,false);
+    assert.equal(run({},undefined,[rows[0]],activity.filter(e=>e.id==="A")).ok,false);
+    assert.equal(run({},undefined,rows,activity.slice(1)).ok,false);
+    for(const change of [{manualTotal:1200},{request:"X"},{manualLines:[{id:"B"},{id:"A"}]}])
+      assert.equal(run({},undefined,rows,activity,change).ok,false);
+  }
+  console.log("PASS manual decisions verify reviewed lines, action IDs, journal effects and counts");
+}
 {
   const first={sku:"S",qty:3,price:2961,tax:897,memo:" 첫째 "};
   const last={sku:"T",qty:10,price:1000,tax:1000,manualStock:"W",memo:"둘째"};

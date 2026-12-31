@@ -8261,6 +8261,46 @@ export function movementDraftResult(snapshot,data,source,duplicate=false){
   return {ok:true,message:prefix+counts+(duplicate?" 확인 · 추가 저장 없음":" 저장 완료")+" · 장부 확정 전"};
 }
 
+function manualCountMatches(result,count){
+  if(result?.duplicate===true)return result.count===undefined||result.count===count;
+  return result?.saved===true&&result.count===count;
+}
+
+// A decision's first action uses the request ID. Each additional item has
+// its own action ID and journal entry, including a separate reversal if cancelled.
+export function manualDecisionResult(snapshot,data,result,reviewed){
+  const reverse=data.op==="reverse",action=reverse?"취소":"확정";
+  const unknown={ok:false,message:"전표 "+action+" 결과 미확인 · 다시 처리하기 전에 장부에서 전체 품목을 확인하세요."};
+  const count=data.manualLines?.length;
+  if(!data.request||!data.actor||!data.manualGroup||(!reverse&&data.op!=="post")||
+      !Array.isArray(reviewed)||count!==reviewed.length||count<2||count>10||
+      !manualCountMatches(result,count)||!snapshot?.finance)return unknown;
+  const index=journalEntryIndex(snapshot.finance);
+  if(!index||snapshot.finance.entries.filter(r=>r.manual_group===data.manualGroup).length!==count)return unknown;
+  const decisions=new Set();
+  let total=0;
+  for(const [i,before] of reviewed.entries()){
+    const row=index.get(before.id);
+    if(!row||data.manualLines[i]?.id!==before.id||row.manual_group!==data.manualGroup||
+        (i===0&&(row.id!==data.manualGroup||row.manual_count!==count))||
+        before.state!==(reverse?"posted":"draft")||before.reversal_id||row.state!=="posted"||
+        !sameVoucherFields(before,row)||row.balju_line||row.balju_order||row.balju_link||row.movement_id||
+        ["serial","author","memo","manual_group","manual_count","voucher_count"].some(k=>row[k]!==before[k]))
+      return unknown;
+    const decision=reverse?row.reversal_id:row.decision_id;
+    if(!decision||decisions.has(decision)||(!i&&decision!==data.request))return unknown;
+    decisions.add(decision);
+    if(reverse){
+      if(!before.decision_id||row.decision_id!==before.decision_id||row.reversed_by!==data.actor||
+          row.reversed_on!==data.date||row.reason!==data.reason?.trim())return unknown;
+    }else if(row.reversal_id||row.reviewer!==data.actor)return unknown;
+    total+=row.gross;
+  }
+  if(total!==data.manualTotal)return unknown;
+  return {ok:true,message:result.duplicate===true?
+    "기존 요청 · "+count+"개 품목 "+action+" 확인 · 추가 처리 없음":null};
+}
+
 // A multi-item request creates one ledger row per item, even for one voucher.
 // The request ID is the group key. References only identify positions inside it.
 export function manualDraftResult(snapshot,data,result){
@@ -8269,8 +8309,8 @@ export function manualDraftResult(snapshot,data,result){
   const unknown={ok:false,message:(retry?"기존 요청 · ":"")+"품목 대조 미완료 · 다시 입력하기 전에 장부에서 전표번호와 품목을 확인하세요."};
   const entries=snapshot?.finance?.entries;
   if(!data.request||!data.party||!data.actor||!data.reference?.trim()||!trades.includes(data.kind)||
-      count<2||count>10||!uniqueEntryIds(entries)||(!retry&&result?.saved!==true)||
-      ((!retry||result.count!==undefined)&&result.count!==count))return unknown;
+      count<2||count>10||!uniqueEntryIds(entries)||
+      !manualCountMatches(result,count))return unknown;
   const group=entries.filter(row=>row.manual_group===data.request);
   const byRef=new Map(group.map(row=>[row.reference,row]));
   if(group.length!==count||byRef.size!==count)return unknown;
@@ -18022,7 +18062,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     const prior=rejectedDays.get(form.elements.date);
     return prior&&prior.base===periods?prior.periods:periods;
   }
-  const draftMovements=new WeakMap();
+  const draftMovements=new WeakMap(),manualReviews=new WeakMap();
   const uncertainDrafts=new WeakMap(),selectedMemos=new WeakMap();
   // Single-line slips can recheck the exact phrase at save, even after a cancelled search.
   function selectMemoSource(memo,db,source){
@@ -20619,6 +20659,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     })));
     payload={op,request:requestKey(),actor:db.actor,manualGroup:head.id,manualTotal:Number(total),
       manualLines:group.map(e=>({id:e.id}))};
+    if(op==="post"||op==="reverse")manualReviews.set(payload,group);
     $("moneyTitle").textContent=kinds[head.kind]+" · "+action;
     $("moneyFields").innerHTML=`<p>${esc(head.trade_date)} · ${esc(head.party)} · ${esc(head.party_code)}</p>
       <div class="manualReview">${group.map((e,i)=>`<section>
@@ -24162,8 +24203,10 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     const linkedDraft=data.op==="draft"&&data.movement&&["sale","sale_return"].includes(data.kind);
     const movement=linkedDraft&&draftMovements.get(payload);
     const manualBatch=data.op==="draft"&&Array.isArray(data.extraItems);
-    const verifyDraft=linkedDraft||manualBatch;
-    let draftResult;
+    const manualDecision=data.manualGroup&&["post","reverse"].includes(data.op);
+    const reviewed=manualDecision&&manualReviews.get(payload);
+    const verifyResult=linkedDraft||manualBatch||manualDecision;
+    let acknowledgement;
     let previousLedger=null;
     if(!view.journalEntry&&area.getClientRects().length){
       if(data.op==="draft")previousLedger=filteredLedgerSnapshot();
@@ -24194,7 +24237,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
           }
         }
         const result=await submitLedgerAction(api,data,savedSelection);
-        if(verifyDraft)draftResult=result;
+        if(verifyResult)acknowledgement=result;
         if(data.op==="voucher_settlement"&&result.duplicate){
           $("moneyError").textContent="이미 처리한 결제 요청입니다. 장부에서 현재 전표 상태를 확인하세요.";
           showChangedDecision({changedEntry:data.request,uncertainDecision:data.op,duplicate:true,message:$("moneyError").textContent});
@@ -24222,14 +24265,16 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       }
       // Never substitute a different voucher or replace the ledger with a partial response.
       let receipt;
-      if(!verifyDraft)selectSaved();
-      const refreshed=verifyDraft?await refresh("저장 응답 수신 · 재입력 전 장부를 확인하세요.","snapshot",snapshot=>{
-        receipt=manualBatch?manualDraftResult(snapshot,data,draftResult):
-          movementDraftResult(snapshot,data,movement,draftResult.duplicate===true);
+      if(!verifyResult)selectSaved();
+      const pending=manualDecision?"처리 응답 수신 · 재처리 전 장부를 확인하세요.":"저장 응답 수신 · 재입력 전 장부를 확인하세요.";
+      const refreshed=verifyResult?await refresh(pending,"snapshot",snapshot=>{
+        receipt=manualDecision?manualDecisionResult(snapshot,data,acknowledgement,reviewed):
+          manualBatch?manualDraftResult(snapshot,data,acknowledgement):
+          movementDraftResult(snapshot,data,movement,acknowledgement.duplicate===true);
         if(receipt.ok&&view===savedView)selectSaved();
         return receipt.ok;
       }):await refresh(next);
-      if(verifyDraft){
+      if(verifyResult){
         if(!receipt||receipt.ok&&!refreshed)return;
         const notice=$("notice");
         notice.classList.toggle("success",receipt.ok);
