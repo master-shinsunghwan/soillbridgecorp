@@ -113,6 +113,16 @@ export function manualPriceModes(entries,{kind,party_id,trade_date}){
   return modes;
 }
 
+// A lookup may stay open across an asynchronous source check. Never
+// retarget it by SKU alone, including after a sort or warehouse change.
+export function manualPriceTarget(lines,current,index){
+  const line=lines[index];
+  if(!line?.sku||!lines[current])return;
+  const {sku,qty,manualStock,price,tax}=line;
+  return {sku,qty,matches:(rows,active)=>active===current&&rows[index]===line&&
+    line.sku===sku&&line.manualStock===manualStock&&line.qty===qty&&line.price===price&&line.tax===tax};
+}
+
 function latestPrice(entries,scope){
   let best;
   for(const e of entries){
@@ -656,7 +666,7 @@ export function recentPriceColumns(compare){
     ["qty","수량"],["price","단가"],["tax","세액"],["action",compare?"조회":"적용"]];
 }
 
-function chooseRecentPrice(allRows,product,form,actor,rememberTerms,marked,{returnNote,priceIssue,refreshed,lineContext},checkPrice){
+function chooseRecentPrice(allRows,product,form,actor,rememberTerms,marked,{returnNote,priceIssue,refreshed,lineContext,target},checkPrice){
   const rows=allRows.filter(r=>r.party_id===form.elements.party.value);
   const previous=document.getElementById("recentPrice");
   if(!allRows.length||previous?.open)return;
@@ -770,7 +780,7 @@ function chooseRecentPrice(allRows,product,form,actor,rememberTerms,marked,{retu
     if(priceOnly()){
       const preview=document.createElement("small");
       preview.id="recentSupply-"+tr.sectionRowIndex;
-      preview.textContent=recentSupplyPreview(form.elements.qty.value,source.price);
+      preview.textContent=recentSupplyPreview(target?target.qty:form.elements.qty.value,source.price);
       cells.voucher.append(document.createElement("br"),preview);
       use.setAttribute("aria-describedby",preview.id);
     }
@@ -778,11 +788,15 @@ function chooseRecentPrice(allRows,product,form,actor,rememberTerms,marked,{retu
     use.setAttribute("aria-label",voucher+(priceOnly()?" 단가만 적용":" 수량과 단가 적용"));
     cells.action.append(use);
     const apply=async()=>{
-      if(!modal.open||book.value==="all"||!await checkPrice(use,source,false,status))return;
+      if(!modal.open||book.value==="all"||!await checkPrice(use,source,false,status,null,target?.sku))return;
+      if(!modal.open||book.value==="all"||!use.isConnected)return;
       const f=form.elements;
       if(f.qty.readOnly||f.price.readOnly||!samePriceScope(source,{
-          kind:f.kind.value,party_id:f.party.value,sku_id:f.sku.value,trade_date:f.date.value
-        }))return;
+          kind:f.kind.value,party_id:f.party.value,sku_id:target?.sku??f.sku.value,trade_date:priceCutoff(f.date)
+        })||target&&!target.activate()){
+        status.textContent="입력 중인 거래가 변경되었습니다. 품목을 다시 선택하세요.";
+        return;
+      }
       if(!priceOnly())f.qty.value=source.quantity;
       f.price.value=source.price;
       rememberTerms(!priceOnly(),null,source.id);
@@ -16891,7 +16905,7 @@ function bindItemTax(form,note,taxFreeItems,verifyTax,currentIndex=()=>0,skuAt){
   return {updateItemTax,checkTaxItems,deferTaxReview,finishTaxReview};
 }
 
-function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,{inspectHistory,comparePrices,linkData,linkedReturnNote,priceContext,entryOffers},focusSlipField,copyExtras,refreshInput,verifyPrice,verifyTax,finishAmount){
+function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,{inspectHistory,inspectPrices,linkData,linkedReturnNote,priceContext,entryOffers},focusSlipField,copyExtras,refreshInput,verifyPrice,verifyTax,finishAmount){
   const hasExemptTax=row=>taxFreeItems.has(row.sku)&&/^\d{1,12}$/.test(row.tax)&&Number(row.tax)>0;
   let catalog,lineSpecs;
   // The link lookup can refresh while a different line is being edited.
@@ -17030,16 +17044,24 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,{i
     const index=Number(button.dataset.linePrice);
     const sku=lines[index]?.sku,mode=pricedItems().get(sku);
     if(!mode)return;
-    // Looking at another book must not commit the amount or switch the
-    // editing row, even when the focused row is elsewhere in the list.
-    if(mode==="compare")return comparePrices(sku,index);
+    if(mode==="compare")return inspectPrices(sku,index);
     if(!canLeaveManualLine())return;
-    if(index!==current){
-      lines[current]=read();
-      edit(index);
-    }
-    f.price.focus();
-    form.querySelector("#priceInfo:not([hidden]) #lookupRecentPrice")?.click();
+    // Keep the editor on its original line until an explicit, validated
+    // application. Two items can share a SKU in different warehouses.
+    const target=manualPriceTarget(lines,current,index);
+    if(!target)return;
+    inspectPrices(sku,index,{
+      sku,qty:target.qty,
+      activate(){
+        if(save.disabled||!target.matches(lines,current))return false;
+        if(index!==current){
+          if(manualLineBlocker(f))return false;
+          lines[current]=read();
+          edit(index);
+        }
+        return f.sku.value===sku;
+      }
+    });
   }
   function manualActionTitle(row){
     return [row.querySelector("strong").textContent,row.querySelector("[data-line-spec]")?.textContent,
@@ -22661,9 +22683,9 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       return true;
     }
 
-    function checkPrice(button,row,latest=false,status=null,extraCheck=null){
+    function checkPrice(button,row,latest=false,status=null,extraCheck=null,sku=null){
       const f=form.elements;
-      const scope={party_id:f.party.value,sku_id:f.sku.value,kind:f.kind.value,trade_date:priceCutoff(f.date)};
+      const scope={party_id:f.party.value,sku_id:sku??f.sku.value,kind:f.kind.value,trade_date:priceCutoff(f.date)};
       const periods=db.finance.closedPeriods;
       return verifyPrice(button,fresh=>{
         const error=priceSourceError(db,fresh,row,scope,latest)||extraCheck?.(fresh);
@@ -22716,7 +22738,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         privateSelection={party,kind,...privateEntryOffers(historyDb,party,kind)};
       return privateSelection;
     }
-    if($("addManualItem"))batch=manualItemEditor(form,products,payload,historyDb,terms,taxFreeItems,priceEntries,{inspectHistory,comparePrices,linkData,linkedReturnNote,priceContext,entryOffers},focusSlipField,
+    if($("addManualItem"))batch=manualItemEditor(form,products,payload,historyDb,terms,taxFreeItems,priceEntries,{inspectHistory,inspectPrices,linkData,linkedReturnNote,priceContext,entryOffers},focusSlipField,
       multiCopy?statementCopy.slice(1):[],refreshInput,verifyPrice,verifyTax,finishAmount);
     if(batch||singleReview||copying){
       // Single copies, including cash and charges, have no multi-line editor.
@@ -22743,16 +22765,16 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       return row=>data===db?priceReturnNote(row,returned.get(row?.id)):
         data&&row?latestReturns().price(row):"";
     }
-    function comparePrices(sku,index){
+    function inspectPrices(sku,index,target){
       const {party,kind,date}=form.elements;
       const scope={party_id:party.value,kind:kind.value,trade_date:priceCutoff(date),sku_id:sku};
       const issue=historyMismatch(party.value,sku,kind.value);
       if(issue){$("moneyError").textContent=issue;return;}
       const rows=recentPrices(priceEntries.values(),scope,true);
-      if(!rows.length||rows.some(r=>r.party_id===party.value))return;
+      if(!rows.length||!target&&rows.some(r=>r.party_id===party.value))return;
       const data=historyDb!==db||reloadLinks&&!reloadLinks.hidden?linkData(party.value,sku):historyDb;
       chooseRecentPrice(rows,products.get(sku),form,db.actor,rememberTerms,taxFreeItems.has(sku),
-        {returnNote:priceReturnFor(data),priceIssue,refreshed:data&&data!==historyDb,lineContext:batch.lookupContext(sku,index)},checkPrice);
+        {returnNote:priceReturnFor(data),priceIssue,refreshed:data&&data!==historyDb,lineContext:batch.lookupContext(sku,index),target},checkPrice);
     }
     function inspectHistory(product,index){
       const {party,kind,date}=form.elements;

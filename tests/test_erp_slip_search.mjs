@@ -11077,7 +11077,27 @@ import {privateEntryOffers} from "../static/erp/ledger.js";
   console.log("PASS single, bulk and preview reject ambiguous private terms without dropping unrelated products");
 }
 
-import {filterRecentPrices,recentVoucherLabel,recentSupplyPreview,recentBookKey,recentBookScope,recentPriceColumns,manualPriceModes} from "../static/erp/ledger.js";
+import {filterRecentPrices,recentVoucherLabel,recentSupplyPreview,recentBookKey,recentBookScope,recentPriceColumns,manualPriceModes,manualPriceTarget} from "../static/erp/ledger.js";
+{
+  const edited={sku:"LID",manualStock:"main",qty:"7",price:"3200",tax:"2240"};
+  const focused={...edited,manualStock:"second",qty:"2",price:"2961",tax:"588"};
+  const lines=[edited,focused];
+  const target=manualPriceTarget(lines,0,1);
+  assert.equal(target.qty,"2");
+  assert.equal(target.matches(lines,0),true);
+  assert.equal(target.matches(lines,1),false);
+  assert.equal(target.matches([focused,edited],0),false);
+  assert.equal(target.matches([edited,{...focused}],0),false);
+  for(const [field,value] of Object.entries({sku:"PAN",manualStock:"main",qty:"1",price:"3200",tax:"592"})){
+    const old=focused[field];
+    focused[field]=value;
+    assert.equal(target.matches(lines,0),false);
+    focused[field]=old;
+  }
+  assert.equal(manualPriceTarget(lines,0,2),undefined);
+  assert.equal(manualPriceTarget([{}],0,0),undefined);
+  console.log("PASS recent price application stays bound to the focused draft line and warehouse");
+}
 {
   const labels=compare=>recentPriceColumns(compare).map(([key,title])=>title);
   assert.deepEqual(labels(false),["일자","전표번호","수량","단가","세액","적용"]);
