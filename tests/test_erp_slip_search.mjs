@@ -1298,6 +1298,23 @@ import {plannedTrade,selectedReturn,tradeTarget,returnSource,returnReferenceLook
   assert.equal(selectedReturn([rest],sale,{lines:[sale,sibling]}),"sale_return");
   assert.equal(selectedReturn([],sale,{lines:[sale,{...sibling,movement_id:"ship"}]}),undefined);
   console.log("PASS selected return for a posted trade rejects linked, exhausted, incomplete or reversed sources");
+  for(const [kind,cost_type] of [["sale","fee"],["purchase","shipping"]]){
+    const base={...sale,kind,cost_type,quantity:1,price:2961,tax:296,gross:3257,reference:"A"};
+    const back={target_id:base.id,kind:kind+"_return",quantity:1,state:"draft"};
+    assert.equal(selectedReturn([base],base),kind+"_return");
+    assert.equal(selectedReturn([base,back],base),undefined);
+    assert.equal(selectedReturn([base,{...back,quantity:0}],base),undefined);
+    assert.equal(selectedReturn([base,{...back,state:"posted"}],base),undefined);
+    assert.equal(selectedReturn([base,{...back,state:"posted",reversal_id:"undo"}],base),kind+"_return");
+    assert.equal(selectedReturn([base,{...back,state:"discarded"}],base),kind+"_return");
+    for(const change of [{sku_id:"item"},{quantity:2},{price:2960},{tax:295},{manual_group:"m"},
+       {booking_batch:"b"},{freight_key:"f"},{reviewed_freight:3257},{source_shipped:"2026-12-25"},
+       {original_booking:{}},{balju_link:"l"},{manual_stock_id:"stock"},{book_id:"cash"},{movement_id:"m"},
+       {state:"draft"},{factor:-1},{reversal_id:"undo"},{cost_type:"unknown"},{reference:""}])
+      assert.equal(selectedReturn([],{...base,...change}),undefined);
+    assert.equal(selectedReturn([],base,{lines:[base]}),undefined);
+  }
+  console.log("PASS journal accepts only verified standalone charges with no active credit");
 }
 import {statementPriorBalance,statementPrintError} from "../static/erp/reports.js";
 {
@@ -4954,6 +4971,9 @@ import {returnBalanceText,returnRemainderText,originalReturns,originalReturnHist
       assert.ok(amount.total.includes((undo?"+":"-")+"3,257원"));
       assert.ok(amount.detail.startsWith(name+" · 공급가액 "));
       assert.doesNotMatch(amount.detail,/수량|3,260/);
+      assert.deepEqual(returnImpactHTML(kind+"_return",3257n,296n,undo,1n,"",original),amount);
+      for(const [gross,tax,qty] of [[3260n,296n,1n],[3257n,299n,1n],[3257n,296n,2n],[3257n,296n,"1"]])
+        assert.match(returnImpactHTML(kind+"_return",gross,tax,undo,qty,"",original).detail,/확인 필요/);
     }
   }
   console.log("PASS single-charge returns use the exact original amount without merchandise counts");

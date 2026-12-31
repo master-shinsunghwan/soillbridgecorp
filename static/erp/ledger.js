@@ -1344,7 +1344,8 @@ export function returnImpactHTML(kind,gross,tax,undo=false,quantity,unit="",orig
   const impact=formatReturnImpact(kind,gross,tax,undo,original?.cost_type?null:quantity,esc(unit),text=>amountHTML(text,true));
   if(impact&&original?.cost_type){
     const charge=returnCharge(original);
-    const exact=charge&&original.kind+"_return"===kind&&quantity===1&&
+    // Live entry calculates in bigint, while saved vouchers carry integer numbers.
+    const exact=charge&&original.kind+"_return"===kind&&(quantity===1||quantity===1n)&&
       BigInt(original.gross)===BigInt(gross)&&BigInt(original.tax)===BigInt(tax);
     impact.detail=(exact?charge:"비용 원전표 확인 필요")+" · "+impact.detail;
   }
@@ -19401,7 +19402,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         else if(!r.voucher_ref)actions+=btn("reverse",group.length>1?"선택 전표 취소":"전표 취소");
         const prefix=voucher?"선택 품목 ":"";
         if(copyableSlip(r,isCash()))actions=btn("copySlip",voucher?"선택 품목 복사":"전표 복사")+btn("favorite",prefix+"즐겨찾기 등록")+actions;
-        if(eligible(r))actions+=btn("credit",prefix+"반품 감액");
+        if(eligible(r))actions+=btn("credit",prefix+(returnCharge(r)||"반품")+" 감액");
         if(!invalidBooking(r)){
           const full=plannedTrade(r)||voucher&&voucher.remaining>0n&&wholeGroup(group,"posted");
           if(full)actions+=btn("voucherSettle","전표 전체 "+settlementName(r),true);
@@ -21632,7 +21633,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     } else if(draft){
       if(!needsBook&&!db.parties.length)return missingSource("거래처를 먼저 추가하세요.");
       const kindOptions=quickChoices.length?quickChoices.map(k=>[k,tradeNumber(k)+". "+kinds[k]]):
-        choices.map(k=>[k,kinds[k]]);
+        choices.map(k=>[k,chargeReturn?(k==="sale_return"?"반입":"반출")+" · "+chargeReturn+" 감액":kinds[k]]);
       const accountHint=direct&&needsBook&&op==="add"?
         '<small data-cash-account aria-live="polite"></small><small data-cash-retained role="status" class="baljuWarning" hidden></small>':
         op==="credit"||manualFields&&op==="add"?'<small data-trade-account aria-live="polite"></small>':"";
@@ -21891,7 +21892,8 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
           " 전체 연결이 해제됩니다. 금액과 재고는 유지됩니다.</p>"+field("reason","해제 사유","text","",160);
       }
     }
-    $("moneyTitle").textContent=source?"발주모아 "+kinds[source.side]+" 초안":shipment?"출고에서 매출 작성":recoveries.length?"회수에서 반입 작성 · 반품 감액":draft?"수기 거래 입력":action;
+    $("moneyTitle").textContent=chargeReturn?kinds[r.kind]+" · "+chargeReturn+" 감액":
+      source?"발주모아 "+kinds[source.side]+" 초안":shipment?"출고에서 매출 작성":recoveries.length?"회수에서 반입 작성 · 반품 감액":draft?"수기 거래 입력":action;
     $("moneyFields").innerHTML=html;
     const memoButton=form.querySelector("[data-entry-memo]");
     const memoStatus=form.querySelector("[data-entry-memo-status]");
@@ -23627,7 +23629,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
             title.append(account);
           }
         }
-      }else if(view.journalEntry&&!copying&&!quickDay&&!shipment&&!recoveryId)$("moneyTitle").textContent="거래 입력 · "+kinds[form.elements.kind.value];
+      }else if(view.journalEntry&&!chargeReturn&&!copying&&!quickDay&&!shipment&&!recoveryId)$("moneyTitle").textContent="거래 입력 · "+kinds[form.elements.kind.value];
       if(partyHint){
         const field=form.elements.party;
         const label=field.value?field.selectedOptions[0].text:form.elements.costType?

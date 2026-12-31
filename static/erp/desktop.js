@@ -783,12 +783,16 @@ export function returnProgress(row,used,unit="",entries=null){
 // Orders and warehouse moves have their own lookup/recovery path.
 export function selectedReturn(entries,r,voucher=voucherDetails(entries,r)){
   if(!r?.id||!r.party_id||!["sale","purchase"].includes(r.kind)||r.factor===-1||
-      r.voucher_ref&&!voucher||r.cost_type)return;
+      r.voucher_ref&&!voucher)return;
+  if(r.cost_type&&(!r.reference||voucher||r.manual_group||r.target_id||!standaloneLine(r)||
+      r.reviewed_freight!=null||r.source_shipped||!returnCharge(r)))return;
   const linked=e=>e.state!=="posted"||e.reversal_id||e.movement_id||e.balju_order||e.balju_line||e.balju_link;
   if(linked(r)||voucher?.lines.some(linked))return;
   const kind=r.kind+"_return";
-  const used=entries.reduce((n,e)=>e.target_id===r.id&&e.kind===kind&&!e.reversal_id&&
-    ["draft","posted"].includes(e.state)?n+Number(e.quantity):n,0);
+  const active=e=>e.target_id===r.id&&e.kind===kind&&!e.reversal_id&&["draft","posted"].includes(e.state);
+  // A fee is credited as one whole amount. Any active credit reserves it.
+  if(r.cost_type)return entries.some(active)?undefined:kind;
+  const used=entries.reduce((n,e)=>active(e)?n+Number(e.quantity):n,0);
   if(r.quantity>used)return kind;
 }
 
@@ -6906,7 +6910,7 @@ export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,
       ${register?'<button type="button" data-private-slip aria-haspopup="dialog">전용품목 등록</button>':""}
       ${copyCurrent?`<button type="button" id="dayCopyCurrent" aria-haspopup="dialog" title="현재 행만 새 번호로 불러와 수정 후 초안 저장">${voucher?"선택 품목 복사":"거래 복사"}</button>`:""}
       ${canSettle?`<button id="daySettle">전표 전체 ${r.kind==="sale"?"수금":"지급"} ${fmt(singlePlan?r.remaining:voucher.remaining)}원</button>`:""}
-      ${returnKind?`<button id="dayReturn">선택 ${voucher?"품목":"전표"} ${r.kind==="sale"?"반입":"반출"}</button>`:""}
+      ${returnKind?`<button id="dayReturn">${r.cost_type?returnCharge(r)+" 감액":"선택 "+(voucher?"품목":"전표")+" "+(r.kind==="sale"?"반입":"반출")}</button>`:""}
       ${showReceipt?'<button id="dayReceipt">'+(r.settlement_group?"전표 전체 입금표":"입금표")+'</button>':""}
       ${r?'<button id="dayCheckJournal" aria-haspopup="dialog" aria-keyshortcuts="F6" title="선택 전표 분개 확인 (F6)">분개 확인</button>':""}
       ${planLabel?`<button id="dayPlan" aria-haspopup="dialog">${voucher?"선택 품목 ":""}${planLabel}</button>`:""}
