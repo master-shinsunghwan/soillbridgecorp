@@ -2094,7 +2094,65 @@ import {manualReviewTotals,quickTaxReview,quickCardRemainder,manualLineBreakdown
   console.log("PASS manual item order keeps original rows, units, stock, quotes, stable ties and missing tax apart from zero");
 }
 
-import {returnPostingIssue,quickHistoryItem,quickHistoryItemLabel,quickItemBreakdown,quickHistoryStock,quickPrivateReview,quickHistoryOrigin,quickHistoryPayment,quickHistoryError,quickReversalDate,quickHistoryMonth,quickMonthDrafts,quickHistoryPeriods,quickHistoryShifts,quickRevisionField,quickRevisionData,quickRevisionPayment,quickRevisionBalanceError,quickRevisionBookError,quickDraftReviewError,quickDiscardError,quickReviewHolds,quickReviewStops,quickHeldLine,revisionDescriptionError,reportRow} from "../static/erp/ledger.js";
+import {returnPostingIssue,quickHistoryItem,quickHistoryItemLabel,quickItemBreakdown,quickHistoryStock,quickPrivateReview,quickHistoryOrigin,quickHistoryPayment,quickHistoryError,quickReversalDate,quickHistoryMonth,quickMonthDrafts,quickHistoryPeriods,quickHistoryShifts,quickRevisionArrow,quickRevisionMatch,quickRevisionField,quickRevisionData,quickRevisionPayment,quickRevisionBalanceError,quickRevisionBookError,quickDraftReviewError,quickDiscardError,quickReviewHolds,quickReviewStops,quickHeldLine,revisionDescriptionError,reportRow} from "../static/erp/ledger.js";
+{
+  const data={request:"ab".repeat(16),replacesQuick:"old",actor:3,kind:"sale",date:"2024-02-29",
+    reference:"Q",memo:"팬",price:2961,party:"p",sku:"s",qty:3,tax:893,paymentPlan:{method:"cash",book:"B"}};
+  const row={id:"abababab-abab-abab-abab-abababababab",state:"draft",quick_entry:true,quick_editable:true,
+    author:3,kind:"sale",trade_date:data.date,party_id:"p",sku_id:"s",reference:"Q",memo:"팬",
+    quantity:3,price:2961,tax:897,gross:9780,payment_plan:data.paymentPlan};
+  const match=(...entries)=>quickRevisionMatch(entries,{data,adjusted:897,gross:9780});
+  assert.equal(match(row),row);
+  assert.equal(match(row,{id:"old",state:"discarded"}),row);
+  assert.equal(match(row,{id:"old",state:"draft"}),undefined);
+  assert.equal(match(row,{...row,id:data.request}),undefined);
+  assert.equal(match(),undefined);
+  for(const diff of [{id:"other"},{author:4},{state:"posted"},{quick_editable:false},{quick_entry:false},
+      {party_id:"other"},{book_id:"B"},{sku_id:"other"},{trade_date:"2024-02-23"},{kind:"purchase"},
+      {reference:"X"},{memo:"다름"},{price:2962,tax:894},{quantity:1},{gross:9776},{tax:893},
+      {payment_plan:{method:"cash",book:"C"}},{balju_line:"1"},{movement_id:"M"},{bank_ref:"K"},
+      {no_proof:true},{slip_note:"변경"},{copy_origin_id:"another"}])
+    assert.equal(match({...row,...diff}),undefined);
+  console.log("PASS quick replacement requires the exact reviewed draft, adjusted tax and absence of the retired source");
+}
+{
+  const numeric=name=>({name,value:"12",selectionStart:0,selectionEnd:2});
+  const fields=Object.fromEntries(["day","qty","price","tax","memo","revisionBook"].map(name=>[name,numeric(name)]));
+  const move=(name,key="ArrowRight",extra={})=>quickRevisionArrow({key,target:fields[name],...extra},fields);
+  const left=name=>move(name,"ArrowLeft");
+  assert.equal(left("day"),undefined);
+  assert.equal(move("day"),"qty");
+  assert.equal(move("qty"),"price");
+  assert.equal(left("price"),"qty");
+  assert.equal(move("price"),"tax");
+  assert.equal(move("tax"),"memo");
+  assert.equal(left("revisionBook"),"memo");
+  assert.equal(move("revisionBook"),undefined);
+  assert.equal(move("memo"),undefined);
+  fields.memo.selectionStart=2;
+  assert.equal(move("memo"),"revisionBook");
+  fields.memo.selectionStart=fields.memo.selectionEnd=0;
+  assert.equal(left("memo"),"tax");
+  fields.tax.readOnly=true;
+  assert.equal(left("memo"),"price");
+  assert.equal(move("price"),"memo");
+  fields.memo.value="?찾기";
+  assert.equal(left("memo"),undefined);
+  delete fields.qty;
+  delete fields.tax;
+  delete fields.revisionBook;
+  assert.equal(move("day"),"price");
+  assert.equal(left("price"),"day");
+  assert.equal(move("price"),"memo");
+  for(const extra of [{isComposing:true},{keyCode:229},{repeat:true},{ctrlKey:true},{altKey:true},
+      {shiftKey:true},{metaKey:true},{defaultPrevented:true},{target:numeric("price")}])
+    assert.equal(move("price","ArrowRight",extra),undefined);
+  fields.price.selectionEnd=1;
+  assert.equal(move("price"),undefined);
+  fields.price.selectionEnd=0;
+  assert.equal(left("price"),undefined);
+  console.log("PASS F9 revision arrows keep caret edits and skip absent, fixed and unsafe targets");
+}
 {
   const book={id:"b",name:"본사 금고",balance:"10000",opening_date:"2026-01-01"};
   const source={id:"s",quick_entry:true,quick_editable:true,state:"draft",author:5,kind:"sale",trade_date:"2026-12-30",
@@ -8047,7 +8105,17 @@ import {slipButtonStep} from "../static/erp/ledger.js";
   storage[favoriteKey(3,true,"4")]="second";
   assert.match(check("08").error,/04번으로 등록/);
   assert.match(check("04").error,/04번으로 등록/);
+  const rename=(value,from="4")=>historyFavoriteIssue(storage,3,true,"second",value,from);
+  assert.equal(rename("08"),null);
+  assert.match(rename("04").error,/현재 번호/);
+  assert.equal(rename("01").restore,"04");
+  assert.match(rename("08","3").error,/변경/);
+  storage[favoriteKey(3,true,"9")]="second";
+  assert.match(rename("08").error,/여러 개/);
+  assert.match(check("08").error,/여러 개/);
+  delete storage[favoriteKey(3,true,"9")];
   delete storage[favoriteKey(3,true,"4")];
+  assert.match(rename("08").error,/변경/);
   assert.equal(check("08"),null);
   console.log("PASS history rechecks the source and destination independently within one actor and book");
 }

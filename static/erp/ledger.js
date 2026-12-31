@@ -3773,16 +3773,28 @@ export function moveFavoriteSlot(storage,actor,cash,{slot,id},value){
   return {next};
 }
 
-// History offers one shortcut per source. Recheck the source as well as the
-// typed slot while another window may be registering the same slip.
-export function historyFavoriteIssue(storage,actor,cash,id,value){
-  const existing=quickFavoriteNumbers(storage,actor,cash).slots.find(slot=>
-    storage.getItem(favoriteKey(actor,cash,slot))===id);
+// The main picker can assign several numbers to one source. History can
+// safely rename a shortcut only when there is exactly one for that voucher.
+function historyFavoriteIndex(storage,actor,cash,slots){
+  const index=new Map();
+  for(const slot of slots){
+    const id=storage.getItem(favoriteKey(actor,cash,slot));
+    if(id)index.set(id,index.has(id)?null:slot);
+  }
+  return index;
+}
+
+export function historyFavoriteIssue(storage,actor,cash,id,value,slot){
+  const {slots}=quickFavoriteNumbers(storage,actor,cash);
+  const existing=historyFavoriteIndex(storage,actor,cash,slots).get(id);
+  if(existing===null)return {error:"등록 번호가 여러 개입니다. 즐겨찾기 목록에서 번호를 선택하세요."};
+  if(slot)return quickFavoriteIssue(storage,actor,cash,value,{slot,id});
   return existing?{error:"이 전표는 이미 "+existing.padStart(2,"0")+"번으로 등록되었습니다."}:
     quickFavoriteIssue(storage,actor,cash,value);
 }
 
-function changeFavoriteNumber(row,change,actor,cash,registration){
+function changeFavoriteNumber(row,change,actor,cash,historySource){
+  const registration=historySource&&!row.slot?historySource:null;
   const modal=document.createElement("dialog");
   modal.id="quickFavoriteChange";
   modal.className="ledgerPicker";
@@ -3817,7 +3829,7 @@ function changeFavoriteNumber(row,change,actor,cash,registration){
   const hint=status.textContent;
   const review=()=>{
     try{
-      const issue=registration?historyFavoriteIssue(localStorage,actor,cash,registration.id,input.value):
+      const issue=historySource?historyFavoriteIssue(localStorage,actor,cash,historySource.id,input.value,row.slot):
         quickFavoriteIssue(localStorage,actor,cash,input.value,row);
       status.textContent=issue?.error||hint;
     }catch{status.textContent="즐겨찾기 목록을 다시 열어 번호를 확인하세요.";}
@@ -4124,7 +4136,7 @@ export function quickHistoryTotals(rows){
 // independent of the tab that opened the report.
 function historyFavorites(section,rows,actor,onSaved,originals){
   const numbers=cash=>quickFavoriteNumbers(localStorage,actor,cash);
-  const assigned=(cash,slots)=>new Map(slots.map(slot=>[localStorage.getItem(favoriteKey(actor,cash,slot)),slot]));
+  const assigned=(cash,slots)=>historyFavoriteIndex(localStorage,actor,cash,slots);
   const buttons=[];
   for(const [i,cell] of section.querySelectorAll("tbody tr td:last-child").entries()){
     const {entry:r}=rows[i],cash=!!r.book_id;
@@ -4151,23 +4163,43 @@ function historyFavorites(section,rows,actor,onSaved,originals){
       button.title=enabled?"즐겨찾기 등록 · 오른쪽 클릭 또는 Shift+F10":"";
       if(!enabled&&document.activeElement===button)link.focus();
     };
+    const renumber=document.createElement("button");
+    renumber.type="button";
+    renumber.dataset.historyRenumber="";
+    renumber.textContent="번호 변경";
+    renumber.setAttribute("aria-haspopup","dialog");
+    const clearChange=()=>{
+      if(document.activeElement===renumber)link.focus();
+      renumber.remove();
+    };
     const mark=slot=>{
       shortcut(false);
-      button.textContent=slot.padStart(2,"0")+"번 등록됨";
       button.disabled=true;
       button.removeAttribute("aria-label");
       button.removeAttribute("aria-haspopup");
+      if(slot===null){
+        clearChange();
+        button.textContent="여러 번호 등록됨";
+        button.title="즐겨찾기 목록에서 번호를 선택하세요.";
+        return;
+      }
+      const label=slot.padStart(2,"0")+"번";
+      button.textContent=label+" 등록됨";
+      renumber.setAttribute("aria-label",r.reference+" 즐겨찾기 "+label+" 번호 변경");
+      renumber.onclick=()=>openNumber(slot);
+      if(!renumber.isConnected)cell.append(renumber);
     };
-    const fail=()=>{shortcut(false);button.textContent="저장소 확인 필요";button.disabled=true;};
+    const fail=()=>{clearChange();shortcut(false);button.textContent="저장소 확인 필요";button.disabled=true;};
     buttons.push({cash,id:r.id,mark,fail,reset:()=>{
+      clearChange();
       shortcut(true);
       button.disabled=false;
       button.textContent="즐겨찾기";
       button.setAttribute("aria-haspopup","dialog");
       button.setAttribute("aria-label",r.reference+" 즐겨찾기 등록");
     }});
-    const ready=()=>button.isConnected&&!button.disabled&&!section.inert&&
-      !section.hasAttribute("data-history-unverified")&&!document.querySelector("#quickFavoriteChange[open]");
+    const ready=(trigger=button)=>trigger.isConnected&&!trigger.disabled&&!section.inert&&
+      !!section.closest("dialog[open]")&&!section.hasAttribute("data-history-unverified")&&!document.querySelector("#quickFavoriteChange[open]");
     tr.onkeydown=tr.oncontextmenu=e=>{
       if(!ready()||e.defaultPrevented||!window.getSelection()?.isCollapsed)return;
       if(e.type==="keydown"?!journalMenuKey(e):e.shiftKey)return;
@@ -4177,29 +4209,32 @@ function historyFavorites(section,rows,actor,onSaved,originals){
       opener.focus({preventScroll:true});
       button.click();
     };
-    button.onclick=()=>{
-      if(!ready())return;
+    button.onclick=()=>openNumber();
+    function openNumber(slot){
+      const trigger=slot?renumber:button;
+      if(!ready(trigger))return;
       try{
         const {slots,next}=numbers(cash);
         const present=assigned(cash,slots).get(r.id);
-        if(present)return mark(present);
-        const info={kind:caption(r),book:r.party||r.book,ref:r.reference,total:money(r.gross)};
+        if(present!==slot)return refresh();
+        const info={id:r.id,slot,kind:caption(r),book:r.party||r.book,ref:r.reference,total:money(r.gross)};
         const editor=changeFavoriteNumber(info,value=>{
-          if(!button.isConnected||section.inert||section.hasAttribute("data-history-unverified"))
+          if(!button.isConnected||!section.closest("dialog[open]")||section.inert||section.hasAttribute("data-history-unverified"))
             return {error:"발행내역을 다시 조회하세요."};
-          const issue=historyFavoriteIssue(localStorage,actor,cash,r.id,value);
+          const issue=historyFavoriteIssue(localStorage,actor,cash,r.id,value,slot);
           if(issue)return issue;
-          const result=registerQuickFavorite(localStorage,actor,cash,r,value);
+          const result=slot?moveFavoriteSlot(localStorage,actor,cash,info,value):
+            registerQuickFavorite(localStorage,actor,cash,r,value);
           if(result.error)return result;
-          mark(result.slot);
+          mark(result.next||result.slot);
           onSaved(cash);
         },actor,cash,{scope:cash?"입출금":"거래처원장",next,id:r.id});
         editor.addEventListener("close",()=>{
-          // Registration disables its own button. Only restore lost focus.
+          // Another window may have removed the shortcut while editing.
           if(link.closest("dialog[open]")&&document.activeElement===document.body)link.focus();
         },{once:true});
       }catch{fail();}
-    };
+    }
   }
   function refresh(){
     const index=new Map();
@@ -4207,7 +4242,7 @@ function historyFavorites(section,rows,actor,onSaved,originals){
       try{
         if(!index.has(cash))index.set(cash,assigned(cash,numbers(cash).slots));
         const slot=index.get(cash).get(id);
-        if(slot)mark(slot);
+        if(slot!==undefined)mark(slot);
         else reset();
       }catch{fail();}
     }
@@ -4727,6 +4762,24 @@ function quickCategoryVersions(finance){
   return new Map(rows.map(c=>[c.id,c]));
 }
 
+// The revision dialog follows its own visible order. Leave text editing,
+// memo lookup and partial selections to the input, never step onto Save.
+export function quickRevisionArrow(e,fields){
+  if(!plainEntryKey(e)||!["ArrowLeft","ArrowRight"].includes(e.key))return;
+  const input=e.target,name=input.name;
+  const order=["day","qty","price","tax","memo","revisionBook"];
+  const index=order.indexOf(name),step=e.key==="ArrowRight"?1:-1;
+  if(index<0||input!==fields[name]||input.disabled||input.readOnly)return;
+  if(name==="memo"){
+    if(input.value.startsWith("?")||input.selectionStart!==input.selectionEnd||
+        input.selectionStart!==(step<0?0:input.value.length))return;
+  }else if(name!=="revisionBook"&&(input.selectionStart!==0||input.selectionEnd!==input.value.length))return;
+  for(let i=index+step;i>=0&&i<order.length;i+=step){
+    const field=fields[order[i]];
+    if(field&&!field.disabled&&!field.readOnly&&!field.hidden)return order[i];
+  }
+}
+
 export function quickRevisionField(row,actor,column){
   const trade=trades.includes(row.kind);
   if(row.quick_editable!==true||row.quick_entry!==true||row.author!==actor||row.state!=="draft"||!quickCategoriesMatch(row)||
@@ -4793,6 +4846,31 @@ export function quickRevisionData(row,values,actor,request,exempt=false,today=ks
     data.paymentPlan={method:plan.method,book};
   }
   return {data,gross:supply+adjusted,supply,adjusted,rounding};
+}
+
+// A successful write acknowledgement alone cannot prove that a subsequent
+// snapshot contains the replacement or that it retired the original.
+export function quickRevisionMatch(entries,{data,adjusted,gross}){
+  if(!Array.isArray(entries)||!data.request||!data.replacesQuick)return;
+  const sameId=(id,key)=>id===key||typeof id==="string"&&/^[\da-f]{32}$/.test(key)&&
+    /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/.test(id)&&id.replaceAll("-","")===key;
+  let saved;
+  for(const row of entries){
+    if(!row||sameId(row.id,data.replacesQuick)&&row.state!=="discarded")return;
+    if(!sameId(row.id,data.request))continue;
+    if(saved||!quickRevisionField(row,data.actor)||row.kind!==data.kind||row.reference!==data.reference||
+        row.trade_date!==data.date||row.memo!==data.memo||row.quantity!==(data.qty??1)||
+        row.price!==data.price||row.tax!==adjusted||row.gross!==gross||
+        (row.party_id??null)!==(data.party??null)||(row.sku_id??null)!==(data.sku??null)||
+        (row.book_id??null)!==(data.book??null)||row.payment_plan?.method!==data.paymentPlan?.method||
+        row.payment_plan?.book!==data.paymentPlan?.book||(row.copy_origin_id??null)!==(data.favoriteOrigin??null)||
+        (row.no_proof??null)!==(data.noProof??null)||(row.proof_basis??null)!==(data.proofBasis??null)||
+        (row.slip_note??null)!==(data.slipNote??null)||(row.item_note??null)!==(data.itemNote??null)||
+        (row.slip_priority??null)!==(data.slipPriority??null)||
+        JSON.stringify(row.quick_category_version??null)!==JSON.stringify(data.slipCategory??null))return;
+    saved=row;
+  }
+  return saved;
 }
 
 // A draft is absent from posted balances. Apply the proposed total once,
@@ -5412,6 +5490,14 @@ function editQuickDraft(db,api,row,done,column){
     review();
   };
   form.onkeydown=e=>{
+    const next=quickRevisionArrow(e,f);
+    if(next){
+      e.preventDefault();
+      if(!ready()||uncertain||e.key==="ArrowRight"&&review().field===e.target.name)return;
+      f[next].focus();
+      f[next].select?.();
+      return;
+    }
     if(e.key==="F12"&&plainEntryKey(e,true)){
       e.preventDefault();
       e.stopPropagation();
@@ -5436,7 +5522,7 @@ function editQuickDraft(db,api,row,done,column){
   form.onsubmit=async e=>{
     e.preventDefault();
     if(busy)return;
-    const {data}=review();
+    const {data,adjusted,gross}=review();
     if(save.disabled||!data||!window.confirm(diff.innerText+"\n"+payment.textContent+
         "\n이전 초안을 보관하고 수정한 초안으로 교체할까요?"))return;
     busy=true;
@@ -5485,7 +5571,7 @@ function editQuickDraft(db,api,row,done,column){
       return;
     }
     modal.close();
-    done(request,data.date);
+    done({data,adjusted,gross});
   };
   close.onclick=()=>modal.close();
   modal.oncancel=e=>{if(busy)e.preventDefault();};
@@ -5739,12 +5825,13 @@ function quickHistory(db,day,onSaved,api,report,inputDay,drafts,onReport){
         if(!editable())return;
         selected={id:r.id};
         edit.focus({preventScroll:true});
-        editQuickDraft({...db,finance:report.finance,parties:report.parties,itemProfiles:report.itemProfiles,asOf:report.asOf},api,r,(id,date)=>{
-          selected={id};
+        editQuickDraft({...db,finance:report.finance,parties:report.parties,itemProfiles:report.itemProfiles,asOf:report.asOf},api,r,revision=>{
+          report.pendingRevision=revision;
+          const {date}=revision.data;
           // Only move the report if its old filter would hide the replacement.
           if(date!==r.trade_date&&(date<f.from.value||date>f.to.value))
             f.from.value=f.to.value=date;
-          loadReport(true);
+          loadReport();
         },column);
       }
       tr.ondblclick=e=>{
@@ -5929,7 +6016,7 @@ function quickHistory(db,day,onSaved,api,report,inputDay,drafts,onReport){
     section.setAttribute("data-history-unverified","");
     section.querySelector("[data-review-summary]")?.remove();
     refreshFavorites=null;
-    for(const button of section.querySelectorAll("[data-edit-quick],[data-quick-discard],[data-quick-actions],[data-history-favorite]"))button.remove();
+    for(const button of section.querySelectorAll("[data-edit-quick],[data-quick-discard],[data-quick-actions],[data-history-favorite],[data-history-renumber]"))button.remove();
     for(const link of section.querySelectorAll("[data-history-entry],[data-history-detail]")){
       link.removeAttribute("aria-keyshortcuts");
       link.title=link.title.replace(" · Delete 폐기 검토","");
@@ -5984,7 +6071,7 @@ function quickHistory(db,day,onSaved,api,report,inputDay,drafts,onReport){
       dialog.close();
       if(!modal.open)return;
       selected=nextId?{id:nextId}:null;
-      loadReport(true,row.id);
+      loadReport(row.id);
     };
     document.body.append(dialog);
     dialog.showModal();
@@ -6026,22 +6113,40 @@ function quickHistory(db,day,onSaved,api,report,inputDay,drafts,onReport){
       detail.scrollIntoView({block:"nearest"});
     }
   }
-  reload.onclick=()=>loadReport(false);
-  async function loadReport(saved,discardedId){
-    const message=discardedId?"초안 1건 폐기 완료":"수정 초안 저장 완료";
+  reload.onclick=()=>loadReport();
+  async function loadReport(discardedId){
     if(reload.disabled)return;
+    if(discardedId)report.pendingDiscard=discardedId;
+    const {pendingRevision:revision,pendingDiscard:discard}=report;
+    const verify=!!(revision||discard);
+    const message=discard?"초안 1건 폐기 완료":"수정 초안 저장 완료";
+    const pending="처리 응답 수신 · 다시 입력하기 전에 발행내역을 재조회하세요.";
     loading=true;
-    // Closing the dialog mid-refresh must not revive a replaced draft on a later opening.
-    if(saved)report.error=message+" · 다시 조회하세요.";
+    // The picker may be closed before the refreshed ledger arrives.
+    if(verify)report.error=pending;
     onReport?.(true);
     draw();
+    let issue="",replacement;
+    function accept(snapshot){
+      issue=quickHistoryError(db,snapshot);
+      if(issue)return false;
+      const entries=snapshot.finance.entries;
+      if(revision){
+        replacement=quickRevisionMatch(entries,revision);
+        if(!replacement)issue="수정 초안과 이전 초안을 대조하지 못했습니다. 다시 입력하지 말고 재조회하세요.";
+      }
+      if(discard&&entries.some(row=>row.id===discard&&row.state!=="discarded"))
+        issue="폐기 결과가 반영되지 않았습니다. 다시 조회하세요.";
+      return !issue;
+    }
     try{
-      const fresh=saved?await report.refresh(message,"snapshot"):await api();
+      const fresh=verify?await report.refresh(message,"snapshot",accept):await api();
       if(!modal.open)return;
-      report.error=saved&&!fresh?message+" · 다시 조회하세요.":quickHistoryError(db,fresh);
-      if(!report.error&&discardedId&&fresh.finance.entries.some(row=>row.id===discardedId&&row.state!=="discarded"))
-        report.error="폐기 결과가 반영되지 않았습니다. 다시 조회하세요.";
+      report.error=verify&&!fresh?issue||pending:quickHistoryError(db,fresh);
       if(!report.error){
+        if(replacement)selected={id:replacement.id};
+        delete report.pendingRevision;
+        delete report.pendingDiscard;
         report.printIssue="";
         report.finance=fresh.finance;
         report.stockLabel=quickHistoryStock(fresh);
@@ -6058,7 +6163,7 @@ function quickHistory(db,day,onSaved,api,report,inputDay,drafts,onReport){
     const restore=!modal.contains(document.activeElement)||document.activeElement===reload;
     draw(restore);
     if(restore&&report.error)reload.focus();
-    if(saved&&!report.error)status.textContent=message+" · "+status.textContent;
+    if(verify&&!report.error)status.textContent=message+" · "+status.textContent;
   }
   const sync=e=>{
     if(!modal.open||e.storageArea!==localStorage)return;
