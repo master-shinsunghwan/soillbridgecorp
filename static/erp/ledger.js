@@ -24256,7 +24256,9 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     }
     if(checkTotal&&!checkTotal(true))return;
     // Preserve the reviewed catalog status in screen order, including explicit false values.
-    if(data.op==="draft"&&data.quickEntry&&trades.includes(data.kind)&&data.sku&&
+    const manualEntry=data.quickEntry||batch||form.elements.kind?.dataset.movementEntry==="true";
+    if(data.op==="draft"&&manualEntry&&trades.includes(data.kind)&&data.sku&&
+        !data.baljuLine&&!data.baljuOrder&&!data.bookingBatch&&!data.bankRef&&
         !data.movement&&!data.target&&!data.costType&&db.permissions.includes("erp_view")&&Array.isArray(db.itemProfiles)){
       const lines=[data,...(data.extraItems||[])];
       const bases=lines.map(line=>taxFreeItems.has(line.sku));

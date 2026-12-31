@@ -2976,7 +2976,10 @@ class Inventory(unittest.TestCase):
                       memo="원본", date="2026-02-02", quickEntry=True, reference=key)
         regular = {k: v for k, v in fields.items() if k != "quickEntry"}
         with self.assertRaisesRegex(erp.Invalid, "과세 구분"):
-            self.write("draft", taxFreeBasis=False, **regular)
+            self.write("draft", taxFreeBasis=True, **regular)
+        with self.assertRaisesRegex(erp.Invalid, "과세 구분"):
+            self.write("draft", taxFreeBasis=False, baljuLine="mock", **regular)
+        self.write("draft", taxFreeBasis=False, **dict(regular, reference=str(uuid4())))
         with self.assertRaisesRegex(erp.Invalid, "과세 구분"):
             self.write("draft", taxFreeBasis=False, extraItems=[], **fields)
         for wrong in (True, 0, None, "false"):
@@ -4150,8 +4153,10 @@ class Inventory(unittest.TestCase):
         base = dict(kind="sale", party=self.part, sku=sku, qty=1, price=2961, tax=299, memo="팬",
                     date="2026-02-01", reference=str(uuid4()), extraItems=[second])
         before = self.ledger_state()["entries"]
+        with self.assertRaisesRegex(erp.Invalid, "2번째 품목 · .*과세 구분"):
+            self.write("draft", taxFreeBases=[False, False], **base)
         with self.assertRaisesRegex(erp.Invalid, "과세 구분"):
-            self.write("draft", taxFreeBases=[False, True], **base)
+            self.write("draft", taxFreeBases=[False, True], movement=str(uuid4()), **base)
         base["quickEntry"] = True
         for bad in (None, [False], [False, True, False], "01", [True, False], [False, 1]):
             with self.assertRaisesRegex(erp.Invalid, "과세 구분"):
