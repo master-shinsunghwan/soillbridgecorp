@@ -8724,6 +8724,29 @@ import {slipButtonStep} from "../static/erp/ledger.js";
   assert.equal(quickTradeDate("2026-01-01",2025,12,31).date,"2025-12-31");
   console.log("PASS quick entry uses a separate calendar, respects leap days and never suggests a future day");
 }
+import {quickDateSelection,reselectDay} from "../static/erp/ledger.js";
+{
+  const today="2027-01-01",chosen="2026-12-31";
+  assert.equal(reselectDay("credit",today,chosen,today),chosen);
+  assert.equal(reselectDay("credit",undefined,chosen,today),undefined);
+  assert.equal(reselectDay("settle",undefined,chosen,today),chosen);
+  for(const invalid of ["","1900-01-01","2026-02-29","2027-01-02"])
+    for(const op of ["settle","credit"])assert.equal(reselectDay(op,today,invalid,today),null);
+  console.log("PASS return source reselection uses the edited F9 date and keeps direct returns source-specific");
+}
+{
+  const today="2027-01-01";
+  const old=quickDateSelection(today,"2021-12-23");
+  assert.equal(old.choice.date,today);
+  assert.match(old.notice,/2021-12-23.*2027-01-01/);
+  assert.deepEqual(quickDateSelection(today,old.choice.date,old.notice),old);
+  assert.equal(quickDateSelection(today,"2022-01-01").notice,"");
+  assert.equal(quickDateSelection(today,[2024,2,29]).notice,"");
+  assert.match(quickDateSelection(today,[2025,2,29]).notice,/2025-02-28/);
+  assert.match(quickDateSelection(today,[2027,12,23]).notice,/2027-01-01/);
+  assert.deepEqual(quickDateSelection(today,null),{choice:quickTradeDate(today),notice:""});
+  console.log("PASS quick date adjustments identify the entry day and survive a book switch");
+}
 {
   for(const [kind,cost_type,label,action] of [["sale","shipping","택배비","반입"],["purchase","fee","수수료","반출"]]){
     const charge={kind,cost_type,state:"posted",party_id:"p",reference:"cost",id:"c",quantity:1,
