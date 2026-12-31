@@ -4160,6 +4160,18 @@ import {slipLineTable,slipQuantities,slipColumns,slipPrintTitle,singlePrintItem,
   const line={quantity:3,gross:3300,tax:300,price:1000,memo:"<내부>"};
   const item={name:"팬",code:"P",unit:"개&세트"};
   const table=slipLineTable(line,item);
+  for(const [kind,charge] of [["sale","수수료"],["purchase_return","택배비 감액"]]){
+    const row={quantity:1,gross:3257,tax:296,price:2961,kind,factor:1};
+    const fees=slipLineTable(row,null,null,null,{charge});
+    assert.ok(fees.includes(charge));
+    assert.match(fees,/<td class="num"><\/td><td class="num"><\/td>/);
+    assert.match(fees,/<td>소계<\/td>\s*<td class="num"><\/td>/);
+    assert.equal(fees.match(/>[-]?2,961<\/td>/g)?.length,2);
+    assert.equal(fees.match(/>[-]?296<\/td>/g)?.length,2);
+    assert.doesNotMatch(fees,/>1<\/td>/);
+    assert.match(slipLineTable(row,null),/>1<\/td>/);
+  }
+  console.log("PASS fee-only ledger and journal cells preserve signed amounts without phantom quantity or unit price");
   for(const kind of ["sale_return","purchase_return","sale","purchase"]){
     for(const factor of [1,-1]){
       const row={...line,kind,factor};
@@ -4921,6 +4933,30 @@ import {returnBalanceText,returnRemainderText,originalReturns,originalReturnHist
   const used={quantity:2,tax:219,pending:1};
   assert.equal(returnRemainderText(line,used,"2","222"),"반품 후 원전표 잔여 수량 1 · 잔여 공급가액 1,100원 · 잔여 세액 109원 · 잔여 합계 1,209원");
   assert.match(returnRemainderText(line,used,"3","331"),/전량 반품/);
+  for(const [cost_type,name,kind] of [["shipping","택배비","sale"],["fee","수수료","purchase"]]){
+    const original={cost_type,kind,quantity:1,price:2961,tax:296,gross:3257};
+    assert.equal(returnRemainderText(original,null,"1","296"),name+" 감액 후 잔여 0원 · 상품 수량 변동 없음");
+    const source={...original,state:"posted",id:"fee"};
+    const row={...original,cost_type:null,target_id:"fee",kind:kind+"_return",state:"draft"};
+    assert.equal(returnReselectNotice(source,1,[source,row]),name+" 감액 가능액 0원 · 감액 초안 있음");
+    assert.equal(returnReselectNotice(source,0,[source]),name+" 감액 가능액 3,257원");
+    assert.match(returnReselectNotice(source,1,[source,{...row,tax:299}]),/확인하세요/);
+    const history=originalReturnHistory([{row,state:"초안"}],null,source);
+    assert.ok(history.includes(name+" 감액 내역"));
+    assert.doesNotMatch(history,/수량|단가/);
+    assert.match(history,/공급가액 2,961원 · 세액 296원 · 합계 3,257원/);
+    for(const invalid of [{sku_id:1},{movement_id:2},{quantity:2},{gross:3260},{cost_type:"unknown"}])
+      assert.equal(returnRemainderText({...original,...invalid},null,"1","296"),"");
+    assert.equal(returnRemainderText(original,null,"1","299"),"");
+    assert.equal(returnRemainderText(original,{quantity:1,tax:296},"1","0"),"");
+    for(const undo of [true,false]){
+      const amount=returnImpactHTML(kind+"_return",3257,296,undo,1,"",original);
+      assert.ok(amount.total.includes((undo?"+":"-")+"3,257원"));
+      assert.ok(amount.detail.startsWith(name+" · 공급가액 "));
+      assert.doesNotMatch(amount.detail,/수량|3,260/);
+    }
+  }
+  console.log("PASS single-charge returns use the exact original amount without merchandise counts");
   for(const [qty,tax] of [["4","331"],["3","330"],["2","332"],["2",""],["0","0"]])
     assert.equal(returnRemainderText(line,used,qty,tax),"");
   console.log("PASS return preview subtracts pending quantities and actual VAT, never cash payments");

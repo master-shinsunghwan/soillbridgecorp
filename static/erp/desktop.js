@@ -6061,6 +6061,9 @@ export function slipStockDetail(row,product,lines,db,stocks){
 export function slipLineTable(r,product,voucher=null,products=null,{cashBook=false,detailDb=null,charge=""}={}){
   const item=r&&!r.book_id&&!r.credit_source_id;
   const lines=voucher?.lines||(item?[r]:[]);
+  // Only identified, standalone charges use a bookkeeping quantity of one.
+  // Keep unregistered merchandise visible even when it has no SKU.
+  const chargeOnly=item&&!voucher&&!r.sku_id&&!product&&!!charge;
   const direction=tradeDirection(r);
   const {net:amount,tax}=item?signedAmounts(voucher||r,direction):{};
   const subtotal=v=>BigInt(v||0)===0n?"":fmt(v);
@@ -6074,7 +6077,7 @@ export function slipLineTable(r,product,voucher=null,products=null,{cashBook=fal
   const codeHeader=cashBook&&!item?"":"<th>품목번호</th>";
   return `<thead><tr>${codeHeader}<th>품목명</th>${unit?"<th data-line-unit>단위</th>":""}
     <th>수량</th><th>단가</th><th>금액</th><th>세액</th><th>품목 적요</th></tr></thead>`+
-    (item?`<tbody>${lines.map(e=>{
+    (item?`<tbody${chargeOnly?" data-charge-line":""}>${lines.map(e=>{
       const p=voucher?products.get(e.sku_id):product;
       const {tax:vat,net}=signedAmounts(e,direction);
       const extra=detailDb?[
@@ -6083,11 +6086,11 @@ export function slipLineTable(r,product,voucher=null,products=null,{cashBook=fal
       ].filter(Boolean).map(value=>`<small data-slip-row-detail data-internal-note>${esc(value)}</small>`).join(""):"";
         return `<tr${voucher?' data-line-id="'+esc(e.id)+'" tabindex="0" aria-selected="'+(e.id===r.id)+'"':""}${voucher&&e.id===r.id?' class="voucherCurrent"':""}><td>${esc(p?.code)}</td><td>${esc(p?.name||charge||"미지정")}</td>
         ${unit?`<td data-line-unit>${esc(p?.unit?.trim()||"미등록")}</td>`:""}
-        <td class="num">${fmt(e.quantity)}</td><td class="num" data-amount="${amountTone(e.price)}">${fmt(e.price)}</td>
+        ${chargeOnly?'<td class="num"></td><td class="num"></td>':`<td class="num">${fmt(e.quantity)}</td><td class="num" data-amount="${amountTone(e.price)}">${fmt(e.price)}</td>`}
         <td class="num" data-amount="${amountTone(net)}">${fmt(net)}</td><td class="num" data-amount="${amountTone(vat)}">${fmt(vat)}</td><td>${esc(e.memo)}${extra}</td></tr>`;
     }).join("")}</tbody>
       <tfoot data-line-total><tr><td></td><td>소계</td>${unit?"<td data-line-unit></td>":""}
-      <td class="num">${mixed||subtotal(quantity)}</td><td></td><td class="num" data-amount="${amountTone(amount)}">${fmt(amount)}</td>
+      <td class="num">${chargeOnly?"":mixed||subtotal(quantity)}</td><td></td><td class="num" data-amount="${amountTone(amount)}">${fmt(amount)}</td>
       <td class="num" data-amount="${amountTone(tax)}">${fmt(tax)}</td><td></td></tr></tfoot>`:"<tbody></tbody>");
 }
 
@@ -6166,7 +6169,7 @@ export function bindSlipDisplay(root,actor,r,product,voucher=null,onSelect=null,
       grouped?`<span data-line-unit>수량 ${esc(grouped.text)} · </span>`:"";
     compact.innerHTML=(unit?`<span data-line-unit>${voucher?"선택 품목 ":""}단위 ${esc(unit)}</span>`:"")+
       (voucher?`<span data-line-total>${voucher.lines.length}개 품목 · ${quantities}공급가 ${amountHTML(net,true)} · 세액 ${amountHTML(tax,true)}</span>`:
-        `<span data-line-total>소계 ${fmt(r.quantity)} · 금액 ${amountHTML(net,true)} · 세액 ${amountHTML(tax,true)}</span>`);
+        `<span data-line-total>소계${root.querySelector(".lineItems [data-charge-line]")?"":" "+fmt(r.quantity)} · 금액 ${amountHTML(net,true)} · 세액 ${amountHTML(tax,true)}</span>`);
     controls.before(compact);
   }
   bindLineVisibility(root,controls,actor,!!unit);
