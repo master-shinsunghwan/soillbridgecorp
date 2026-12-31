@@ -1,5 +1,5 @@
 import {amountHTML,amountTone,highlightWon,markAmount,entryAmountIssue,roundItemGross} from "./amounts.js";
-import {tradeSearchNames,returnCharge,ledgerReportCharge} from "./desktop.js";
+import {tradeSearchNames,returnCharge,ledgerReportCharge,creditOriginLabel} from "./desktop.js";
 export {roundItemGross};
 import {bookingAdjustment,bookingReviewAmount,dispatchFreightIndex,dispatchParcels,slipOrigin,ledgerVoucherCount,journalPartialNote,tradeTone,tradeAttribute,tradeLabel,slipPeriodError,cashOpeningHint,reportBookClass,alignLedgerSelection,ledgerSelectionTop,ledgerSearchStep,ledgerReferenceIndex,ledgerLineLookup,originalLookup,journalMovementLine,movementLineLookup} from "./desktop.js";
 export {bookingAdjustment,ledgerVoucherCount,ledgerSearchStep,ledgerReferenceIndex,ledgerLineLookup};
@@ -1659,12 +1659,12 @@ export function closedTradePeriod(periods,party,kind,day){
   if(!party||!trades.includes(side)||!tradeWeekday(day))return;
   return periods?.find(p=>p.party===party&&p.side===side&&p.start<=day&&day<=p.end);
 }
-export function journalReturnDateChoice(periods,party,kind,day,min,today,original=min,relinked=false){
+export function journalReturnDateChoice(periods,party,kind,day,min,today,original=min,relinked=false,dateLabel="반품일"){
   if(!["sale_return","purchase_return"].includes(kind)||!party||
       ![day,min,today].every(value=>tradeWeekday(value))||min>today)return null;
   const target=day<min?min:today;
   if(target===day||closedTradePeriod(periods,party,kind,target))return null;
-  return {text:"실제 반품일이 "+target+"인 경우에만 변경하세요.",
+  return {text:"실제 "+dateLabel+"이 "+target+"인 경우에만 변경하세요.",
     label:target===today?"오늘로 변경":relinked?"기존 전표 취소일로 변경":min>original?"회수일로 변경":"원전표 거래일로 변경",value:target};
 }
 export function closedDateChoice(periods,party,kind,day,today){
@@ -2326,8 +2326,8 @@ export function creditBalancePreview(row,source,balance,op,invalid="반품 잔�
   return creditBalanceText(refund,left,next,other,action);
 }
 
-export function creditReloadHTML(prior,current,targetFree){
-  const text="조회 완료 · 반품 처리 가능 "+money(prior.free)+"원 → "+money(current)+"원"+
+export function creditReloadHTML(prior,current,targetFree,origin="반품"){
+  const text="조회 완료 · "+origin+" 처리 가능 "+money(prior.free)+"원 → "+money(current)+"원"+
     (targetFree!=null?" · 후속 전표 차감 가능 "+money(prior.available)+"원 → "+money(targetFree)+"원":"")+
     " · 입력 금액을 확인한 뒤 직접 저장하세요.";
   return originalMoneyHTML(text);
@@ -2411,13 +2411,13 @@ export function originalReturns(entries,inconsistent=null){
   return byLine;
 }
 
-function returnCreditSummary(row,balance){
+function returnCreditSummary(row,balance,charge){
   if(!(row.credit_amount>0)||!["carry","refund"].includes(row.return_mode))return "";
   const credit=BigInt(row.credit_amount);
   const method=row.return_mode==="carry"?"다음 거래 차감":row.kind==="sale_return"?"환불 출금":"환불 입금";
   const parts=["미결 감액 "+money(BigInt(row.gross)-credit)+"원",method+" 대상 "+money(credit)+"원"];
   if(row.reversal_id)parts.push("취소로 반영 제외");
-  else if(row.state==="draft")parts.push("반품 확정 전");
+  else if(row.state==="draft")parts.push(charge?"감액 확정 전":"반품 확정 전");
   else if(balance){
     const left=BigInt(balance.left),pending=BigInt(balance.pending);
     if(left>credit||left<pending||pending<0n)parts.push("처리 잔액 재확인");
@@ -2435,7 +2435,7 @@ export function originalReturnHistory(records,balances,original){
     <summary>선택 행 ${title} 내역 · ${records.length}건 (취소 포함)</summary>
     <div>${charge?"확정과 초안만 감액 가능액에서 뺍니다.":"확정과 초안만 잔여 수량에서 뺍니다."}</div>
     ${records.map(({row,state})=>`<p>${esc(row.trade_date)} · ${esc(row.reference)} · <strong>${esc(state)}${row.reversal_id&&row.reversed_on?" "+esc(row.reversed_on):""}</strong><br>
-      ${charge?"공급가액":"수량 "+money(row.quantity)+" · 단가"} ${money(row.price)}원 · 세액 ${money(row.tax)}원 · 합계 ${money(row.gross)}원${returnCreditSummary(row,balances?.get(row.id))}</p>`).join("")}
+      ${charge?"공급가액":"수량 "+money(row.quantity)+" · 단가"} ${money(row.price)}원 · 세액 ${money(row.tax)}원 · 합계 ${money(row.gross)}원${returnCreditSummary(row,balances?.get(row.id),charge)}</p>`).join("")}
   </details>`;
 }
 
@@ -19139,7 +19139,8 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     if(pending.length){
       const options=pending.map(([id,v])=>{
         const r=entries.get(id);
-        return [id,modeName(r)+" · "+r.party+" "+r.party_code+" · "+r.reference+" · "+money(v.left)+"원"+
+        const origin=creditOriginLabel(r,entries);
+        return [id,modeName(r)+(origin==="반품"?"":" · "+origin)+" · "+r.party+" "+r.party_code+" · "+r.reference+" · "+money(v.left)+"원"+
           (v.pending?" (초안 "+money(v.pending)+"원)":"")];
       });
       queue.innerHTML='<select style="width:100%" aria-label="환불 및 차감 대기"><option value="">환불·차감 대기 '+pending.length+
@@ -19315,7 +19316,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     const r=selected;
     const product=db.finance.products.find(p=>p.id===r.sku_id);
     const originalTrade=entries.get(r.target_id);
-    const charge=chargeName(r);
+    const charge=chargeName(r),creditLabel=creditOriginLabel(r,entries);
     const review=settlementPlanReview(r,originalTrade);
     const priorPrice=previousPrice(r);
     const lines=[
@@ -19341,8 +19342,8 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       ["원전표",r.target],["입력자","#"+r.author],["확정자",r.reviewer&&"#"+r.reviewer],
       [r.kind.endsWith("_return")||r.factor===-1?"원금액 계산":"공급가 계산",!r.book_id&&!r.credit_source_id&&
         (charge?charge+" · 공급가액 ":money(r.quantity)+" × ")+money(r.price)+"원 + 세액 "+money(r.tax)+"원"],
-      ["반품 처리",r.return_mode&&modeName(r)+" "+money(r.credit_amount)+"원"],
-      ["반품 전표",entries.get(r.credit_source_id)?.reference],
+      [creditLabel+" 처리",r.return_mode&&modeName(r)+" "+money(r.credit_amount)+"원"],
+      [creditLabel+" 전표",entries.get(r.credit_source_id)?.reference],
       ["현재 미결",r.remaining!=null&&money(r.remaining)+"원"],["취소",r.reversed_on&&r.reversed_on+" · "+r.reason]
     ];
     const side=quickLinkedSide(r);
@@ -19463,7 +19464,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     const total=tradeDirection(r)*(voucher?voucher.gross:settlement.length?BigInt(settlementTotal(settlement)):BigInt(r.gross));
     function lineValue(title,value){
       if(title==="이전 단가")return previousPriceHTML(priorPrice,r.price);
-      return ["선택 행 반영","공급가 계산","원금액 계산","반품 처리","현재 미결","미처리","이 초안 확정 시"].includes(title)?
+      return ["선택 행 반영","공급가 계산","원금액 계산",creditLabel+" 처리","현재 미결","미처리","이 초안 확정 시"].includes(title)?
         highlightWon(esc(value)):esc(value);
     }
     out.innerHTML=`<table class="lineItems">${slipLineTable(r,product,voucher,catalog,{cashBook:isCash(),detailDb:voucher?db:null,charge})}</table>
@@ -20322,7 +20323,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     const original=entries.get(source.target_id),label=returnSourceLabel(original,source);
     const next=source.return_mode==="carry"&&target?.party_id===source.party_id&&
       target?.kind+"_return"===source.kind?target:null;
-    return '<p data-credit-history>'+reviewHistoryLink(source,"반품 이력")+
+    return '<p data-credit-history>'+reviewHistoryLink(source,creditOriginLabel(source,entries)+" 이력")+
       (label?" "+esc(label)+" "+reviewHistoryLink(original,"원전표 이력"):"")+
       (next?' <span data-carry-target>후속 전표 · '+esc(carryTargetLabel(next))+"</span> "+reviewHistoryLink(next,"후속 전표 이력"):picking&&source.return_mode==="carry"?
         ' <button type="button" data-review-history data-carry-history aria-haspopup="dialog" hidden>후속 전표 이력</button>':"")+"</p>";
@@ -20345,8 +20346,9 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     check.dispatchEvent(new Event("creditstale"));
   }
   function useCredit(r,restore=null){
-    const initial=db,source=entries.get(r.id);
-    if(invalidBooking(entries.get(r.target_id))){
+    const initial=db,source=entries.get(r.id),original=entries.get(r.target_id);
+    const origin=creditOriginLabel(r,entries);
+    if(invalidBooking(original)){
       if(restore)throw Error(bookingMismatch);
       return missingSource(bookingMismatch);
     }
@@ -20358,7 +20360,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     if(refund?!books.length:!candidates.length){
       if(restore)throw Error("처리할 장부 또는 후속 전표가 없습니다. 원장을 확인하세요.");
       return missingSource(refund?"입출금 장부를 먼저 추가하세요.":
-        "같은 거래처 코드로 반품 이후에 확정한 "+kinds[side]+" 미결 전표가 있어야 차감할 수 있습니다.");
+        "같은 거래처 코드로 "+origin+" 이후에 확정한 "+kinds[side]+" 미결 전표가 있어야 차감할 수 있습니다.");
     }
     const balance=creditBalances.get(r.id),free=balance.left-balance.pending;
     const kind=side+(refund?"_refund":"_credit");
@@ -20370,8 +20372,8 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     });
     payload={op:"draft",actor:db.actor,request:restore?.request||requestKey(),kind,party:r.party_id,creditSource:r.id};
     if(refund)payload.refundAvailable=free;
-    $("moneyTitle").textContent=kinds[kind]+" 등록";
-    $("moneyFields").innerHTML="<p>"+esc(r.party)+" · "+esc(r.party_code)+" · 반품 "+esc(r.reference)+
+    $("moneyTitle").textContent=kinds[kind]+" 등록"+(origin==="반품"?"":" · "+origin);
+    $("moneyFields").innerHTML="<p>"+esc(r.party)+" · "+esc(r.party_code)+" · "+origin+" "+esc(r.reference)+
       '　<span data-credit-free>처리 가능 '+amountHTML(free,true)+"</span></p>"+creditHistory(r,null,true)+settlementPartyHint(r)+
       '<button type="button" data-credit-reload>잔액 다시 조회</button>'+
       '<small class="priceNote" data-credit-status role="status" hidden></small>'+slipDateEntry(slipDateField("처리일",kstDate()))+
@@ -20397,7 +20399,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       for(const [key,value] of Object.entries(restore.fields))f[key].value=value;
       const target=candidates.find(t=>t.id===choice.value);
       status.hidden=false;
-      status.innerHTML=creditReloadHTML(restore,free,refund?null:target?.free);
+      status.innerHTML=creditReloadHTML(restore,free,refund?null:target?.free,origin);
     }
     if(!refund){
       const search=form.querySelector("[data-carry-search]");
@@ -20458,7 +20460,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       if(e?.target===choice)status.hidden=true;
       if(refund){
         const balanceHint=form.querySelector("[data-slip-balance]");
-        updateCashDate(dateHint,r.trade_date,r.party_id,"반품일",lastUndo);
+        updateCashDate(dateHint,r.trade_date,r.party_id,origin+"일",lastUndo);
         const preview=form.querySelector("[data-refund-preview]");
         const warning=checkCreditAmount("환불",free);
         preview.hidden=!warning&&(!f.book.value||!f.date.validity.valid);
@@ -20482,7 +20484,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       if(e?.target===f.price)amountEdited=true;
       f.price.max=max;
       if(e?.target===f.target&&!amountEdited)f.price.value=max;
-      const limit=cashDateLimit("",target?.trade_date||r.trade_date,target?"후속 전표 거래일":"반품일",lastUndo);
+      const limit=cashDateLimit("",target?.trade_date||r.trade_date,target?"후속 전표 거래일":origin+"일",lastUndo);
       showDateLimit(dateHint,limit.min,limit.reason);
       const warning=checkCreditAmount("차감",max);
       const preview=form.querySelector("[data-carry-preview]");
@@ -20517,7 +20519,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       markCreditStale(check);
       writing=fields.inert=check.disabled=$("moneyClose").disabled=true;
       status.hidden=false;
-      status.textContent="반품 잔액과 연결 전표 확인 중…";
+      status.textContent=origin+" 잔액과 연결 전표 확인 중…";
       try{
         if(!await refresh())throw Error("잔액을 확인하지 못했습니다. 다시 조회하세요.");
         if(!dialog.open||!check.isConnected)return;
@@ -20525,9 +20527,10 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         if(db.actor!==initial.actor||!canWrite()||!db.permissions.includes("erp_finance_view")||
             !sameVoucherSource(source,next)||next.return_mode!==source.return_mode||
             next.target_id!==source.target_id||next.credit_amount!==source.credit_amount||
+            !sameVoucherSource(original,entries.get(next.target_id))||
             voucherCatalogChange(source,initial,db))
-          throw Error("반품 전표 또는 접근 권한이 변경되었습니다. 원장에서 다시 확인하세요.");
-        if(!balance||balance.left<=balance.pending)throw Error("추가 처리할 반품 잔액이 없습니다. 초안과 확정 내역을 확인하세요.");
+          throw Error(origin+" 전표 또는 접근 권한이 변경되었습니다. 원장에서 다시 확인하세요.");
+        if(!balance||balance.left<=balance.pending)throw Error("추가 처리할 "+origin+" 잔액이 없습니다. 초안과 확정 내역을 확인하세요.");
         if(saved.choice){
           const current=refund?books.find(b=>b.id===saved.choice):entries.get(saved.choice);
           const changed=refund?
@@ -21093,6 +21096,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     const groupField=head?.receipt_group?"receipt_group":head?.settlement_group?"settlement_group":null;
     const allocations=Array.from(form.querySelectorAll("[data-allocation-balance]"));
     const creditHint=head?.credit_source_id&&form.querySelector("[data-credit-balance]");
+    const creditLabel=creditHint&&creditOriginLabel(head,entries);
     const cashHint=["post","reverse"].includes(op)&&(["income","expense"].includes(head?.kind)||allocations.length||creditHint)&&
       form.querySelector("[data-cash-preview]");
     const decisionHint=creditHint||cashHint;
@@ -21101,7 +21105,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       const reload=document.createElement("button"),status=document.createElement("small");
       reload.type="button";
       reload.dataset.refreshCashBalance="";
-      reload.textContent=creditHint?"반품 잔액 갱신":allocations.length?"장부·미결 잔액 갱신":"장부 잔액 갱신";
+      reload.textContent=creditHint?creditLabel+" 잔액 갱신":allocations.length?"장부·미결 잔액 갱신":"장부 잔액 갱신";
       status.setAttribute("role","status");
       refreshHint.after(reload,status);
       let staleDecision=false,resumeDecision=false;
@@ -21115,7 +21119,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
           if(!submit.disabled)resumeDecision=true;
           submit.disabled=true;
           if(cashHint)cashHint.textContent="장부 잔액 확인 중…";
-          if(creditHint)creditHint.textContent="반품 잔액 확인 중…";
+          if(creditHint)creditHint.textContent=creditLabel+" 잔액 확인 중…";
           for(const hint of allocations)hint.textContent="원전표 미결 잔액 확인 중…";
           if(comparison)comparison.hidden=true;
         }
@@ -21175,12 +21179,12 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
             if(updated.some(b=>b.balance==null)||!uniqueEntryIds(latest))throw new Error();
             updateDraft(snapshot,latest);
           }
-          status.textContent=creditHint?"반품 잔액 갱신 완료 · 다른 초안 반영":"장부 잔액 갱신 완료 · 확정 기준";
+          status.textContent=creditHint?creditLabel+" 잔액 갱신 완료 · 다른 초안 반영":"장부 잔액 갱신 완료 · 확정 기준";
         }catch{
           status.classList.add("baljuWarning");
           if(decisionHint){
             if(cashHint)cashHint.textContent="장부 잔액 확인 불가";
-            if(creditHint)creditHint.textContent="반품 잔액 확인 불가";
+            if(creditHint)creditHint.textContent=creditLabel+" 잔액 확인 불가";
             for(const hint of allocations)hint.textContent="원전표 미결 잔액 확인 불가";
             status.textContent="잔액을 다시 갱신한 뒤 "+decisionLabels[op]+"하세요. 입력 내용은 유지됩니다.";
           }else status.textContent="잔액을 확인하지 못했습니다. 장부 잔액을 다시 갱신하세요.";
@@ -21557,6 +21561,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     if(trades.includes(op)||quickCash)op="add";
     const connected=op==="settle"||op==="credit";
     const chargeReturn=op==="credit"&&returnCharge(r);
+    const returnDateLabel=chargeReturn?chargeReturn+" 감액일":"반품일";
     if(op==="credit"&&r.cost_type&&!chargeReturn)return missingSource("비용 원전표의 금액과 세액을 확인하세요.");
     const quickPayment=op==="settle"&&!!quickDay;
     const choices=connected?[op==="credit"?r.kind+"_return":r.kind==="sale"?"receipt":"payment"]:
@@ -21844,9 +21849,9 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         }
         if(notice)html+='<p class="baljuWarning" data-return-schedule>'+highlightWon(esc(notice))+'</p>';
       }
-      if(r.return_mode)html+="<p>반품 처리　"+modeName(r)+" "+amountHTML(r.credit_amount,true)+" · "+
+      if(r.return_mode)html+="<p>"+creditOriginLabel(r,entries)+" 처리　"+modeName(r)+" "+amountHTML(r.credit_amount,true)+" · "+
         (r.return_mode==="carry"?"차감 전표 별도 처리":"입출금 별도 처리")+"</p>";
-      if(r.credit_source_id)html+="<p>반품 전표 "+esc(entries.get(r.credit_source_id)?.reference)+
+      if(r.credit_source_id)html+="<p>"+creditOriginLabel(r,entries)+" 전표 "+esc(entries.get(r.credit_source_id)?.reference)+
         (r.target?" · 차감 전표 "+esc(r.target):" · 입출금 기록만 처리하며 이체하지 않습니다.")+"</p>";
       if(r.receipt_group){
         payload.group=r.receipt_group;
@@ -23187,12 +23192,12 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       if(creditDateLimit){
         if(!f.date.validity.rangeUnderflow||latestActivity>today||
             closedTradePeriod(entryPeriods(),r.party_id,f.kind.value,latestActivity))return null;
-        return {text:"실제 반품일이 "+latestActivity+"인 경우에만 변경하세요.",label:"마지막 연결 거래일로 변경",value:latestActivity};
+        return {text:"실제 "+returnDateLabel+"이 "+latestActivity+"인 경우에만 변경하세요.",label:"마지막 연결 거래일로 변경",value:latestActivity};
       }
       if(op==="credit"&&(journalDay||!recoveries.length)){
         const carriedDay=journalDay&&f.date.value===journalDay;
         if(carriedDay||f.date.validity.rangeUnderflow)
-          return journalReturnDateChoice(entryPeriods(),payload.party,f.kind.value,f.date.value,f.date.min,today,r.trade_date,recoveryDates?.relinked);
+          return journalReturnDateChoice(entryPeriods(),payload.party,f.kind.value,f.date.value,f.date.min,today,r.trade_date,recoveryDates?.relinked,returnDateLabel);
       }
       if(journalDay)return f.date.value===journalDay?
         {text:"일일 거래내역에서 선택한 날짜입니다.",label:"오늘로 변경",value:today}:null;
@@ -24133,8 +24138,8 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         creditDateLimit=valid&&extra>0n&&latestActivity>earliest;
         field.min=creditDateLimit?latestActivity:earliest;
         const reason=creditDateLimit?"마지막 연결 거래·취소일":recoveryDates?.reason||"원전표 거래일";
-        const dateWarning=entryDateWarning(field.validity,field.max,"반품일")||
-          (field.validity.rangeUnderflow?"반품일은 "+reason+" "+field.min+"부터 입력할 수 있습니다.":"");
+        const dateWarning=entryDateWarning(field.validity,field.max,returnDateLabel)||
+          (field.validity.rangeUnderflow?returnDateLabel+"은 "+reason+" "+field.min+"부터 입력할 수 있습니다.":"");
         const postingIssue=valid&&!dateWarning?
           (field.value<latestActivity&&returnPostingIssue(r,postedReturns,
             {trade_date:field.value,quantity:Number(qty.value),tax:Number(tax.value)}))||

@@ -2718,6 +2718,35 @@ import {returnPostingIssue,quickHistoryItem,quickHistoryItemLabel,quickItemBreak
   console.log("PASS optional quick history print label excludes price, source order and settlement items");
 }
 import {settlementBalancePreview,creditBalancePreview,creditReloadHTML} from "../static/erp/ledger.js";
+import {creditOriginLabel} from "../static/erp/desktop.js";
+{
+  for(const side of ["sale","purchase"])for(const refund of [true,false])for(const cost of ["shipping","fee"]){
+    const base={party_id:"P",quantity:1,price:2961,tax:296,gross:3257,state:"posted"};
+    const original={...base,id:"src",kind:side,reference:"ORIG",cost_type:cost};
+    const credit={...base,id:"ret",kind:side+"_return",reference:"RET",target_id:"src",
+      credit_amount:3257,return_mode:refund?"refund":"carry"};
+    const part={id:"part",party_id:"P",kind:side+(refund?"_refund":"_credit"),state:"draft",
+      credit_source_id:"ret",gross:1257,target_id:refund?null:"next"};
+    const next={...original,id:"next",cost_type:cost==="fee"?"shipping":"fee"};
+    const entries=new Map([original,credit,next].map(e=>[e.id,e]));
+    const label=cost==="fee"?"수수료 감액":"택배비 감액";
+    assert.equal(creditOriginLabel(credit,entries),label);
+    assert.equal(creditOriginLabel(part,entries),label);
+    assert.equal(returnSource(part,entries,[{id:"ret",factor:1}]).label,
+      (side==="sale"?"원반입":"원반출")+" · "+label+" · RET");
+    assert.equal(creditOriginLabel({...part,state:"posted",reversal_id:"undo"},entries),label);
+    assert.ok(creditReloadHTML({free:3257},2000,null,label).includes(label+" 처리 가능"));
+    for(const change of [{party_id:"other"},{kind:side+(refund?"_credit":"_refund")},{credit_source_id:"missing"}])
+      assert.equal(creditOriginLabel({...part,...change},entries),"반품");
+    for(const change of [{quantity:2},{sku_id:"goods"},{movement_id:"move"},{price:2962},{tax:299},{party_id:"other"}])
+      assert.equal(creditOriginLabel({...credit,...change},entries),"반품");
+    entries.set("src",{...original,cost_type:null,memo:"수수료 및 택배비"});
+    assert.equal(creditOriginLabel(part,entries),"반품");
+    entries.delete("src");
+    assert.equal(creditOriginLabel(part,entries),"반품");
+  }
+  console.log("PASS fee and freight labels follow the credited trade across partial refunds and carries");
+}
 import {reviewedCreditPreview} from "../static/erp/ledger.js";
 {
   const party={id:"p",code:"P",trade_side:"sale"};
@@ -5627,6 +5656,10 @@ import {closedDateChoice,copiedTradeDateChoice,rejectedTradeDay,tradeDateReview,
   const suggest=(periods,kind="sale_return",day=range.start,min=range.end)=>
     journalReturnDateChoice(periods,"S",kind,day,min,today);
   assert.equal(suggest([]).value,range.end);
+  assert.match(suggest([]).text,/실제 반품일이/);
+  assert.equal(journalReturnDateChoice([],"S","sale_return",range.start,range.end,today,range.end,false,"수수료 감액일").text,
+    "실제 수수료 감액일이 "+range.end+"인 경우에만 변경하세요.");
+  assert.equal(journalReturnDateChoice([range],"S","sale_return",range.start,range.end,today,range.end,false,"택배비 감액일"),null);
   assert.equal(journalReturnDateChoice([],"S","sale_return",range.start,range.end,today,range.start,true).label,"기존 전표 취소일로 변경");
   assert.equal(journalReturnDateChoice([],"S","sale_return",range.start,range.end,today,range.start).label,"회수일로 변경");
   assert.equal(journalReturnDateChoice([range],"S","sale_return",range.start,range.end,today,range.start),null);

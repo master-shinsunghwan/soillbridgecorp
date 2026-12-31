@@ -817,6 +817,14 @@ function returnParent(row,entries){
   return parent;
 }
 
+// A carry targets the next trade. Its cost type belongs to the original
+// behind the credit, never the target, the free-text memo or the cash book.
+export function creditOriginLabel(row,entries){
+  const source=row?.credit_source_id?returnParent(row,entries):row;
+  const charge=source?.kind?.endsWith("_return")&&ledgerReportCharge(source,entries);
+  return charge?charge+" 감액":"반품";
+}
+
 export function returnReferenceLookup(entries,activity){
   let posted;
   return row=>{
@@ -831,7 +839,8 @@ export function returnSource(row,entries,activity){
   const parent=returnParent(row,entries);
   if(!parent||!activity.some(e=>e.id===parent.id&&e.factor===1))return;
   const label=parent.kind==="sale_return"?"원반입":"원반출";
-  return {id:parent.id,label:label+" · "+parent.reference+(parent.reversal_id?" (취소)":"")};
+  const origin=creditOriginLabel(parent,entries);
+  return {id:parent.id,label:label+(origin==="반품"?"":" · "+origin)+" · "+parent.reference+(parent.reversal_id?" (취소)":"")};
 }
 
 export function tradeTarget(row,entries,activity){
