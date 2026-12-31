@@ -2767,6 +2767,29 @@ class Inventory(unittest.TestCase):
                     self.assertEqual([list(row)[11:] for row in list(journal.values)[1:4]],
                                      [[None]*5+[2961,296], [None]*5+[-2961,-296], [None]*5+[2961,296]])
                     self.assertIsNone(journal["R6"].value)
+
+            # Do not turn a partial refund or carry into another taxable cost.
+            day = "2026-02-02"
+            refund = side == "sale"
+            source = self.entry(side+"_return", date=day, target=original, qty=1, price=2961, tax=296,
+                                returnMode="refund" if refund else "carry", returnCredit=3257)
+            destination = dict(book=book) if refund else dict(target=self.entry(
+                side, date=day, qty=1, price=4000, tax=400, costType="shipping"))
+            use = self.entry(side+("_refund" if refund else "_credit"), date=day, price=1257,
+                             creditSource=source, **destination)
+            self.write("reverse", entry=use, date=day, reason="처리 취소")
+            pair = [[use,1],[use,-1]]
+            description = ("환불 출금" if refund else "매입 차감")+" · "+name+" 감액"
+            ledger = list(export(pair).values)[1:]
+            self.assertEqual([r[4] for r in ledger], [description, "취소 · "+description])
+            self.assertEqual([r[5:11] for r in ledger], [(None,)*6]*2)
+            self.assertEqual([r[-3] for r in ledger], [1257,-1257])
+            with erp.connect() as db:
+                raw, _ = journal_workbook(db, dict(op="journal_xlsx", rows=pair, detail=True))
+            uses = list(load_workbook(BytesIO(raw)).active.values)[1:]
+            self.assertEqual([r[3] for r in uses], [description, "취소 "+description])
+            self.assertEqual([r[11:] for r in uses], [(None,)*7]*2)
+            self.assertEqual([r[6 if refund else 7] for r in uses], [1257,-1257])
         self.quantity(100,0,0,100)
 
     def test_period_item_workbook(self):

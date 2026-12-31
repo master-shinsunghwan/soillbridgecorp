@@ -1171,6 +1171,7 @@ function linkedReturnLine(row,source,freight,charge){
 // The search index only contains posted activities exposed to this finance user.
 export function slipIndex(finance,entries=new Map(finance.entries.map(r=>[r.id,r]))){
   const freight=dispatchFreightIndex(finance.entries);
+  const returnReference=returnReferenceLookup(entries,finance.activity);
   const sku=new Map(finance.products.map(p=>[p.id,p]));
   return finance.activity.map(a=>{
     const r={...(freight.get(a.id)||entries.get(a.id)),...a};
@@ -1187,7 +1188,7 @@ export function slipIndex(finance,entries=new Map(finance.entries.map(r=>[r.id,r
       source.balju_order&&source.balju_line?{balju_order:source.balju_order,balju_line:source.balju_line}:null;
     const direction=line[6]?"in":line[7]?"out":"credit";
     return {...r,code:product?.code||"",product:product?.name||"",unit:product?.unit||"",
-      originInfo:slipOrigin(r,entries,freight),
+      originInfo:slipOrigin(r,entries,freight),creditCharge:linkedCreditCharge(r,entries,freight,returnReference),
       reportCharge,
       direction,account:line[3],type:line[2],journalNote:line[5],returnSource,returnLineRef,returnIdentity,
       amount:(r.factor===-1?-1:1)*(r.kind.endsWith("_return")?-1:1)*r.gross};
@@ -1618,10 +1619,23 @@ export function tradeSearchNames(product,charge){
   return [charge];
 }
 
+// Only label verified credits in search and reports. A refund or a carry
+// never becomes an item, a shipment line or a freight charge in its own right.
+export function linkedCreditCharge(row,entries,freight,returnReference){
+  if(!row.credit_source_id||row.sku_id||row.movement_id||row.manual_stock_id||
+      !Number.isSafeInteger(row.gross)||row.gross<=0||!returnReference(row))return "";
+  const parent=entries.get(row.credit_source_id);
+  if(!Number.isSafeInteger(parent?.credit_amount)||parent.credit_amount<row.gross||
+      parent.credit_amount>parent.gross)return "";
+  const source=entries.get(parent.target_id);
+  const charge=ledgerReportCharge(parent,entries);
+  return charge&&linkedReturnLine(parent,source,freight.get(parent.target_id),charge)?charge+" 감액":"";
+}
+
 function journalSearchFields(e,products,specs,columns){
   const product=products.get(e.sku_id);
   return [...columns(e),e.reversed_on?e.reason:"",e.reference,priorityText(e),proofText(e),e.target,e.party_code,e.balju_order||e.freightOrder,
-    e.balju_line,e.bank_ref,appliedPrivateName(e,false),...tradeSearchNames(product?.name,e.originInfo?.charge),product?.code,specs.get(e.sku_id)]
+    e.balju_line,e.bank_ref,appliedPrivateName(e,false),...tradeSearchNames(product?.name,e.creditCharge||e.originInfo?.charge),product?.code,specs.get(e.sku_id)]
     .map(value=>String(value??""));
 }
 
@@ -1800,7 +1814,7 @@ export function findSlips(index,query,specs){
     categoryMatch(r)&&
     has([r.party,r.party_code,r.book].join(" "),query.book)&&
     (!query.code||clean(r.code)===clean(query.code))&&
-    (!query.product||tradeSearchNames(r.product,r.originInfo?.charge).some(name=>has(name,query.product))));
+    (!query.product||tradeSearchNames(r.product,r.creditCharge||r.originInfo?.charge).some(name=>has(name,query.product))));
   // Activity arrives newest first, including the posting sequence within each day.
   if(query.order==="first")return rows.reverse();
   return sortSlipRows(rows,query.order);
@@ -2739,10 +2753,11 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
     out.innerHTML=`<table data-slip-layout="${mode}"${single}>${caption}<thead><tr>`+
       titles.map(header).join("")+"<th>전표번호</th></tr></thead><tbody>"+
       shown.map((r,i)=>{
+        const extra=r.creditCharge||(r.reportCharge?r.reportCharge+(r.kind.endsWith("_return")?" 감액":""):"");
         const goods=!r.book_id&&!r.credit_source_id&&!r.reportCharge;
         const cells={[productHistory?"거래일자":"날짜"]:r.effective_on,
           [productHistory?"거래처명":"장부명 · 코드"]:[r.party,r.party_code,r.book].filter(Boolean).join(" · "),
-          "구분":r.reportCharge?r.type+" · "+r.reportCharge+(r.kind.endsWith("_return")?" 감액":""):r.type,
+          "구분":extra?r.type+" · "+extra:r.type,
           "계정과목":r.account,"참고사항 · 내부용":internalSlipNotes(r),"품목코드 · 품목명":r.code+" "+r.product,
           "수량":goods?fmt(r.quantity)+r.unit:"","단가":goods?fmt(r.price):"","적요":r.memo,"금액":fmt(r.amount)};
         const tag=voucherCategories(r).map(category=>
@@ -3645,6 +3660,7 @@ export function journalReportRows(rows,products,{scope,order,kind,vouchers,itemS
     const detail=sku&&isItemSlip(r)?signedItem(r):null;
     const charge=cash?"":ledgerReportCharge(r,entries);
     if(charge)line[2]+=" · "+charge+(r.kind.endsWith("_return")?" 감액":"");
+    else if(r.credit_source_id&&r.creditCharge)line[2]+=" · "+r.creditCharge;
     output.push({line,sku,label,incoming,outgoing,detail,charge,entry:r});
   }
   const cmp=(a,b)=>String(a??"").localeCompare(String(b??""),"ko",{numeric:true});
@@ -6540,15 +6556,17 @@ export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,
   const currentSpecs=currentProductSpecs(db);
   const moves=new Map((db.fulfilment||[]).map(m=>[m.action_id,m]));
   const freight=dispatchFreightIndex(db.finance.entries);
+  const returnReference=returnReferenceLookup(entries,db.finance.activity);
   const source=db.finance.activity.map(a=>{
     const row={...(freight.get(a.id)||entries.get(a.id)),...a};
     row.movementLine=journalMovementLine(row,moves);
     row.originInfo=slipOrigin(row,entries,freight);
+    row.creditCharge=linkedCreditCharge(row,entries,freight,returnReference);
     return row;
   }).reverse();
   const returns=returnAllocations(entries.values());
   const grouped=voucherListRows(source);
-  const returnReference=returnReferenceLookup(entries,source);
+
   const tradeHeaders=["일자","장부명","구분","계정과목","적요","비고","입고입금액","출고출금액","전표번호"];
   const splitHeaders=["일자","장부명","구분","적요","차변계정","차변금액","대변계정","대변금액","전표번호"];
   function setSplit(split){
@@ -6900,7 +6918,7 @@ export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,
     const sign=r?.factor===-1?-1n:1n;
     const noteHit=journalNoteHit(r,v.query,r&&v.query?journalSearchFields(r,products,currentSpecs,columns):[]);
     const allocationStock=r?.settlement_group&&sourceStock?.(entries.get(r.target_id),r);
-    const info=r?.originInfo||slipOrigin(r,entries,freight),detail=orderDetail(info);
+    const info=r?.originInfo||slipOrigin(r,entries,freight),detail=r?.creditCharge||orderDetail(info);
     const adjustment=r?.sku_id?bookingAdjustment(r,true):"";
     $("dayItems").innerHTML=`<table>${slipLineTable(r,product,voucher,products,{detailDb:db,charge:info.charge})}</table>
       ${detail?`<div class="dayNoteHit" data-order-detail data-internal-note>${esc(detail)}</div>`:""}

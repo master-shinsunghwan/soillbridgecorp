@@ -2718,7 +2718,7 @@ import {returnPostingIssue,quickHistoryItem,quickHistoryItemLabel,quickItemBreak
   console.log("PASS optional quick history print label excludes price, source order and settlement items");
 }
 import {settlementBalancePreview,creditBalancePreview,creditReloadHTML} from "../static/erp/ledger.js";
-import {creditOriginLabel} from "../static/erp/desktop.js";
+import {creditOriginLabel,linkedCreditCharge} from "../static/erp/desktop.js";
 {
   for(const side of ["sale","purchase"])for(const refund of [true,false])for(const cost of ["shipping","fee"]){
     const base={party_id:"P",quantity:1,price:2961,tax:296,gross:3257,state:"posted"};
@@ -2732,7 +2732,39 @@ import {creditOriginLabel} from "../static/erp/desktop.js";
     const label=cost==="fee"?"수수료 감액":"택배비 감액";
     assert.equal(creditOriginLabel(credit,entries),label);
     assert.equal(creditOriginLabel(part,entries),label);
-    assert.equal(returnSource(part,entries,[{id:"ret",factor:1}]).label,
+    const posted=[{id:"ret",factor:1}];
+    const lookup=returnReferenceLookup(entries,posted);
+    const charge=(change={},index=lookup)=>linkedCreditCharge({...part,...change},entries,new Map(),index);
+    assert.equal(charge(),label);
+    assert.equal(charge({state:"posted",factor:-1}),label);
+    assert.equal(charge({},returnReferenceLookup(entries,[{id:"ret",factor:-1}])),"");
+    const match=query=>journalLineMatcher(query,new Map(),new Map(),()=>[],[],lookup)({...part,creditCharge:charge()});
+    assert.ok(match("원반품번호:RET "+label));
+    const payment={...part,state:"posted",reference:"CASH",memo:"정산"};
+    const index=slipIndex({entries:[...entries.values(),payment],products:[],
+      activity:[...posted,{id:"part",factor:1},{id:"part",factor:-1}]});
+    const found=findSlips(index,{ref:"CASH",refMode:"voucher",product:label.replace("택배비","배송비")});
+    assert.equal(found.length,2);
+    assert.ok(found.every(r=>r.creditCharge===label&&!r.reportCharge&&!r.product&&!r.code&&!r.returnSource));
+    assert.deepEqual(found.map(r=>r.amount),[1257,-1257]);
+    for(const row of found){
+      const report=journalReportRows([row],new Map(),{},null,new Set(),false,entries)[0];
+      assert.ok(report.line[2].endsWith(" · "+label));
+      assert.equal(report.charge,"");
+      assert.equal(report.detail,null);
+      const cells=ledgerReportLine(row,entries,null,"fallback",false);
+      assert.ok(cells[0].endsWith(" · "+label));
+      assert.deepEqual(cells.slice(2),["","",""]);
+    }
+    assert.equal(findSlips(index,{product:label,ref:"CASH",baljuLine:"U1"}).length,0);
+    assert.ok(match('원반품번호:"RET" '+label.replace("택배비","배송비")));
+    assert.ok(!match("원반품번호:RET "+(cost==="fee"?"배송비":"수수료")));
+    for(const change of [{gross:0},{gross:3258},{movement_id:"M"},{sku_id:"S"},{party_id:"other"},{credit_source_id:"missing"}])
+      assert.equal(charge(change),"");
+    entries.set("src",{...original,booking_batch:"incomplete"});
+    assert.equal(charge(),"");
+    entries.set("src",original);
+    assert.equal(returnSource(part,entries,posted).label,
       (side==="sale"?"원반입":"원반출")+" · "+label+" · RET");
     assert.equal(creditOriginLabel({...part,state:"posted",reversal_id:"undo"},entries),label);
     assert.ok(creditReloadHTML({free:3257},2000,null,label).includes(label+" 처리 가능"));
@@ -2742,6 +2774,7 @@ import {creditOriginLabel} from "../static/erp/desktop.js";
       assert.equal(creditOriginLabel({...credit,...change},entries),"반품");
     entries.set("src",{...original,cost_type:null,memo:"수수료 및 택배비"});
     assert.equal(creditOriginLabel(part,entries),"반품");
+    assert.equal(charge(),"");
     entries.delete("src");
     assert.equal(creditOriginLabel(part,entries),"반품");
   }

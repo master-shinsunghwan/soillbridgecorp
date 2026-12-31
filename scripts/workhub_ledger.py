@@ -2318,7 +2318,7 @@ def journal_workbook(db, data):
     rows = db.execute("""SELECT a.effective_on,a.factor,a.ar,a.ap,e.kind,e.reference,e.gross,e.memo,
               e.credit_source_id,e.book_id,e.party_id,
               e.reason,e.balju_order,e.quantity,e.price,e.tax,
-              coalesce(e.cost_type,charge.cost_type) AS cost_type,
+              coalesce(e.cost_type,charge.cost_type) AS cost_type, basis.cost_type AS credit_cost,
               p.name AS party,p.code AS party_code,b.name AS book,s.code,s.name,s.unit
         FROM unnest(%s::uuid[],%s::int[]) WITH ORDINALITY AS picked(id,factor,seq)
         JOIN erp.ledger_activity a ON a.id=picked.id AND a.factor=picked.factor
@@ -2331,6 +2331,22 @@ def journal_workbook(db, data):
             OR (e.kind='purchase_return' AND charge.kind='purchase'))
           AND e.sku_id IS NULL AND charge.sku_id IS NULL AND e.quantity=1 AND charge.quantity=1
           AND e.price=charge.price AND e.tax=charge.tax AND e.gross=charge.gross
+        -- Refunds and offsets settle a credit. Its source, not the later invoice,
+        -- determines the caption. Never export the settlement as a second expense.
+        LEFT JOIN erp.ledger_entry reduction ON reduction.id=e.credit_source_id
+          AND reduction.state='posted' AND reduction.party_id=e.party_id
+          AND reduction.credit_amount BETWEEN e.gross AND reduction.gross
+          AND e.sku_id IS NULL AND e.movement_id IS NULL AND e.manual_stock_id IS NULL
+          AND ((reduction.return_mode='refund' AND e.kind IN ('sale_refund','purchase_refund'))
+            OR (reduction.return_mode='carry' AND e.kind IN ('sale_credit','purchase_credit')))
+        LEFT JOIN erp.ledger_entry basis ON basis.id=reduction.target_id AND basis.state='posted'
+          AND basis.party_id=e.party_id AND basis.cost_type IN ('fee','shipping')
+          AND ((basis.kind='sale' AND reduction.kind='sale_return' AND e.kind IN ('sale_refund','sale_credit'))
+            OR (basis.kind='purchase' AND reduction.kind='purchase_return' AND e.kind IN ('purchase_refund','purchase_credit')))
+          AND basis.sku_id IS NULL AND basis.manual_stock_id IS NULL AND basis.movement_id IS NULL
+          AND reduction.sku_id IS NULL AND reduction.manual_stock_id IS NULL AND reduction.movement_id IS NULL
+          AND reduction.quantity=1 AND basis.quantity=1 AND reduction.price=basis.price
+          AND reduction.tax=basis.tax AND reduction.gross=basis.gross
         LEFT JOIN erp.party p ON p.id=e.party_id
         LEFT JOIN erp.cash_book b ON b.id=e.book_id
         LEFT JOIN erp.sku s ON s.id=e.sku_id
@@ -2345,6 +2361,10 @@ def journal_workbook(db, data):
                 "receipt": "외상매출", "payment": "외상매입", "income": "기타 입금", "expense": "기타 출금",
                 "sale_credit": "반품 이월", "purchase_credit": "반품 이월",
                 "sale_refund": "반품 환불", "purchase_refund": "반품 환불"}
+    def settlement_caption(row, label):
+        name = {"shipping": "택배비", "fee": "수수료"}.get(row["credit_cost"])
+        return label + " · " + name + " 감액" if name else label
+
     def charge_caption(row):
         name = {"shipping": "택배비", "fee": "수수료"}.get(row["cost_type"])
         if not name:
@@ -2381,7 +2401,7 @@ def journal_workbook(db, data):
             if preview_balance != str(activity["balance"]):
                 raise Invalid("미리보기 이후 장부 잔액이 변경되었습니다. 새로고침 후 다시 출력하세요.")
             cash = activity["cash"]
-            label = ("취소 " if factor == -1 else "") + kinds[row["kind"]]
+            label = ("취소 " if factor == -1 else "") + settlement_caption(row, kinds[row["kind"]])
             values = [row["effective_on"], row["book"], label, row["reference"]]
             if detail:
                 values += [accounts[row["kind"]], row["memo"],
@@ -2439,7 +2459,7 @@ def journal_workbook(db, data):
             label = {"receipt":"수금","payment":"지급","sale_return":"반입 (매출 반품)",
                      "purchase_return":"반출 (매입 반품)"}.get(r["kind"],kinds[r["kind"]])
             charge = charge_caption(r)
-            label = charge or label
+            label = charge or settlement_caption(r, label)
             values = [r["effective_on"],r["party_code"],r["party"],r["reference"],
                       ("취소 · " if factor == -1 else "")+label]
             if items:
@@ -2478,7 +2498,7 @@ def journal_workbook(db, data):
         incoming = kind in ("purchase", "sale_return", "receipt", "income", "purchase_refund")
         credit = kind.endswith("_credit")
         charge = charge_caption(r)
-        caption = ("취소 " if r["factor"] == -1 else "") + (charge or kinds[kind])
+        caption = ("취소 " if r["factor"] == -1 else "") + (charge or settlement_caption(r, kinds[kind]))
         if compact:
             label = " · ".join(filter(None, (r["party"] or r["book"], r["party_code"])))
             memo = " · ".join(dict.fromkeys(filter(None, (r["memo"], r["name"]))))

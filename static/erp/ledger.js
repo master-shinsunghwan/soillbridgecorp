@@ -1,5 +1,5 @@
 import {amountHTML,amountTone,highlightWon,markAmount,entryAmountIssue,roundItemGross} from "./amounts.js";
-import {tradeSearchNames,returnCharge,ledgerReportCharge,creditOriginLabel} from "./desktop.js";
+import {tradeSearchNames,returnCharge,ledgerReportCharge,creditOriginLabel,linkedCreditCharge} from "./desktop.js";
 export {roundItemGross};
 import {bookingAdjustment,bookingReviewAmount,dispatchFreightIndex,dispatchParcels,slipOrigin,ledgerVoucherCount,journalPartialNote,tradeTone,tradeAttribute,tradeLabel,slipPeriodError,cashOpeningHint,reportBookClass,alignLedgerSelection,ledgerSelectionTop,ledgerSearchStep,ledgerReferenceIndex,ledgerLineLookup,originalLookup,journalMovementLine,movementLineLookup} from "./desktop.js";
 export {bookingAdjustment,ledgerVoucherCount,ledgerSearchStep,ledgerReferenceIndex,ledgerLineLookup};
@@ -8386,7 +8386,7 @@ export function ledgerItemAmounts(records){
 }
 
 function ledgerReportKind(r,charge){
-  if(!charge)return kinds[r.kind];
+  if(!charge)return kinds[r.kind]+(r.credit_source_id&&r.creditCharge?" · "+r.creditCharge:"");
   if(r.kind==="sale_return"||r.kind==="purchase_return")
     return (r.kind==="sale_return"?"반입":"반출")+" · "+charge+" 감액";
   return kinds[r.kind]+" · "+charge;
@@ -18887,6 +18887,8 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
   }
   let movementById,returnReference,sourceStock,freight;
   const chargeName=row=>slipOrigin(row,entries,freight).charge;
+  const creditCharge=row=>linkedCreditCharge(row,entries,freight,returnReference);
+  const searchCharge=row=>row.sku_id?"":row.credit_source_id?(row.creditCharge??creditCharge(row)):chargeName(row);
   const searchEntry=row=>freight.has(row.id)?{...row,freightOrder:freight.get(row.id).freightOrder}:row;
   const lookupOrder=row=>{
     const order=freight.get(row.id)?.freightOrder;
@@ -18953,7 +18955,11 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     }
     const previousTop=view===state&&mode===key?ledgerSelectionTop($("finList")):undefined;
     prepareLedger(data,key,state,index);
-    all=db.finance.activity.map(a=>({...entries.get(a.id),...a}));
+    all=db.finance.activity.map(a=>{
+      const row={...entries.get(a.id),...a};
+      row.creditCharge=creditCharge(row);
+      return row;
+    });
     const options=isCash()?books.map(b=>[b.id,bookLabel(b)]):db.parties.map(p=>[p.id,partyLabel(p)]);
     view.scope ??= "";
     view.from ??= "";
@@ -19089,7 +19095,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       if(!matchesColumns(values,view.filters))return false;
       if(!q)return true;
       const found=matchingSlipLine(r,view.id,e=>match({entry:searchEntry(e),skuCode:skuCodes?.get(e.sku_id),search:[e.reference,voucherNumber(e),e.memo,...internalSearchValues(e),priorityText(e),proofText(e),e.party,e.book,
-        e.target,e.party_code,e.reason,e.balju_line,e.balju_order||freight.get(e.id)?.freightOrder,e.bank_ref,e.booking_batch,voucherLabels(e),appliedPrivateName(e,false),...tradeSearchNames(products.get(e.sku_id),e.sku_id?"":chargeName(e)),searchSpecs.get(e.sku_id)]}));
+        e.target,e.party_code,e.reason,e.balju_line,e.balju_order||freight.get(e.id)?.freightOrder,e.bank_ref,e.booking_batch,voucherLabels(e),appliedPrivateName(e,false),...tradeSearchNames(products.get(e.sku_id),searchCharge(e)),searchSpecs.get(e.sku_id)]}));
       if(found)listHits.set(r,found.id);
       return !!found;
     });
