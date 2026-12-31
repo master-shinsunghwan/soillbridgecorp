@@ -6350,6 +6350,7 @@ export function checkAppliedTerms(applied,{kind,party,sku,qty,price}){
   if(resetPrice&&applied.privatePriceOrigin)keep.privatePriceOrigin=true;
   if(resetPrice&&applied.catalogLabel){
     keep.catalogLabel=applied.catalogLabel;
+    if(applied.adjustment)keep.adjustment=applied.adjustment;
     keep.catalogPair=resetQty&&!!applied.catalogPair;
   }
   if(resetPrice&&applied.recentId){
@@ -7057,7 +7058,7 @@ export function batchItemReference(db,scope){
 
 // The picker drops each catalogue field as soon as the operator edits it.
 // Recheck only the remaining source values, before inserting any of the lines.
-export function batchCatalogError(db,fresh,party,kind,lines){
+export function batchCatalogError(db,fresh,party,kind,lines,{draft=false}={}){
   const access=priceAccessError(db,fresh);
   if(access)return access;
   for(const [index,line] of lines.entries()){
@@ -7072,9 +7073,15 @@ export function batchCatalogError(db,fresh,party,kind,lines){
       return label+privateEntryWarning;
     const error=priceProductError(db,fresh,sku);
     if(error)return label+error;
-    if(privateQuote(fresh.finance.privateItems,scope))
+    // The single-line editor can explicitly apply a catalogue reference even
+    // alongside a private quote. The bulk picker itself never does this.
+    const prior=draft&&privateQuote(db.finance.privateItems,scope);
+    if(prior){
+      const issue=manualPriceError(db,fresh,scope,{quote:prior});
+      if(issue)return label+issue;
+    }else if(privateQuote(fresh.finance.privateItems,scope))
       return label+"전용품목으로 변경되었습니다. 전용품목장을 다시 조회하세요.";
-    const basis=batchItemReference(db,scope);
+    const basis=prior?manualItemReference(db,scope):batchItemReference(db,scope);
     const current=privateItemDefaults(fresh,party,kind,product);
     if(!basis||!current||current.label!==basis.label)
       return label+"품목대장 또는 거래처 등급이 변경되었습니다. 장부를 다시 조회하세요.";
@@ -7093,10 +7100,25 @@ export function batchSelectionError(db,fresh,party,kind,lines){
   return batchReviewError(db,fresh,party,kind,lines);
 }
 
+// After a sort, split or explicit price re-selection, only the line itself
+// knows which catalogue values and adjustment are still in effect.
+export function batchDraftLine({kind,party},{sku,qty,price},applied){
+  const row={sku,qty:String(qty),price:String(price)};
+  if(!applied||applied.sku!==sku||applied.kind!==kind||applied.party!==party)return row;
+  const retained={};
+  if(applied.qtyOrigin==="품목대장"&&applied.qty===row.qty)retained.qty=row.qty;
+  if(applied.catalogLabel&&applied.price===row.price){
+    retained.price=row.price;
+    if(applied.adjustment)retained.adjustment={...applied.adjustment};
+  }
+  if(retained.qty||retained.price)row.catalogTerms=retained;
+  return row;
+}
+
 // A saved voucher can split an item across warehouses. Its duplicate checks
 // are separate from the unique selection required by the picker.
-function batchReviewError(db,fresh,party,kind,lines){
-  const error=batchCatalogError(db,fresh,party,kind,lines);
+function batchReviewError(db,fresh,party,kind,lines,options){
+  const error=batchCatalogError(db,fresh,party,kind,lines,options);
   if(error)return error;
   if(!fresh.finance||!tradePartyMatches(db,fresh,party,kind))
     return "거래처 코드·상호·거래 구분을 다시 확인하세요.";
@@ -16968,7 +16990,7 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,{i
   let supplyScope="";
   // The first item is read from the active form. Never carry stock, settlement,
   // private prices, notes or source references into the other editable lines.
-  const opening=db,picked=new Map();
+  const opening=db;
   const lines=[{},...copyExtras.map(row=>{
     const copy=copiedStatementItem(row,db.finance.products.find(p=>p.id===row.sku_id),taxScope(f,row.sku_id));
     const change=roundItemGross(copy.qty,copy.price,copy.tax,taxFreeItems.has(copy.sku));
@@ -16997,6 +17019,7 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,{i
       line.warehouse=manualWarehouseResetText(line.warehouseReset)+" · 장부만";
     }
     if(payload.privateBasis)line.privateBasis=payload.privateBasis;
+    if(line.sku&&lines[current]?.pickedSku===line.sku)line.pickedSku=line.sku;
     if(terms.current)line.appliedTerms=terms.current;
     if(terms.priceBasis)line.priceBasis=terms.priceBasis;
     if(terms.qtyBasis)line.qtyBasis=terms.qtyBasis;
@@ -17096,16 +17119,14 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,{i
           new Set(ids).size!==ids.length||ids.some(id=>room.existing.has(id)||!products.has(id)))return;
       const added=selected.map(({sku,qty,price,privateBasis,catalogTerms,itemNote})=>{
         const memo=itemDescription("",null,false,db.finance.products.find(p=>p.id===sku)?.name);
-        picked.set(sku,catalogTerms);
         const applied=privateBasis?{qty,price,qtyOrigin:"전용품목",privatePriceOrigin:true}:catalogTerms&&{...catalogTerms};
         if(catalogTerms?.qty!=null&&!privateBasis)applied.qtyOrigin="품목대장";
         if(!privateBasis&&catalogTerms?.price!=null){
           const ref=batchItemReference(db,{party_id:party,kind,sku_id:sku});
           const catalogLabel=batchPriceOrigin(ref,price,catalogTerms.adjustment);
-          delete applied.adjustment;
           if(catalogLabel)Object.assign(applied,{catalogLabel,catalogPair:catalogTerms.qty!=null});
         }
-        return {sku,memo,autoMemo:memo,qty,price,tax:"",...(itemNote?{itemNote}:{}),
+        return {sku,pickedSku:sku,memo,autoMemo:memo,qty,price,tax:"",...(itemNote?{itemNote}:{}),
           ...(privateBasis?{privateBasis}:{}),...(applied?{appliedTerms:{sku,party,kind,...applied}}:{})};
       });
       // Fill an empty slot in place, otherwise leave all earlier lines untouched.
@@ -17566,7 +17587,7 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,{i
       return true;
     }
     if(!review())return false;
-    const [first,...extraItems]=lines.map(({warehouse,warehouseReset,memoLocked,autoMemo,descriptionBasis,itemMemoBasis,appliedTerms,supplyReview,taxBasis,roundingBasis,priceBasis,qtyBasis,...row})=>({
+    const [first,...extraItems]=lines.map(({warehouse,warehouseReset,memoLocked,autoMemo,descriptionBasis,itemMemoBasis,appliedTerms,pickedSku,supplyReview,taxBasis,roundingBasis,priceBasis,qtyBasis,...row})=>({
       ...row,qty:Number(row.qty),price:Number(row.price),tax:Number(row.tax)
     }));
     delete data.manualStock;
@@ -17607,23 +17628,10 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,{i
   // Recheck the displayed product and private terms at save as well as at
   // insertion. Never send picker metadata or the comparison price to the API.
   function bulkDraftCheck(data){
-    if(!picked.size||data.op!=="draft"||!trades.includes(data.kind)||!data.sku||data.costType)return;
+    if(data.op!=="draft"||!trades.includes(data.kind)||!data.sku||data.costType)return;
     const rows=[data,...(data.extraItems||[])];
-    if(!rows.some(row=>picked.has(row.sku)))return;
-    const reviewed=rows.map(({sku,qty,price},index)=>{
-      const basis=picked.get(sku);
-      const applied=index===current?terms.current:lines[index]?.appliedTerms;
-      const row={sku,qty:String(qty),price:String(price)};
-      if(!basis||applied?.sku!==sku||applied.kind!==data.kind||applied.party!==data.party)return row;
-      const retained={};
-      if(applied.qtyOrigin==="품목대장"&&basis.qty===row.qty)retained.qty=row.qty;
-      if(applied.catalogLabel&&basis.price===row.price){
-        retained.price=row.price;
-        retained.adjustment=basis.adjustment;
-      }
-      if(retained.qty||retained.price)row.catalogTerms=retained;
-      return row;
-    });
+    if(!rows.some((row,i)=>row.sku&&lines[i]?.pickedSku===row.sku))return;
+    const reviewed=rows.map((row,i)=>batchDraftLine(data,row,i===current?terms.current:lines[i]?.appliedTerms));
     return (fresh,retry)=>{
       // A lost response does not prove that the server accepted the draft.
       // Only an existing entry for this exact request can bypass repricing.
@@ -17634,7 +17642,7 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,{i
             saved.trade_date===data.date&&saved.quick_entry===!!data.quickEntry&&
             (!data.extraItems||manualDraftResult(fresh,data,{duplicate:true}).ok))return "";
       }
-      return batchReviewError(opening,fresh,data.party,data.kind,reviewed);
+      return batchReviewError(opening,fresh,data.party,data.kind,reviewed,{draft:true});
     };
   }
   return {update,review,collect,bulkDraftCheck,edit,replaceStock,showChecks,canLeaveManualLine,appendFromShortcut,currentIndex:()=>current,dueRows,reviewRows,dueIssue,deferTaxReview};

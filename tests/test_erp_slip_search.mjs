@@ -9176,7 +9176,7 @@ import {manualKitAvailability,warehouseKitCapacity,manualKitRequirements,manualS
   assert.equal(manualKitAvailability(stocks,parts,"4"),null);
   console.log("PASS manual kit capacity uses only available units by component warehouse");
 }
-import {orderInputLimit,checkedInventoryHolds,gradeReference,manualItemReference,manualPriceError,batchItemReference,batchCatalogError,batchSelectionError,draftStockError,manualDecisionStockError,manualStockPreview,manualStockWarnings,manualHoldHint,returnStockLimit,returnQuantityOptions} from "../static/erp/ledger.js";
+import {orderInputLimit,checkedInventoryHolds,gradeReference,manualItemReference,manualPriceError,batchItemReference,batchCatalogError,batchSelectionError,batchDraftLine,draftStockError,manualDecisionStockError,manualStockPreview,manualStockWarnings,manualHoldHint,returnStockLimit,returnQuantityOptions} from "../static/erp/ledger.js";
 {
   const stock={id:"W",actual:23,held:6,reserved:8,blocked:1,safety:1,available:7};
   const hold={id:"H",stock_id:"W",status:"approved",quantity:6,remaining:4};
@@ -9586,11 +9586,43 @@ import {batchReferenceValues,batchPriceOnly,batchAdjustmentTotals,normalizePrice
   assert.match(check(fresh({purchase_price:1499}),adjusted),/기준 단가/);
   assert.match(check(db,{...adjusted,price:"1500"}),/기준 단가/);
   console.log("PASS batch registration checks only retained quantity, original price and its chosen adjustment");
+  const scope={kind:"purchase",party:"B"};
+  const selected={...scope,sku:"p",qty:"3",price:"1350",catalogLabel:"품목대장 매입 · 10% 할인",
+    qtyOrigin:"품목대장",catalogPair:true,adjustment:adjusted.catalogTerms.adjustment};
+  const live=(line,terms)=>batchDraftLine(scope,line,terms);
+  const retained=checkAppliedTerms(selected,{...selected,qty:"8"}).keep;
+  const edited=live({sku:"p",qty:8,price:1350},retained);
+  assert.deepEqual(edited.catalogTerms,{price:"1350",adjustment:selected.adjustment});
+  assert.equal(check(fresh({quantity:42}),edited),"");
+  assert.match(check(fresh({purchase_price:1499}),edited),/기준 단가/);
+  const typed=checkAppliedTerms(selected,{...selected,price:"875"}).keep;
+  assert.equal(typed.adjustment,undefined);
+  assert.deepEqual(live(adjusted,typed).catalogTerms,{qty:"3"});
+  assert.equal(check(fresh({purchase_price:1600}),live(adjusted,typed)),"");
+  assert.match(check(fresh({quantity:42}),live(adjusted,typed)),/기준 수량/);
+  const applied={...scope,sku:"p",price:"1500",catalogLabel:"품목대장 매입"};
+  assert.deepEqual(live(pair,applied).catalogTerms,{price:"1500"});
+  assert.match(check(fresh({purchase_price:1600}),live(pair,applied)),/기준 단가/);
+  for(const changed of [{kind:"sale"},{party:"S"},{sku:"other"},{price:"1350"}, {catalogLabel:null}]){
+    assert.equal(live(pair,{...applied,...changed}).catalogTerms,undefined);
+  }
+  console.log("PASS draft catalogue checks follow retained line terms after edits and explicit re-selection");
   const sale={sku:"p",qty:"5",price:"1800",catalogTerms:{qty:"5",price:"1800"}};
   assert.equal(batchCatalogError(db,db,"S","sale",[sale]),"");
   assert.match(batchCatalogError(db,finance({partyGrades:{S:2}}),"S","sale",[sale]),/등급/);
   const quote={id:"buy-q",sku_id:"p",party_id:"B",side:"purchase",active:true,suspended:false};
   assert.match(check(finance({privateItems:[quote]})),/전용품목/);
+  const privateRow={...quote,revision:1,alias:"전용팬",quantity:2,price:2100};
+  const withQuote=finance({privateItems:[privateRow]});
+  const concurrent=(data,rows=[live(pair,applied)])=>batchCatalogError(withQuote,data,"B","purchase",rows,{draft:true});
+  assert.equal(concurrent(withQuote),"");
+  assert.match(batchCatalogError(withQuote,withQuote,"B","purchase",[pair]),/전용품목/);
+  assert.match(concurrent(finance({privateItems:[{...privateRow,revision:2}]})),/전용품목/);
+  assert.match(concurrent(db),/전용품목/);
+  const reprice={...withQuote,itemProfiles:[{...profile,purchase_price:1600}]};
+  assert.match(concurrent(reprice,[live(adjusted,typed),live(pair,applied)]),/2번째 품목 · PAN · 기준 단가/);
+  assert.match(concurrent({...withQuote,itemProfiles:[{...profile,quantity:42}]},[live(pair,applied),live(adjusted,typed)]),/2번째 품목 · PAN · 기준 수량/);
+  console.log("PASS split lines keep distinct checks and explicit catalogue choices still verify competing private quotes");
   assert.equal(check(finance({privateItems:[{...quote,suspended:true}]})),"");
   assert.equal(check(finance({privateItems:[{...quote,party_id:"S",side:"sale"}]})),"");
   assert.match(check(finance({products:[{...item,unit:"세트"}]})),/단위/);
