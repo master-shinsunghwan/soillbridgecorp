@@ -1655,11 +1655,12 @@ export function baljuIdentityMatcher(query){
 export function returnHistoryScope(entries,id,party,side,product){
   if(!id||!party||!product?.id||!["sale","purchase"].includes(side))return;
   const source=entries.find(r=>r.id===id);
+  const validAmounts=r=>Number.isSafeInteger(r.quantity)&&r.quantity>0&&Number.isSafeInteger(r.tax)&&r.tax>=0;
   if(!source||source.state!=="posted"||source.reversal_id||source.cost_type||source.kind!==side||
-      source.party_id!==party||source.sku_id!==product.id||!source.reference)return;
-  const returns=entries.filter(r=>r.target_id===id&&r.kind===side+"_return"&&!r.reversal_id&&
-    ["posted","draft"].includes(r.state));
-  if(returns.some(r=>r.party_id!==party||r.sku_id!==product.id))return;
+      source.party_id!==party||source.sku_id!==product.id||!source.reference||!validAmounts(source))return;
+  const returns=entries.filter(r=>r.target_id===id&&["sale_return","purchase_return"].includes(r.kind)&&
+    !r.reversal_id&&["posted","draft"].includes(r.state));
+  if(returns.some(r=>r.kind!==side+"_return"||r.party_id!==party||r.sku_id!==product.id||!validAmounts(r)))return;
   const {quantity,pending,tax}=returnAllocations(returns).get(id)||{quantity:0,pending:0,tax:0};
   const left=source.quantity-quantity,vat=source.tax-tax;
   if(![left,vat,quantity-pending,pending].every(n=>Number.isSafeInteger(n)&&n>=0))return;
@@ -2645,7 +2646,14 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
     if(includesLinkedReturns(q))summary.textContent+=" · 연결 반품과 취소는 각 처리일 기준입니다.";
     if(q.currentSpec?.trim())summary.textContent+=" · 현재 품목대장 규격으로 검색했습니다.";
     if(aliasScope)summary.textContent+=" · "+aliasScope;
-    if(tradeBasis?.notice)summary.textContent+=" · "+tradeBasis.notice;
+    if(previous?.room&&shown.length===1&&shown[0].id===previous.entry){
+      const note=document.createElement("strong");
+      note.dataset.returnScope="price";
+      note.dataset.internalNote="";
+      note.textContent=(previous.refreshed?"반품 · 연결 거래 재조회 기준":"반품 · 전표 조회 기준")+" · "+previous.room;
+      summary.prepend(note," ");
+      if(previous.refreshed)summary.append(" · 이전 단가와 전표 목록은 기존 조회 기준입니다.");
+    }else if(tradeBasis?.notice)summary.textContent+=" · "+tradeBasis.notice;
     showReturnScope();
     const heading=slipPrintTitle(mode,shown,found,tabbed);
     const caption=heading?`<caption>${esc(heading)}<br><small data-print-conditions>${esc(slipPrintConditions(q,orderLabel))}</small></caption>`:"";

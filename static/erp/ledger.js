@@ -12675,13 +12675,13 @@ export function draftReturnReview({entries,products}){
   const units=new Map(products.map(item=>[item.id,item.unit]));
   // A historical quantity and price can come from different lines. Include
   // credits with stock movements here, unlike the separate ledger-only check.
-  function priceRoom(source){
+  function priceRoom(source,showBasis=true){
     if(!source||priceLineIssue(source,byId.get(source.id)))return "";
     if(inconsistent.has(source.id))return "반품 수량 확인 필요";
     const active=records.get(source.id)?.filter(item=>!item.row.reversal_id).map(item=>item.row);
     if(!active?.length)return "";
     const room=linkedReturnRoom(source,active);
-    return room.endsWith("필요")?room:room+(units.get(source.sku_id)||"")+" (조회 기준)";
+    return room.endsWith("필요")?room:room+(units.get(source.sku_id)||"")+(showBasis?" (조회 기준)":"");
   }
   function linked(source){
     if(!sameVoucherSource(source,byId.get(source?.id)))return "";
@@ -16495,24 +16495,35 @@ export function tradeOpeningHistory(db,entries,snapshot){
 }
 
 // F8 retains the original ledger. Compare the selected line against the refreshed data.
-export function tradeBasisNotice(entries,linked,scope){
-  if(entries===linked)return "";
-  if(!Array.isArray(linked))return "연결 거래와 대조 불가 · 장부를 다시 조회하세요.";
-  const prior=latestPrice(entries,scope),current=latestPrice(linked,scope);
-  return (prior?priceLineIssue(prior,current):current)?
-    "이전 단가 근거 전표가 바뀌었습니다. 현재 내역은 기존 조회 기준입니다. 장부를 다시 조회한 뒤 확인하세요.":
-    "연결 거래 재조회는 이전 단가와 F8 내역에 반영되지 않습니다.";
+export function tradeBasisDetails(entries,linked,scope,priceRoom){
+  const prior=latestPrice(entries,scope);
+  const result={entry:prior?.id,notice:"",room:"",refreshed:linked!==entries};
+  if(!Array.isArray(linked)){
+    result.notice="연결 거래와 대조 불가 · 장부를 다시 조회하세요.";
+    return result;
+  }
+  const current=result.refreshed?latestPrice(linked,scope):prior;
+  if(prior?priceLineIssue(prior,current):current){
+    result.notice="이전 단가 근거 전표가 바뀌었습니다. 현재 내역은 기존 조회 기준입니다. 장부를 다시 조회한 뒤 확인하세요.";
+    return result;
+  }
+  if(prior&&priceRoom)result.room=priceRoom(prior);
+  if(result.refreshed)result.notice="연결 거래 재조회는 이전 단가와 F8 내역에 반영되지 않습니다.";
+  return result;
 }
 
-function showVoucherHistory(db,partyId,side,product,{fromLedger=false,returnEntry,through,linked=db,lineContext}={}){
+export function tradeBasisNotice(entries,linked,scope){
+  return tradeBasisDetails(entries,linked,scope).notice;
+}
+
+function showVoucherHistory(db,partyId,side,product,{fromLedger=false,returnEntry,through,linked=db,lineContext,priceRoom}={}){
   const voucherParty=db.parties.find(p=>p.id===partyId);
   // The prior price on an unsaved trade is selected by transaction day and ledger, not row order.
   const tradeBasis=through&&voucherParty&&trades.includes(side)?{
     side,sku:product.id,party:partyId,through,
-    entry:latestPrice(db.finance.entries,{sku_id:product.id,kind:side,party_id:partyId,trade_date:through})?.id
+    ...tradeBasisDetails(db.finance.entries,linked?.finance?.entries,
+      {sku_id:product.id,kind:side,party_id:partyId,trade_date:through},priceRoom)
   }:null;
-  if(tradeBasis&&linked!==db)tradeBasis.notice=tradeBasisNotice(db.finance.entries,linked?.finance?.entries,
-    {sku_id:product.id,kind:side,party_id:partyId,trade_date:through});
   slipSearch(db,null,product.code,null,null,{fromVoucher:true,fromLedger,fromReturn:!!returnEntry,returnEntry,voucherParty,side,tradeBasis,lineContext},product);
 }
 
@@ -22814,7 +22825,8 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       const issue=historyMismatch(party.value,product.id,kind.value);
       if(issue){$("moneyError").textContent=issue;return;}
       showVoucherHistory(historyDb,party.value,kind.value,product,
-        {through:!source&&!shipment&&priceCutoff(date),linked:linkData(party.value,product.id),lineContext:batch?.lookupContext(product.id,index)});
+        {through:!source&&!shipment&&priceCutoff(date),linked:linkData(party.value,product.id),
+          priceRoom:row=>latestReturns().priceRoom(row,false),lineContext:batch?.lookupContext(product.id,index)});
     }
     const stockHistory=$("recentStockButton");
     if(stockHistory)stockHistory.onclick=()=>{

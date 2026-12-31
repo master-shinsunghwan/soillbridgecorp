@@ -1011,7 +1011,7 @@ import {movementColumnOrder,moveColumn,columnRow} from "../static/erp/desktop.js
   assert.match(row,/data-column="1" aria-label="처리량 검색"[^>]*value="2".*data-column="0" aria-label="창고 검색"[^>]*value="본사"/);
   console.log("PASS movement column locks, optional measure and filter identity");
 }
-import {tradeBasisNotice} from "../static/erp/ledger.js";
+import {tradeBasisDetails,tradeBasisNotice} from "../static/erp/ledger.js";
 {
   const scope={party_id:"P",sku_id:"SKU",kind:"purchase",trade_date:"2026-12-28"};
   const old={...scope,id:"B",price_order:1,state:"posted"};
@@ -1028,6 +1028,27 @@ import {tradeBasisNotice} from "../static/erp/ledger.js";
     assert.match(tradeBasisNotice(entries,[{...old,...change}],scope),/근거 전표가 바뀌었습니다/);
   }
   assert.doesNotMatch(tradeBasisNotice(entries,[{...old,balance:0}],scope),/바뀌었습니다/);
+  const first={...old,quantity:10,balju_order:"A-10",balju_line:"A-1"};
+  const second={...first,id:"other",price_order:0,balju_line:"A-2"};
+  const credit={...first,id:"ret",target_id:"B",kind:"purchase_return",quantity:2};
+  const draft={...credit,id:"pending",state:"draft",quantity:1};
+  const initial=[first,second,credit,{...draft,id:"other-return",target_id:"other",quantity:9}];
+  const check=linked=>{
+    const review=linked&&draftReturnReview({entries:linked,products:[{id:"SKU",unit:"개"}]});
+    return tradeBasisDetails(initial,linked,scope,row=>review.priceRoom(row,false));
+  };
+  assert.equal(check(initial).entry,"B");
+  assert.match(check(initial).room,/반출 가능 8개$/);
+  assert.match(check([...initial,draft]).room,/반출 가능 7개/);
+  assert.match(check([...initial,{...draft,quantity:12}]).room,/수량 확인 필요/);
+  assert.equal(check([first,second,{...credit,reversal_id:"void"}]).room,"");
+  for(const linked of [null,[],[...initial,next],[{...first,balju_line:"A-3"},credit],[{...first,reversal_id:"X"},credit]]){
+    const result=tradeBasisDetails(initial,linked,scope,()=>assert.fail("unverified previous line"));
+    assert.equal(result.entry,"B");
+    assert.ok(result.notice);
+    assert.equal(result.room,"");
+  }
+  console.log("PASS F8 prior price keeps its original identity and only reviews returns for that verified line");
 }
 import {linkedTradeButton,linkedTradeRows,dispatchEvidence,bookingAdjustment,tradeRoundingDifference} from "../static/erp/ledger.js";
 import {dispatchDates,dispatchProduct} from "../static/erp/booking.js";
@@ -12135,6 +12156,17 @@ import {returnHistoryScope} from "../static/erp/desktop.js";
     for(const change of [{state:"draft"},{reversal_id:"rv"},{party_id:"B"},{sku_id:"q"},{kind:side+"_return"}])
       assert.ok(!returnHistoryScope([{...source,...change}],"s","A",side,finance.products[0]));
     assert.ok(!returnHistoryScope([...entries,{...ret,sku_id:"q"}],"s","A",side,finance.products[0]));
+    // A wrong-side or negative return can leave an apparently valid net sum.
+    // Reject the broken link before computing the remaining tax and quantity.
+    const wrong=side==="purchase"?"sale_return":"purchase_return";
+    for(const change of [{kind:wrong},{quantity:0},{quantity:-1},{quantity:"1"},{tax:-1},{tax:null},{tax:"50"}]){
+      const additional={...pending,id:"broken",quantity:1,tax:50,...change};
+      assert.equal(returnHistoryScope([...entries,additional],"s","A",side,finance.products[0]),undefined);
+      assert.deepEqual(returnHistoryScope([...entries,{...additional,reversal_id:"x"}],"s","A",side,finance.products[0]),scope);
+    }
+    for(const change of [{quantity:0},{quantity:"19"},{tax:null},{tax:"2983"}])
+      assert.equal(returnHistoryScope([{...source,...change}],"s","A",side,finance.products[0]),undefined);
+    assert.deepEqual(returnHistoryScope([...entries,{...pending,id:"collection",kind:"receipt"}],"s","A",side,finance.products[0]),scope);
     assert.match(returnHistoryScope([...entries,{...pending,id:"last",quantity:8,tax:1255}],"s","A",side,finance.products[0]).summary,/잔여 0개.*잔여 세액 0원/);
   }
   console.log("PASS return F8 scopes one source line, its posted returns and cancellations while accounting for pending drafts separately");
