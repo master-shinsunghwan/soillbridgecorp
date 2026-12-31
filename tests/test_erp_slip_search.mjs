@@ -11515,6 +11515,42 @@ import {filterRecentPrices,recentVoucherLabel,recentSupplyPreview,recentBookKey,
   const document={party:sale.party,name:"팬",unit:"개",lines:[sale]};
   const first={sale_id:"s",revision:1,document};
   const register=(...revisions)=>statementRegisterRows({entries,products,revisions});
+  for(const [cost_type,label] of [["shipping","택배비"],["fee","수수료"]]){
+    const original={...sale,trade_date:"2026-12-01",cost_type,sku_id:null,quantity:1,price:2961,tax:296,gross:3257,memo:"배송비 포함"};
+    const credit={...returned,party:sale.party,trade_date:"2026-12-02",sku_id:null,price:2961,tax:296,gross:3257,memo:"감액"};
+    const lines=[original,credit].map(({id,reference,trade_date,kind,quantity,price,tax,gross,memo})=>
+      ({id,reference,trade_date,kind,quantity,price,tax,gross,memo}));
+    const archive={...first,document:{party:sale.party,name:null,unit:null,code:null,cost_type,lines}};
+    const data={entries:[original,credit],products,revisions:[archive]};
+    const [row]=statementRegisterRows(data);
+    assert.equal(row.state,"보관 일치");
+    const display=statementLookupLines(row.sheet);
+    assert.deepEqual(display.map(r=>r[2]),[label+" 매출",label+" 감액"]);
+    assert.deepEqual(display.map(r=>r.slice(5)),[[null,null,2961,296,3257],[null,null,-2961,-296,-3257]]);
+    assert.equal(row.sheet.lines[0].quantity,1);
+    assert.equal(row.sheet.lines[1].price,2961);
+    assert.deepEqual(journalArchive(row).sheet.rows,row.sheet.rows);
+    assert.equal(statementOptions(original,row.sheet.lines,data.entries,false).logistics,null);
+    const compare=statementComparisonRows(data);
+    assert.ok(compare.every(r=>r.live.charge===label&&r.saved.charge===label&&!r.reasons.length&&r.difference===0n));
+    const period=tradePeriodStatements(data,{from:credit.trade_date,to:credit.trade_date});
+    assert.deepEqual(period.documents[0].rows,[row.sheet.rows[1]]);
+    const other={...original,id:"other",reference:"UNLISTED",cost_type:null,price:3000,tax:300,gross:3300};
+    const combined=groupedStatements(statementRegisterRows({...data,entries:[...data.entries,other]}))[0];
+    assert.equal(combined.subtotal+combined.tax,3300n);
+    assert.deepEqual(combined.rows.find(r=>r[1]===other.reference).slice(4),[1,3000,3000,300,3300]);
+    const legacy={...archive,document:{...archive.document}};
+    delete legacy.document.cost_type;
+    const [historic]=statementRegisterRows({...data,revisions:[legacy]});
+    assert.equal(historic.state,"보관 일치");
+    assert.deepEqual(journalArchive(historic).sheet.rows[1].slice(4),[-1,2961,-2961,-296,-3257]);
+    assert.ok(statementComparisonRows({...data,revisions:[legacy]}).every(r=>!r.saved.charge&&!r.reasons.length));
+    const changed={...archive,document:{...archive.document,cost_type:cost_type==="fee"?"shipping":"fee"}};
+    assert.ok(statementComparisonRows({...data,revisions:[changed]}).every(r=>r.reasons.includes("비용 구분")));
+    for(const invalid of [{quantity:2,gross:6218},{sku_id:"p"},{cost_type:"unknown"},{movement_id:"move"}])
+      assert.ok(statementRegisterRows({...data,entries:[{...original,...invalid}]})[0].sheet.blocked);
+  }
+  console.log("PASS statements separate verified charges from products without changing raw or legacy snapshots");
   const sameName={entries:[{...sale,party_id:"s1"},{...sale,id:"b",party_id:"s2",party_code:"S02"},
     {...sale,id:"p",party_id:"p1",kind:"purchase"},{...sale,id:"d",party_id:"s1",state:"draft"},returned],
     products,revisions:[first]};

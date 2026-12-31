@@ -5693,6 +5693,23 @@ class Inventory(unittest.TestCase):
         with self.assertRaises(erp.Invalid):
             export(first)
 
+    def test_statement_charge_snapshot(self):
+        for charge in ("fee", "shipping", None):
+            sale = self.entry("sale", qty=1, price=2961, tax=296 if charge else 299, costType=charge)
+            lines = [sale]
+            if charge:
+                lines.append(self.entry("sale_return", target=sale, qty=1, price=2961, tax=296))
+            self.write("archive_statement", entry=sale, version=0, lines=lines, costType="shipping")
+            doc = next(v["document"] for v in self.ledger_state()["revisions"] if str(v["sale_id"]) == sale)
+            self.assertEqual(doc.get("cost_type"), charge)
+            self.assertEqual([l["id"] for l in doc["lines"]], lines)
+            for line in doc["lines"]:
+                self.assertEqual((line["quantity"], line["price"], line["gross"]),
+                                 (1, 2961, 3257 if charge else 3260))
+            with self.assertRaisesRegex(erp.Invalid, "내용이 같습니다"):
+                self.write("archive_statement", entry=sale, version=1, lines=lines, reason="중복")
+        self.quantity(100, 0, 0, 100)
+
     def test_statement_code_snapshot(self):
         sku = str(next(p["id"] for p in self.ledger_state()["products"] if p["code"] == self.code.upper()))
         sale = self.entry("sale", sku=sku)

@@ -1117,7 +1117,7 @@ def archive_statement(db, uid, data):
     from psycopg.types.json import Jsonb
     sale_id = ident(data, "entry")
     # Posting and reversing a return takes the same parent lock.
-    sale = get(db, """SELECT e.id,p.name AS party,s.name,s.unit,s.code FROM erp.ledger_entry e
+    sale = get(db, """SELECT e.id,e.cost_type,p.name AS party,s.name,s.unit,s.code FROM erp.ledger_entry e
         JOIN erp.party p ON p.id=e.party_id LEFT JOIN erp.sku s ON s.id=e.sku_id
         WHERE e.id=%s AND e.kind='sale' AND e.state='posted' AND e.reversal_id IS NULL
         FOR UPDATE OF e""", (sale_id,))
@@ -1134,12 +1134,17 @@ def archive_statement(db, uid, data):
     if data.get("lines") != [row["id"] for row in lines]:
         raise Invalid("반품 내역이 변경되었습니다. 새로고침 후 다시 확인하세요.")
     document = {"party": sale["party"], "name": sale["name"], "unit": sale["unit"], "lines": lines}
-    # Older snapshots have no product code. Don't manufacture an amendment just to add one.
-    if previous and "code" not in previous["document"] and previous["document"] == document:
-        raise Invalid("최근 보관본과 내용이 같습니다.")
     document["code"] = sale["code"]
-    if previous and previous["document"] == document:
-        raise Invalid("최근 보관본과 내용이 같습니다.")
+    if sale["cost_type"]:
+        # The original sale classifies the whole statement, including its credits.
+        # Keep the original accounting quantities and amounts in the stored lines.
+        document["cost_type"] = sale["cost_type"]
+    if previous:
+        saved = previous["document"]
+        # Don't create a revision only to backfill metadata absent from older snapshots.
+        comparable = {k: v for k, v in document.items() if k not in ("code", "cost_type") or k in saved}
+        if saved == comparable:
+            raise Invalid("최근 보관본과 내용이 같습니다.")
     reason = text(data, "reason", 160) if version else "최초 보관"
     db.execute("""INSERT INTO erp.statement_revision(id,sale_id,revision,reason,document)
         VALUES (%s,%s,%s,%s,%s)""", (uid,sale_id,version+1,reason,Jsonb(document)))
@@ -2247,7 +2252,7 @@ def statement_workbook(db, data):
     if len(set(ids)) != len(ids):
         raise Invalid("같은 매출 전표를 두 번 선택했습니다.")
     # The receivable includes settlements. Only live returns change the statement itself.
-    rows = db.execute("""SELECT e.id,e.trade_date,e.reference,p.code,p.name AS party,s.name,s.unit,s.code AS sku_code,
+    rows = db.execute("""SELECT e.id,e.trade_date,e.reference,e.cost_type,p.code,p.name AS party,s.name,s.unit,s.code AS sku_code,
                 e.gross-t.returned AS gross,e.tax-t.return_tax AS tax,e.gross-t.paid AS remaining,
                 t.returns,v.revision,v.saved_at,v.document
         FROM unnest(%s::uuid[]) WITH ORDINALITY AS pick(id,seq)
@@ -2281,6 +2286,7 @@ def statement_workbook(db, data):
         if saved:
             matches = (all(saved.get(k) == r[k] for k in ("party", "name", "unit")) and
                        ("code" not in saved or saved["code"] == r["sku_code"]) and
+                       ("cost_type" not in saved or saved["cost_type"] == r["cost_type"]) and
                        [line["id"] for line in saved["lines"]] == [str(r["id"]), *(r["returns"] or [])])
             status = "보관 일치" if matches else "보관 후 변경"
         stamp = r["saved_at"].astimezone(KST).replace(tzinfo=None) if saved else None
