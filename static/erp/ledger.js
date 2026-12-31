@@ -6,7 +6,7 @@ import {normalizePriceRate,returnAllocations,returnProgress,slipSearch,currentPr
 import {columns,compare,renderComparison} from "./reconcile.js";
 import {batchLimitAlert,bindSearchInput,bindLookupSteps,journalRowStep,journalMenuKey,lookupOrder,bindLineVisibility,mirrorSlipDisplay,tradeTarget,returnSource,returnReferenceLookup,allocationLabel} from "./desktop.js";
 import {downloadStockSheet as downloadSheet,orderMatches,orderStatus,orderStateMarkup,orderReturnLimit,saleOrderRows,saleOrderSearchFields,movementMeasure} from "./stock.js";
-import {internalSearchValues,journalEntryIndex,showJournalRetry,tradeDirection,bindTradeNumbers,tradeNumber,tradeNumberKey,bindColumns,columnRow,matchesColumns,itemReport,journalPrint,manualPrintRows,statementVoucherRows,periodCashReport,findJournalDate,findLedgerRow,ledgerMatcher,searchMode,inOutStatus,bookLabel,categoryKind,categoryLabel,voucherCategories,voucherLabels,chooseCategories,reportCategoryFilter,slipLineTable,slipQuantities,bindSlipDisplay,appliedPrivateName,priorityText,proofText,internalMarks,slipMemoCell,showSlipMemo,voucherDetails,selectedReturn,voucherNumber,printedVoucherNumber,plannedTrade,voucherListRows,rowLines,matchingSlipLine,rowContains,listMemo} from "./desktop.js";
+import {internalSearchValues,journalEntryIndex,showJournalRetry,tradeDirection,bindTradeNumbers,tradeNumber,tradeNumberKey,bindColumns,columnRow,matchesColumns,itemReport,journalPrint,manualPrintRows,statementVoucherRows,periodCashReport,findJournalDate,findLedgerRow,ledgerMatcher,searchMode,inOutStatus,bookLabel,categoryKind,categoryLabel,voucherCategories,voucherLabels,chooseCategories,reportCategoryFilter,slipLineTable,slipQuantities,bindSlipDisplay,markOutsideLine,appliedPrivateName,priorityText,proofText,internalMarks,slipMemoCell,showSlipMemo,voucherDetails,selectedReturn,voucherNumber,printedVoucherNumber,plannedTrade,voucherListRows,rowLines,matchingSlipLine,rowContains,listMemo} from "./desktop.js";
 import {activeClosingPeriods,validClosingPeriods,openClosing} from "./closing.js";
 import {statement,statementRegister,journalStatementRows,journalStatements,journalArchive,showTradePeriod} from "./reports.js";
 import {profitReport} from "./profit.js";
@@ -19308,8 +19308,14 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     // History follows that focus and must leave the selected line untouched.
     if(voucher&&!isCash()&&db.parties.some(p=>p.id===r.party_id)){
       const byId=new Map(voucher.lines.map(line=>[line.id,line]));
-      for(const row of out.querySelectorAll("tr[data-line-id]")){
-        const line=byId.get(row.dataset.lineId);
+      // The compact ledger uses item buttons instead of the desktop detail table.
+      for(const row of out.querySelectorAll("tr[data-line-id],button[data-manual-sibling]:enabled")){
+        const id=row.dataset.lineId||row.dataset.manualSibling;
+        const line=byId.get(id);
+        if(visibleIndex(id)<0){
+          if(row.dataset.lineId)markOutsideLine(row,"조회 조건 초기화");
+          continue;
+        }
         const side=ledgerHistorySide(line);
         const item=side&&catalog.get(line.sku_id);
         if(!item||line.party_id!==r.party_id)continue;

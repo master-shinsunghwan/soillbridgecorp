@@ -3422,6 +3422,18 @@ export function journalCheckVisibility(rows,selection){
   for(const key of selection)if(!visible.has(key))missing++;
   return missing?{checked:new Set(),pending:{selection,missing}}:{checked:selection,pending:null};
 }
+// F8 reads the focused item without changing the selected or checked lines.
+// The detail panel can include a sibling excluded from the current result.
+export function journalListLine(row,preferredId){
+  const lines=rowLines(row);
+  return lines.find(e=>e.id===preferredId)||lines[0];
+}
+export function journalHistoryLine(rows,current,voucher,id){
+  if(!current)return;
+  if(id==null||id===current.id)return current;
+  if(!voucher?.lines.some(line=>line.id===id))return;
+  return rows.find(line=>line.id===id&&line.factor===current.factor);
+}
 export function journalCheckSnapshot(rows,checked){
   return new Map(rows.filter(r=>checked.has(slipKey(r))).map(r=>[slipKey(r),journalCheckValue(r)]));
 }
@@ -6062,6 +6074,17 @@ export function appliedPrivateName(r,withRevision=true){
   return withRevision?r.private_alias+" · "+r.private_revision+"차":r.private_alias;
 }
 
+// A full voucher can include items outside the filtered result. Keep the
+// existing navigation, but show its effect before the user leaves the list.
+export function markOutsideLine(row,action){
+  const note=document.createElement("small");
+  note.dataset.outsideLine="";
+  note.style.display="block";
+  note.style.whiteSpace="normal";
+  note.textContent="조회 범위 밖 · 선택 시 "+action;
+  row.title=note.textContent;
+  row.cells[1].append(note);
+}
 export function bindSlipDisplay(root,actor,r,product,voucher=null,onSelect=null,products=null){
   if(!r||r.book_id||r.credit_source_id)return;
   const applied=appliedPrivateName(r);
@@ -6080,7 +6103,9 @@ export function bindSlipDisplay(root,actor,r,product,voucher=null,onSelect=null,
     for(const row of root.querySelectorAll("tr[data-line-id]")){
       if(row.dataset.lineId!==r.id){
         // Keep narrow rows still between pointer down and click.
-        row.onfocus=()=>{if(row.matches(":focus-visible"))row.cells[1].append(hint);};
+        row.onfocus=()=>{
+          if(row.matches(":focus-visible")&&!row.querySelector("[data-outside-line]"))row.cells[1].append(hint);
+        };
         row.onblur=()=>hint.remove();
       }
       row.onclick=()=>onSelect(row.dataset.lineId);
@@ -6717,10 +6742,18 @@ export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,
       menu.style.top=Math.max(6,Math.min(point.clientY,innerHeight-menu.offsetHeight-6))+"px";
     }
   }
+  const historyParties=new Map(db.parties.map(p=>[p.id,p]));
+  const historyItem=line=>line?.party_id&&historyParties.has(line.party_id)&&isItemSlip(line)&&products.get(line.sku_id);
+  function openItemHistory(line){
+    const item=historyItem(line);
+    if(!item)return;
+    const voucherParty=historyParties.get(line.party_id);
+    slipSearch(db,null,item.code,null,null,{fromVoucher:true,fromJournal:true,voucherParty,side:line.kind.split("_")[0]},item);
+  }
   function choose(i,id){
     currentList=listRows[i];
     const lines=rowLines(currentList);
-    const r=lines.find(e=>e.id===(id||hits.get(currentList)||v.id))||lines[0], product=products.get(r?.sku_id);
+    const r=journalListLine(currentList,id||hits.get(currentList)||v.id),product=products.get(r?.sku_id);
     v.id=r?.id;v.factor=r?.factor;
     syncArrange();
     list.querySelectorAll("[data-day]").forEach(el=>el.classList.toggle("selected",Number(el.dataset.day)===i));
@@ -6735,12 +6768,6 @@ export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,
     const target=tradeTarget(r,entries,source);
     const origin=returnSource(r,entries,source);
     const voucher=voucherDetails(db.finance.entries,r);
-    const voucherParty=r?.party_id&&db.parties.find(p=>p.id===r.party_id);
-    const historyItem=line=>voucherParty&&line?.party_id===r.party_id&&isItemSlip(line)&&products.get(line.sku_id);
-    const openItemHistory=line=>{
-      const item=historyItem(line);
-      if(item)slipSearch(db,null,item.code,null,null,{fromVoucher:true,fromJournal:true,voucherParty,side:line.kind.split("_")[0]},item);
-    };
     const editable=enterTrade&&db.permissions.includes("erp_finance_write")&&r?.factor===1&&
       voucher&&voucher.lines.every(e=>e.state==="posted"&&!e.reversal_id&&!e.movement_id&&!e.balju_line&&!e.balju_link);
     const singlePlan=enterTrade&&db.permissions.includes("erp_finance_write")&&r?.factor===1&&plannedTrade(r);
@@ -6844,6 +6871,7 @@ export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,
           syncChecks();
         };
         detail.cells[0].prepend(input);
+        if(at<0)markOutsideLine(detail,"거래처원장 열기");
         // Keyboard focus can move independently from the current line.
         // Consume F6 even for an excluded sibling so the list cannot open
         // the journal of a different item.
@@ -6862,8 +6890,9 @@ export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,
       }
       if(at<0)continue;
       detail.tabIndex=0;
-      detail.setAttribute("aria-keyshortcuts","Shift+F10 F6");
-      detail.title="전표 메뉴 · 오른쪽 클릭 또는 Shift+F10 · 분개 확인 F6";
+      const hasHistory=historyItem(id===r.id?r:voucher?.lines.find(line=>line.id===id));
+      detail.setAttribute("aria-keyshortcuts","Shift+F10 F6"+(hasHistory?" F8":""));
+      detail.title="전표 메뉴 · 오른쪽 클릭 또는 Shift+F10 · 분개 확인 F6"+(hasHistory?" · 품목 거래내역 F8":"");
       function openDetailMenu(point){
         if(!detail.isConnected||!rowContains(listRows[at],id,r.factor))return;
         if(id!==r.id)choose(at,id);
@@ -6881,9 +6910,9 @@ export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,
       });
     }
     $("dayItems").onkeydown=e=>{
-      if(e.key!=="F8"||!plainTradeKey(e)||e.target.closest("input,select,textarea,[contenteditable]"))return;
+      if(e.key!=="F8"||!plainTradeKey(e)||e.target.closest("input:not([data-check-item]),select,textarea,[contenteditable]"))return;
       const id=e.target.closest("tr[data-line-id]")?.dataset.lineId;
-      const line=id?voucher?.lines.find(row=>row.id===id):r;
+      const line=journalHistoryLine(rows,r,voucher,id);
       if(!historyItem(line))return;
       e.preventDefault();
       openItemHistory(line);
@@ -7119,17 +7148,16 @@ export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,
       else $("daySearch").focus();
       return;
     }
-    if(!e.target.matches("[data-day]"))return;
-    if(e.key==="F8"&&plainTradeKey(e)){
-      const index=Number(e.target.dataset.day);
-      if(listRows[index]!==currentList)choose(index);
-      const historyButton=$("dayItemHistory");
-      if(historyButton){
-        e.preventDefault();
-        historyButton.click();
-      }
+    if(e.key==="F8"&&plainTradeKey(e)&&e.target.matches("[data-day],[data-print-day],[data-row-menu],[data-slip-memo]")){
+      const index=Number(e.target.closest("tr[data-day]").dataset.day);
+      const row=listRows[index];
+      const line=journalListLine(row,row===currentList?v.id:hits.get(row));
+      if(!historyItem(line))return;
+      e.preventDefault();
+      openItemHistory(line);
       return;
     }
+    if(!e.target.matches("[data-day]"))return;
     const next=journalRowStep(e,Number(e.target.dataset.day),listRows.length);
     if(next!==undefined){
       e.preventDefault();

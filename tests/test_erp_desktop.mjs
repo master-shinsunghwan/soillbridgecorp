@@ -466,7 +466,7 @@ import {slipMemoCell} from "../static/erp/desktop.js";
   console.log("PASS show full memo from 18 characters without rendering markup");
 }
 import {journalRow, journalOrderRow, journalSides, journalLinks, slipAccountIndex, orderDayRows, matchesColumns, columnRow, setPeriod, tradePeriods, chartValue, tradeChartYears, inOutRows, inOutDetail, dayPrintScope} from "../static/erp/desktop.js";
-import {journalCheckSnapshot,journalCheckVisibility,restoreJournalChecks} from "../static/erp/desktop.js";
+import {journalCheckSnapshot,journalCheckVisibility,restoreJournalChecks,journalHistoryLine,journalListLine} from "../static/erp/desktop.js";
 {
   const first={id:"A",factor:1,reference:"S1",manual_group:"A",voucher_line:1,gross:3260};
   const second={...first,id:"B",reference:"S1-02",voucher_line:2,gross:1100,balju_order:"ORD",balju_line:"2"};
@@ -502,6 +502,21 @@ import {journalCheckSnapshot,journalCheckVisibility,restoreJournalChecks} from "
     assert.deepEqual(journalCheckVisibility(rows,restored),{checked:keys,pending:null});
   }
   console.log("PASS filtered journal selections wait for all checked lines and never substitute the opposite posting");
+  const voucher={lines:[first,second]};
+  const grouped={...first,displayLines:voucher.lines};
+  assert.equal(journalListLine(grouped,second.id),second);
+  assert.equal(journalListLine(grouped,original.id),first);
+  assert.equal(journalListLine(second,first.id),second);
+  assert.equal(journalListLine(null),undefined);
+  assert.equal(journalHistoryLine(rows,first,voucher),first);
+  assert.equal(journalHistoryLine(rows,first,voucher,second.id),rows.at(-1));
+  assert.equal(journalHistoryLine(rows,second,voucher,first.id),first);
+  assert.equal(journalHistoryLine([first],first,voucher,second.id),undefined);
+  assert.equal(journalHistoryLine([first,{...second,factor:-1}],first,voucher,second.id),undefined);
+  assert.equal(journalHistoryLine(rows,first,voucher,original.id),undefined);
+  assert.equal(journalHistoryLine(rows,first,null,second.id),undefined);
+  assert.equal(journalHistoryLine([],null,null),undefined);
+  console.log("PASS F8 stays on a visible voucher item in the same posting direction");
 }
 {
   const entry={id:1,kind:"sale_return",party:"고객",memo:"<img>",reference:"R&1",gross:6514,tax:592,factor:1};
