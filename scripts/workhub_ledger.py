@@ -964,8 +964,13 @@ def draft(db, uid, data, receipt_group=None):
             or not mode and data.get("returnCredit") or kind in USES and (
                 data.get("manualStock") or data.get("movement") or data.get("sku"))):
         raise Invalid("반품 처리 방식과 연결 정보를 확인하세요.")
+    # Apply the slip editor's lower bound to new drafts only. Existing
+    # transactions, bank source dates and report ranges are not rewritten.
+    trade_date = day(data)
+    if trade_date < date(1900, 1, 2):
+        raise Invalid("거래일은 1900-01-02부터 입력할 수 있습니다.")
     entry = {
-        "id": uid, "kind": kind, "trade_date": day(data),
+        "id": uid, "kind": kind, "trade_date": trade_date,
         "return_mode": mode, "credit_amount": credit,
         "credit_source_id": ident(data,"creditSource") if kind in USES else None,
         "manual_stock_id": ident(data, "manualStock") if data.get("manualStock") else None,

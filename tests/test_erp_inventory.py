@@ -6193,6 +6193,15 @@ class Inventory(unittest.TestCase):
         snap = self.ledger_state()
         self.assertEqual(next(e["remaining"] for e in snap["entries"] if str(e["id"])==sale),42000)
 
+    def test_new_draft_trade_date_floor(self):
+        before = self.ledger_state()["entries"]
+        with self.assertRaisesRegex(erp.Invalid, "1900-01-02"):
+            self.entry("sale", False, date="1900-01-01")
+        self.assertEqual(self.ledger_state()["entries"], before)
+        key = self.entry("sale", False, date="1900-01-02")
+        row = next(e for e in self.ledger_state()["entries"] if str(e["id"]) == key)
+        self.assertEqual((str(row["trade_date"]), row["state"]), ("1900-01-02", "draft"))
+
     def test_book_and_draft_rules(self):
         book = self.book()
         old = self.entry("income", False, book=book, price=1000)

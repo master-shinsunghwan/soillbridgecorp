@@ -7801,7 +7801,32 @@ import {recentQuickParty,quickCashEntry,revealQuickDescription,quickEntryKey,qui
   }
   fields.qty.disabled=fields.price.readOnly=true;
   for(const target of [fields.qty,fields.price])assert.equal(slipArrow({key:"ArrowUp",target},fields),undefined);
-  console.log("PASS ordinary draft amounts ignore vertical arrows without changing text, date or select navigation");
+  console.log("PASS ordinary draft amounts ignore vertical arrows without changing unrelated fields");
+}
+{
+  const date={name:"date",type:"date",value:"2026-12-23"};
+  const fields={date,kind:{dataset:{}}};
+  for(const quick of [false,true]){
+    const move=(key,extra={})=>slipArrow({target:date,key,...extra},fields,{quick});
+    for(const key of ["ArrowUp","ArrowDown"]){
+      assert.equal(move(key),"stay");
+      assert.equal(move(key,{repeat:true}),"stay");
+      for(const flag of ["altKey","ctrlKey","shiftKey","metaKey","isComposing","defaultPrevented"])
+        assert.equal(move(key,{[flag]:true}),undefined);
+      assert.equal(move(key,{keyCode:229}),undefined);
+      assert.equal(move(key,{target:{...date}}),undefined);
+      fields.kind.dataset.movementEntry="true";
+      assert.equal(move(key),undefined);
+      delete fields.kind.dataset.movementEntry;
+    }
+    for(const key of ["ArrowLeft","ArrowRight","F12","Enter"])assert.equal(move(key),undefined);
+    for(const flag of ["disabled","readOnly"]){
+      date[flag]=true;
+      assert.equal(move("ArrowUp"),undefined);
+      delete date[flag];
+    }
+  }
+  console.log("PASS accounting dates ignore plain vertical arrows while movement dates and calendar keys stay native");
 }
 {
   let selected=0;
@@ -7897,6 +7922,13 @@ import {slipButtonStep} from "../static/erp/ledger.js";
   assert.equal(slipDateDigits("2023","2024-02-29"),"");
   assert.equal(slipDateDigits("0229",""),"");
   assert.equal(slipDateDigits("20240229",""),"2024-02-29");
+  const earliest="1900-01-02";
+  const directDate=value=>slipDatePreview(value,base,{min:"",max:base},()=>"");
+  assert.equal(directDate("19000101").day,"");
+  assert.equal(directDate("19000102").day,earliest);
+  assert.equal(tradeDateReview([],"S","sale","1900-01-01",earliest).warning,
+    "거래일은 1900-01-02부터 입력할 수 있습니다.");
+  assert.equal(tradeDateReview([],"S","sale",earliest,earliest).warning,"");
   const field={min:"2024-11-02",max:base};
   const periods=[{side:"sale",party:"S",start:"2024-11-05",end:"2024-11-08"}];
   const check=(value,kind="sale_return")=>slipDatePreview(value,base,field,

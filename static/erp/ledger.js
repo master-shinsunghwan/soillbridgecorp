@@ -1115,9 +1115,12 @@ function slipDateEntry(date,label="거래일"){
   return `<div class="slipDateEntry"><button type="button" data-date-digits aria-label="${label} 숫자 입력" aria-haspopup="dialog" title="${label} 숫자 입력">숫자</button>${date}</div>`;
 }
 
+const firstSlipDay="1900-01-02";
+const slipMinimum=min=>min>firstSlipDay?min:firstSlipDay;
+
 export function slipDatePreview(value,base,{min,max},review){
   const day=slipDateDigits(value,base);
-  const first=min>"1900-01-02"?min:"1900-01-02";
+  const first=slipMinimum(min);
   const warning=!day?"올바른 날짜를 입력하세요.":day<first?first+" 당일 또는 이후로 선택하세요.":
     day>max?"오늘 이후 날짜는 사용할 수 없습니다.":review(day);
   return {day:warning?"":day,warning};
@@ -1747,6 +1750,7 @@ export function rejectedTradeDay(error,data,entries){
 
 export function tradeDateReview(periods,party,kind,day,min,reversal=false,shipment=null){
   if(min&&tradeWeekday(day)&&day<min){
+    if(!reversal&&min===firstSlipDay)return {warning:"거래일은 "+firstSlipDay+"부터 입력할 수 있습니다."};
     const label=reversal?"취소일은 원전표 거래일 ":kind?.endsWith("_return")?
       "원거래와 회수 일자를 확인하세요. ":shipment&&min>shipment.moved_on?
       "기존 전표 취소일 ":"출고일을 확인하세요. ";
@@ -3144,6 +3148,10 @@ export function slipArrow(e,fields,{quick=false,selected=false}={}){
   if(!quick&&e.key!=="ArrowUp"&&e.key!=="ArrowDown")return;
   const input=e.target,name=input.name;
   if(!name||fields[name]!==input||input.disabled||input.readOnly)return;
+  // Accounting dates suppress unmodified up/down. The stock movement
+  // editor keeps its native date stepping, as does the calendar popup.
+  if(name==="date"&&input.type==="date"&&fields.kind?.dataset?.movementEntry!=="true"&&
+    (e.key==="ArrowUp"||e.key==="ArrowDown"))return "stay";
   if(["qty","price","tax"].includes(name)){
     if(e.key==="ArrowUp"||e.key==="ArrowDown")return "stay";
     if(!selected&&(input.value||input.validity?.badInput))return;
@@ -18869,6 +18877,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     }
     const save=$("moneySubmit");
     for(const date of form.querySelectorAll('input[type="date"]')){
+      if(draft&&date===form.elements.date)date.min=slipMinimum(date.min);
       if(!date.showPicker||date.disabled||date.readOnly)continue;
       date.setAttribute("aria-keyshortcuts","F12");
       if(!date.title.includes("F12 달력 열기"))date.title=[date.title,"F12 달력 열기"].filter(Boolean).join(" · ");
@@ -20872,9 +20881,12 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
   }
   function showDateLimit(hint,min,reason){
     const f=form.elements;
-    f.date.min=min;
+    // A missing book must not remove the accounting floor, nor offer to
+    // backdate the transaction to that floor with the book-date shortcut.
+    f.date.min=slipMinimum(min);
     const validity=f.date.validity;
     const warning=entryDateWarning(validity,f.date.max)||
+      (validity.rangeUnderflow&&min!==f.date.min?"거래일은 "+firstSlipDay+"부터 입력할 수 있습니다.":"")||
       (validity.rangeUnderflow?reason+"("+min+") 당일 또는 이후로 거래일을 선택하세요.":"");
     if(!hint.id){
       hint.id="cashDateHint";
@@ -20885,7 +20897,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     let apply=hint.nextElementSibling;
     if(!apply?.matches("[data-cash-date-apply]"))apply=null;
     const canApply=validity.rangeUnderflow&&!f.date.disabled&&!f.date.readOnly&&
-      tradeWeekday(min)&&min<=kstDate()&&(!f.date.max||min<=f.date.max);
+      tradeWeekday(min)&&min===f.date.min&&min<=kstDate()&&(!f.date.max||min<=f.date.max);
     if(!canApply){
       apply?.remove();
       return;
@@ -24229,7 +24241,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         // Recompute the financial limit without losing the selected recovery's lower bound.
         const earliest=recoveryDates?.min||r.trade_date;
         creditDateLimit=valid&&extra>0n&&latestActivity>earliest;
-        field.min=creditDateLimit?latestActivity:earliest;
+        field.min=slipMinimum(creditDateLimit?latestActivity:earliest);
         const reason=creditDateLimit?"마지막 연결 거래·취소일":recoveryDates?.reason||"원전표 거래일";
         const dateWarning=entryDateWarning(field.validity,field.max,returnDateLabel)||
           (field.validity.rangeUnderflow?returnDateLabel+"은 "+reason+" "+field.min+"부터 입력할 수 있습니다.":"");
