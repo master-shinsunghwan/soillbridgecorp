@@ -7146,6 +7146,35 @@ export function draftTermsError(db,fresh,{party,kind,date},lines,bulk=false){
   return "";
 }
 
+// Recheck the displayed product and private terms at save as well as at
+// insertion. Never send picker metadata or the comparison price to the API.
+export function prepareDraftTermsCheck(opening,data,active,{lines=[],current=0,stock=opening}={}){
+  if(data.op!=="draft"||!trades.includes(data.kind)||!data.sku||data.costType)return;
+  const rows=[data,...(data.extraItems||[])];
+  const bulk=rows.some((row,i)=>row.sku&&lines[i]?.pickedSku===row.sku);
+  const reviewed=rows.map((row,i)=>batchDraftLine(data,row,i===current?active:lines[i]?.appliedTerms));
+  // Only an explicit stock selection depends on warehouse identity. Keep
+  // ledger-only lines out of stock checks without changing row numbers.
+  const warehouses=rows.some(row=>row.manualStock)&&rows.map(row=>row.manualStock?row:{});
+  if(!warehouses&&!bulk&&!reviewed.some(row=>row.catalogTerms||row.privateTerms||row.recentQtyId||row.recentPriceId))return;
+  return (fresh,retry)=>{
+    // A lost response does not prove that the server accepted the draft.
+    // Only an existing entry for this exact request can bypass repricing.
+    if(retry&&retry===data.request&&!priceAccessError(opening,fresh)){
+      const saved=uniqueRecord(fresh.finance?.entries,retry);
+      if(saved&&saved.author===opening.actor&&saved.kind===data.kind&&saved.party_id===data.party&&
+          saved.sku_id===data.sku&&saved.quantity===data.qty&&saved.price===data.price&&saved.tax===data.tax&&
+          saved.trade_date===data.date&&saved.quick_entry===!!data.quickEntry&&
+          (saved.manual_stock_id||"")===(data.manualStock||"")&&
+          (saved.copy_origin_id||"")===(data.copyOrigin||data.favoriteOrigin||"")&&
+          (!data.extraItems||manualDraftResult(fresh,data,{duplicate:true}).ok))return "";
+    }
+    const issue=draftTermsError(opening,fresh,data,reviewed,bulk);
+    if(issue||!warehouses)return issue;
+    return draftStockError(stock,fresh,data.party,data.kind,warehouses);
+  };
+}
+
 // A saved voucher can split an item across warehouses. Its duplicate checks
 // are separate from the unique selection required by the picker.
 function batchReviewError(db,fresh,party,kind,lines,options){
@@ -17678,27 +17707,7 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,{i
     }));
   };
   const dueIssue=(rows=dueRows())=>dueEntryIssue(rows,f.date,f.party,tradeExempt());
-  // Recheck the displayed product and private terms at save as well as at
-  // insertion. Never send picker metadata or the comparison price to the API.
-  function draftTermsCheck(data){
-    if(data.op!=="draft"||!trades.includes(data.kind)||!data.sku||data.costType)return;
-    const rows=[data,...(data.extraItems||[])];
-    const bulk=rows.some((row,i)=>row.sku&&lines[i]?.pickedSku===row.sku);
-    const reviewed=rows.map((row,i)=>batchDraftLine(data,row,i===current?terms.current:lines[i]?.appliedTerms));
-    if(!bulk&&!reviewed.some(row=>row.catalogTerms||row.privateTerms||row.recentQtyId||row.recentPriceId))return;
-    return (fresh,retry)=>{
-      // A lost response does not prove that the server accepted the draft.
-      // Only an existing entry for this exact request can bypass repricing.
-      if(retry&&!priceAccessError(opening,fresh)){
-        const saved=uniqueRecord(fresh.finance?.entries,retry);
-        if(saved&&saved.author===opening.actor&&saved.kind===data.kind&&saved.party_id===data.party&&
-            saved.sku_id===data.sku&&saved.quantity===data.qty&&saved.price===data.price&&saved.tax===data.tax&&
-            saved.trade_date===data.date&&saved.quick_entry===!!data.quickEntry&&
-            (!data.extraItems||manualDraftResult(fresh,data,{duplicate:true}).ok))return "";
-      }
-      return draftTermsError(opening,fresh,data,reviewed,bulk);
-    };
-  }
+  const draftTermsCheck=(data,stock)=>prepareDraftTermsCheck(opening,data,terms.current,{lines,current,stock});
   return {update,review,collect,draftTermsCheck,edit,replaceStock,showChecks,canLeaveManualLine,appendFromShortcut,currentIndex:()=>current,dueRows,reviewRows,dueIssue,deferTaxReview};
 }
 
@@ -18431,7 +18440,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       setTimeout(()=>{if(!field.value)lookup();},0);
     };
   }
-  let protectEntry=false,manualClose=false,checkTotal=null,reviewedExemptSkus=null;
+  let protectEntry=false,manualClose=false,checkTotal=null,checkDraftTerms=null,reviewedExemptSkus=null;
   const dateResume=new WeakMap();
   const rejectedDays=new WeakMap();
   function entryPeriods(){
@@ -18475,6 +18484,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     batch=null;
     dueEditor=null;
     checkTotal=null;
+    checkDraftTerms=null;
     reviewedExemptSkus=null;
     for(const button of form.querySelectorAll("[data-review-history]")){
       button.onclick=()=>{
@@ -22629,6 +22639,10 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       multiCopy?statementCopy.slice(1):[],refreshInput,verifyPrice,verifyTax,finishAmount);
     if(batch||singleReview){
       checkTotal=bindTotalCheck(form,batch,focusSlipField,taxFreeItems,terms);
+      // Stock-ledger entries and single copies have no multi-line editor.
+      // Read their live choice at submit, using the register shown at open.
+      checkDraftTerms=data=>batch?batch.draftTermsCheck(data,stockData):
+        prepareDraftTermsCheck(historyDb,data,terms.current,{stock:stockData});
       // A single copied line has no batch editor. Capture the catalog used for its review too.
       if(db.permissions.includes("erp_view")&&Array.isArray(db.itemProfiles))reviewedExemptSkus=taxFreeItems;
     }
@@ -24617,7 +24631,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     const follow=data.op==="post"&&form.querySelector("[data-follow-payment]")?.checked;
     let followEntry=null,failedLine=null,duplicateReference=false,recheckSource=null,recheckReturn=null,recheckFile=false;
     const selectedMemo=selectedMemos.get(form.elements.memo);
-    const checkTerms=batch?.draftTermsCheck(data);
+    const checkTerms=checkDraftTerms?.(data);
     if(repeat)repeat.disabled=true;
     const isDraft=["draft","voucher_settlement"].includes(data.op);
     writing=$("moneySubmit").disabled=$("moneyClose").disabled=true;

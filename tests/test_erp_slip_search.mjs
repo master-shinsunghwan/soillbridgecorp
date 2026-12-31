@@ -9186,7 +9186,7 @@ import {manualKitAvailability,warehouseKitCapacity,manualKitRequirements,manualS
   assert.equal(manualKitAvailability(stocks,parts,"4"),null);
   console.log("PASS manual kit capacity uses only available units by component warehouse");
 }
-import {orderInputLimit,checkedInventoryHolds,gradeReference,manualItemReference,manualPriceError,batchItemReference,batchCatalogError,batchSelectionError,batchDraftLine,draftTermsError,draftStockError,manualDecisionStockError,manualStockPreview,manualStockWarnings,manualHoldHint,returnStockLimit,returnQuantityOptions} from "../static/erp/ledger.js";
+import {orderInputLimit,checkedInventoryHolds,gradeReference,manualItemReference,manualPriceError,batchItemReference,batchCatalogError,batchSelectionError,batchDraftLine,draftTermsError,prepareDraftTermsCheck,draftStockError,manualDecisionStockError,manualStockPreview,manualStockWarnings,manualHoldHint,returnStockLimit,returnQuantityOptions} from "../static/erp/ledger.js";
 {
   const stock={id:"W",actual:23,held:6,reserved:8,blocked:1,safety:1,available:7};
   const hold={id:"H",stock_id:"W",status:"approved",quantity:6,remaining:4};
@@ -9319,6 +9319,20 @@ import {orderInputLimit,checkedInventoryHolds,gradeReference,manualItemReference
     parties:[{id:"S",trade_side:"sale"}],finance:{products:[item,lid]},stock:[a,b],holds:[],componentRecipes:{}};
   const rows=[{sku:"p",manualStock:"a"},{sku:"l",manualStock:"b"}];
   const check=(patch,lines=rows)=>draftStockError(db,{...db,...patch},"S","sale",lines);
+  const draft={op:"draft",kind:"sale",party:"S",...rows[0],qty:1,price:1000,tax:100};
+  const checkWarehouse=prepareDraftTermsCheck(db,draft,null);
+  assert.equal(checkWarehouse(db),"");
+  assert.match(checkWarehouse({...db,stock:[b]}),/창고/);
+  assert.match(checkWarehouse({...db,stock:[{...a,warehouse:"다른창고"},b]}),/창고/);
+  assert.equal(checkWarehouse({...db,stock:[{...a,actual:4,available:4},b]}),"");
+  const updated={...db,stock:[{...a,warehouse:"별관"},b]};
+  const refreshed=prepareDraftTermsCheck(db,draft,null,{stock:updated});
+  assert.equal(refreshed(updated),"");
+  assert.match(refreshed(db),/창고/);
+  const warehouseSplit=prepareDraftTermsCheck(db,{...draft,manualStock:"",extraItems:[rows[1]]},null);
+  assert.match(warehouseSplit({...db,stock:[a]}),/2번째 품목 · LID 창고/);
+  assert.equal(prepareDraftTermsCheck(db,{...draft,manualStock:""},null),undefined);
+  console.log("PASS warehouse drafts recheck identity using the most recent stock review and preserve line numbers");
   const hold={id:"h1",stock_id:"a",party_id:"S",state:"approved",status:"approved",quantity:8,remaining:6};
   const stock=[{...a,held:6,available:6},b];
   assert.equal(check({stock,holds:[hold]}),"");
@@ -11215,6 +11229,29 @@ import {filterRecentPrices,recentVoucherLabel,recentSupplyPreview,recentBookKey,
     assert.equal(verify(mixed,[],{...line,qty:"9",price:"500"}),"");
     assert.match(verify({...pair,qty:"6"},[original],{...line,qty:"6"}),/수량·단가/);
     console.log("PASS manual drafts verify both retained historical receipts without requiring the latest price");
+    const single={...line,op:"draft",request:"req-1",qty:7,price:1500,tax:1050,manualStock:"main"};
+    for(const change of [{op:"post"},{kind:"sale_return"},{sku:""},{costType:"delivery"},{party:"other"}])
+      assert.equal(prepareDraftTermsCheck(history,{...single,manualStock:"",...change},pair),undefined);
+    assert.equal(prepareDraftTermsCheck(history,{...single,manualStock:""},null),undefined);
+    assert.equal(prepareDraftTermsCheck(history,{...single,manualStock:"",qty:1,price:1000},pair),undefined);
+    const stale={...original,reversal_id:"cancelled"};
+    const saved={id:single.request,author:history.actor,kind:single.kind,party_id:single.party,sku_id:single.sku,
+      quantity:7,price:1500,tax:1050,trade_date:single.date,manual_stock_id:"main",quick_entry:false};
+    const snapshot=(...rows)=>({...history,finance:{...history.finance,entries:[stale,...rows]}});
+    const verifyStock=prepareDraftTermsCheck(history,single,pair);
+    assert.equal(prepareDraftTermsCheck(history,{...single,manualStock:""},pair)(history),"");
+    assert.match(verifyStock(snapshot(saved)),/취소/);
+    assert.equal(verifyStock(snapshot(saved),single.request),"");
+    assert.match(verifyStock(snapshot({...saved,manual_stock_id:"other"}),single.request),/취소/);
+    assert.match(verifyStock(snapshot(saved,saved),single.request),/전표 식별자/);
+    assert.match(verifyStock(snapshot({...saved,id:"other"}),"other"),/취소/);
+    for(const key of ["copyOrigin","favoriteOrigin"]){
+      const copy=prepareDraftTermsCheck(history,{...single,manualStock:"",[key]:"source"},pair);
+      const record={...saved,manual_stock_id:null,copy_origin_id:"source"};
+      assert.equal(copy(snapshot(record),single.request),"");
+      assert.match(copy(snapshot({...record,copy_origin_id:"other"}),single.request),/취소/);
+    }
+    console.log("PASS single stock and copy drafts verify live terms and scope lost replies to the original request");
   }
   assert.deepEqual(recentPrices(entries.values(),scope,true),[entries[4],sale,older]);
   assert.deepEqual(recentPrices(entries,{...scope,party_id:null},true),[]);
