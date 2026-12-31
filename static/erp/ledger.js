@@ -9281,7 +9281,7 @@ function openManualAmounts(form,terms,marked,batch,verifyTax){
   const review=form.querySelector("details.totalCheck");
   const originalTotal=review?.querySelector("[data-slip-review]").value;
   const originalVat=review?.querySelector("[data-vat-review]").value;
-  const rows=review?batch?.reviewRows()||[{qty,supplyReview:review.querySelector("[data-supply-review]").value}]:[];
+  const rows=review?batch?.reviewRows(originalTotal&&originalVat)||[{qty,supplyReview:review.querySelector("[data-supply-review]").value}]:[];
   const active=batch?.currentIndex()??0;
   const sku=f.sku.value;
   if(mode)mode.oninput=()=>{
@@ -14645,6 +14645,33 @@ export function originalRoundingNote({total,vat,items,first,conflict,referenceGa
   return "원본 총액은 반올림 전 금액과 같습니다. "+itemRoundingText(change);
 }
 
+// Equal differences in total and VAT alone cannot rule out offsetting price errors.
+// Explain the difference only, leaving the comparison and save guard untouched.
+function reviewRoundingNote(review,rows){
+  if(rows.length===1)return originalRoundingNote(review,rows[0].adjustment);
+  const {total,vat,matched}=review;
+  if(matched!==rows.length||total.state!=="mismatch"||vat.state!=="mismatch"||
+      total.difference!==vat.difference)return "";
+  let count=0,delta=0;
+  for(const {sku,qty,price,tax,taxFree,adjustment} of rows){
+    if(!sku||taxFree&&Number(tax)!==0)return "";
+    if(!adjustment){
+      if(roundItemGross(qty,price,tax,taxFree))return "";
+      continue;
+    }
+    const originalTax=Number(tax)-adjustment.delta;
+    const verified=roundItemGross(qty,price,originalTax,taxFree);
+    if(!verified||verified.error||adjustment.error||verified.tax!==Number(tax)||
+        verified.tax!==adjustment.tax||verified.before!==adjustment.before||
+        verified.gross!==adjustment.gross||verified.delta!==adjustment.delta)return "";
+    count++;
+    delta+=verified.delta;
+  }
+  if(BigInt(delta)!==total.difference)return "";
+  return "원본 총액과 세액은 반올림 전 합계와 같습니다. 품목별 10원 반올림 "+count+
+    "건 · 세액 조정 합계 "+(delta>0?"+":"")+money(delta)+"원";
+}
+
 function totalCheckText(result){
   if(result.state==="invalid")return "원본 합계는 1원 이상, 13자리 이내로 입력하세요.";
   if(result.state==="incomplete")return "모든 품목의 수량·단가·세액을 확인하세요.";
@@ -14771,12 +14798,13 @@ function supplyCheckText(result){
 export function calculatedAmountReview(rows,active,amounts,total,vat){
   if(!rows[active]||amounts.error||(!total&&!vat&&!rows.some(r=>r.supplyReview)))return "";
   const proposed=rows.slice();
-  proposed[active]={...rows[active],price:String(amounts.price),tax:String(amounts.tax)};
+  proposed[active]={...rows[active],price:String(amounts.price),tax:String(amounts.tax),adjustment:amounts.adjustment};
   const check=compareDraftAmounts(total,proposed,vat);
   const notes=[check.conflict||check.referenceGap,totalCheckText(check.total),vatCheckText(check.vat)];
   const line=check.first<0?active:check.first;
   const item=supplyCheckText(check.items[line]);
   if(item)notes.push((rows.length>1?(line+1)+"번째 품목 ":"")+item);
+  notes.push(reviewRoundingNote(check,proposed));
   const text=notes.filter(Boolean).join(" · ");
   return text?"적용 시 원본 대조 · "+text:"";
 }
@@ -14831,11 +14859,12 @@ function bindTotalCheck(form,batch,focusSlipField,taxFreeItems,terms){
     scope=key;
     field.disabled=vatField.disabled=!f.party.value;
     if(field.value||vatField.value)cleared=false;
-    const rows=batch?batch.reviewRows():[previewTradeRow({sku:f.sku.value,qty:f.qty.value,price:f.price.value,
+    const rows=batch?batch.reviewRows(field.value&&vatField.value):[previewTradeRow({sku:f.sku.value,qty:f.qty.value,price:f.price.value,
       tax:f.tax.value,supplyReview:supply.value},f.costType.value?null:taxFreeItems,true)];
     const review=compareDraftAmounts(field.value,rows,vatField.value);
     const {total:result,vat,supply:net,items,first,matched,state,target,entryField,reviewLines,conflict,referenceGap}=review;
-    const roundingNote=rows.length===1&&result.state==="mismatch"&&!f.costType.value?
+    const roundingNote=rows.length>1?reviewRoundingNote(review,rows):
+      result.state==="mismatch"&&!f.costType.value?
       originalRoundingNote(review,manualLineAdjustment({sku:f.sku.value,qty:f.qty.value,price:f.price.value,
         tax:f.tax.value,roundingBasis:terms.roundingBasis},f.party.value,f.kind.value,taxFreeItems)):"";
     // Only a single item can be compared to the entire voucher's net amount.
@@ -16302,6 +16331,7 @@ export function previewReferenceCheck(lines,total,vat){
   const checked=result.matched+problems.length;
   if(checked)summary.push("품목별 공급가 "+lines.length+"건 중 "+checked+"건 대조 · "+result.matched+"건 일치");
   if(problems.length)summary.push("공급가 확인 · "+problems.join(", ")+"번 품목");
+  summary.push(reviewRoundingNote(result,lines));
   return {text:summary.filter(Boolean).join(" · "),notes,target:result.target};
 }
 
@@ -16339,7 +16369,8 @@ function previewManualLines(items,heading,caption,conflict,form,categories,catal
   const payment=single&&paymentMethod&&!paymentMethod.disabled?
     (paymentMethod.value!=="credit"&&planBook&&!planBook.disabled?planBook:paymentMethod):null;
   const proof=noProof?.disabled?null:noProof;
-  const check=previewReferenceCheck(items.map(item=>item.roundingIssue?{...item.line,tax:""}:item.line),
+  const check=previewReferenceCheck(items.map(({line,roundingIssue,adjustment,taxFree})=>
+    roundingIssue?{...line,tax:""}:{...line,adjustment,taxFree}),
     form.querySelector("[data-slip-review]")?.value||"",form.querySelector("[data-vat-review]")?.value||"");
   const lookup=form.querySelector(".categoryLookup input");
   const pending=!!lookup?.value.trim();
@@ -16391,7 +16422,7 @@ function previewManualLines(items,heading,caption,conflict,form,categories,catal
     ${manualPreviewMarks(slipPriority?.value,proof?.checked,proof?.dataset.basis==="true",single)}
     ${manualPreviewNote(slipNote?.value,single)}
     ${check?`<p data-internal-note data-preview-reference class="${check.target?"baljuWarning":"priceNote"}">
-      원본 대조 · ${esc(check.text)}
+      원본 대조 · ${reviewMoneyHTML(check.text)}
       ${check.target?'<button type="button" data-review-reference>원본 금액 확인</button>':""}</p>`:""}
     ${kind==="sale"&&!conflict&&complete===items.length?sharedPartPreview(manualSharedParts(items,stocks,recipes)):""}
     ${dateIssue?`<p class="baljuWarning">${esc(dateIssue)} <button type="button" data-review-date>거래일 확인</button></p>`:""}
@@ -17526,7 +17557,15 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,{i
     const row=previewTradeRow(rows[current],tradeExempt());
     return row===rows[current]?rows:rows.map((item,i)=>i===current?row:item);
   }
-  const reviewRows=()=>(lines.length===1?[read()]:lines).map(row=>previewTradeRow(row,tradeExempt(),true));
+  const reviewRows=withReferences=>{
+    const exempt=tradeExempt();
+    if(lines.length===1)return [previewTradeRow(read(),exempt,true)];
+    if(!withReferences)return lines.map(row=>previewTradeRow(row,exempt,true));
+    return lines.map(row=>({
+      ...previewTradeRow(row,exempt,true),taxFree:exempt?.has(row.sku),
+      adjustment:manualLineAdjustment(row,f.party.value,f.kind.value,exempt)
+    }));
+  };
   const dueIssue=(rows=dueRows())=>dueEntryIssue(rows,f.date,f.party,tradeExempt());
   return {update,review,collect,edit,replaceStock,showChecks,canLeaveManualLine,appendFromShortcut,currentIndex:()=>current,dueRows,reviewRows,dueIssue,deferTaxReview};
 }

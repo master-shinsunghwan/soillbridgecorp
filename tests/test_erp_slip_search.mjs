@@ -6043,6 +6043,37 @@ import {originalRoundingNote,calculatedAmountReview,compareDraftAmounts,slipDiff
   console.log("PASS only explain verified pre-rounding references without accepting a mismatched draft");
 }
 {
+  const line=(sku,tax)=>({sku,qty:"1",price:"2961",tax:"299",supplyReview:"2961",
+    adjustment:roundItemGross(1,2961,tax)});
+  const up=line("A",296),down=line("B",301);
+  const explain=(rows,total="6519",vat="597")=>previewReferenceCheck(rows,total,vat);
+  for(const rows of [[up,down],[down,up]]){
+    const check=explain(rows);
+    assert.ok(check.text.includes("원본 총액과 세액은 반올림 전 합계와 같습니다. 품목별 10원 반올림 2건 · 세액 조정 합계 +1원"));
+    assert.equal(check.target,"total");
+    assert.deepEqual(check.notes,["",""]);
+  }
+  const exact={sku:"C",qty:"2",price:"1500",supplyReview:"3000",tax:"300"};
+  assert.match(explain([down,exact],"6562","601").text,/반올림 1건 · 세액 조정 합계 -2원/);
+  for(const diff of [{sku:""},{tax:""},{taxFree:true},{supplyReview:""},{supplyReview:"2960"},
+    {adjustment:null},{adjustment:{error:"금액 확인"}},{adjustment:{...up.adjustment,before:3256}},
+    {adjustment:{...up.adjustment,tax:298}},{adjustment:{...up.adjustment,delta:2}}])
+    assert.doesNotMatch(explain([{...up,...diff},down]).text,/반올림/);
+  for(const [total,vat] of [["6519",""],["","597"],["6519","598"],["6520","597"],["6518","596"],["6519","bad"]])
+    assert.doesNotMatch(explain([up,down],total,vat).text,/반올림/);
+  assert.doesNotMatch(explain([{...up,supplyReview:"2962"},{...down,supplyReview:"2960"}]).text,/반올림/);
+  assert.doesNotMatch(explain([line("A",297),down],"6520","598").text,/반올림/);
+  console.log("PASS explain multi-item VAT differences only with full matching supplies and verified line changes");
+  const proposed=roundedManualAmounts(manualAmounts("1","2961","","round"));
+  const before=structuredClone(down);
+  assert.match(calculatedAmountReview([down,down],0,proposed,"6519","597"),/세액 조정 합계 \+1원/);
+  assert.doesNotMatch(calculatedAmountReview([down,down],0,proposed,"6524","602"),/반올림/);
+  assert.match(calculatedAmountReview([down],0,proposed,"3257","296"),/세액 \+3원/);
+  assert.match(explain([down],"3262","301").text,/세액 -2원/);
+  assert.deepEqual(down,before);
+  console.log("PASS tax calculation uses the proposed adjustment without reusing a previous tax for the same final amount");
+}
+{
   for(const [label,more] of [["초안 저장",{disabled:false}],["전체 초안 저장",{disabled:true}],["반입 초안 저장",null]]){
     const fields={inert:false},save={textContent:label},previous=more?.disabled;
     const unlock=lockDraftEditor(fields,save,more);
