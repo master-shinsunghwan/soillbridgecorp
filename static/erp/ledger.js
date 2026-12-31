@@ -4323,6 +4323,19 @@ export function quickHistoryOrigin(row,entries,freight){
     order?"발주모아 "+order:orderReference(source)].filter(Boolean).join(" · ");
 }
 
+// Status also prints with the item column off. Keep the settlement/return date
+// separate from the source cancellation, without exposing its number or order.
+export function quickHistoryOriginStatus(row,entries,origin=quickHistoryOrigin(row,entries)){
+  if(!origin)return "";
+  const source=entries.get(row.target_id);
+  if(!source||origin===quickOriginWarning)return quickOriginWarning;
+  return originCancellation(source);
+}
+
+function originCancellation(source){
+  return source?.reversal_id?"원전표 취소일 "+(quickReversalDate(source)||"미확인"):"";
+}
+
 // Keep the optional printed identifier independent of prices and linked orders.
 export function quickHistoryItemLabel(row,product){
   if(!row.sku_id||!["sale","purchase","sale_return","purchase_return"].includes(row.kind))return "";
@@ -4827,6 +4840,17 @@ export function quickRevisionField(row,actor,column){
   if(column==="세액")return "tax";
   // The amount column contains quantity × price. Only a single unit has that price.
   return column==="금액"&&row.quantity===1?"price":"qty";
+}
+
+// Remember only the latest tax typed in this single-line dialog. Replacing a
+// selected number with itself (even through an empty intermediate input)
+// shouldn't lose the tax. Never infer a rate from an already rounded draft.
+export function quickRevisionTaxBasis({qty,price,tax}){
+  const unit=wholeWonDigits(price),vat=wholeWonDigits(tax);
+  if(entryAmountIssue({qty,price:unit,tax:vat}))return ()=>"";
+  const amount=money(vat);
+  return (count,value)=>/^\d{1,8}$/.test(count)&&Number(count)===Number(qty)&&
+    Number(wholeWonDigits(value))===Number(unit)?amount:"";
 }
 
 export function quickRevisionData(row,values,actor,request,exempt=false,today=kstDate()){
@@ -5457,7 +5481,9 @@ function editQuickDraft(db,api,row,done,column){
     alert.textContent="숫자는 한 칸씩 붙여넣으세요. 기존 입력값을 유지했습니다.";
     alert.hidden=false;
   };
-  let previousPrice=row.price;
+  const editableTax=trade&&!exempt;
+  const taxBasis=()=>quickRevisionTaxBasis({qty:f.qty.value,price:f.price.value,tax:f.tax.value});
+  let retainedTax=editableTax&&taxBasis();
   function review(){
     const values=Object.fromEntries(new FormData(form));
     if(lookup)values.revisionBook=bookId;
@@ -5515,10 +5541,9 @@ function editQuickDraft(db,api,row,done,column){
     review();
   };
   form.oninput=e=>{
-    if(trade&&!exempt&&(e.target===f.qty||e.target===f.price)){
-      const price=Number(wholeWonDigits(f.price.value));
-      if(e.target===f.qty||price!==previousPrice)f.tax.value="";
-      previousPrice=price;
+    if(editableTax){
+      if(e.target===f.tax)retainedTax=taxBasis();
+      else if(e.target===f.qty||e.target===f.price)f.tax.value=retainedTax(f.qty.value,f.price.value);
     }
     review();
   };
@@ -5949,15 +5974,23 @@ function quickHistory(db,day,onSaved,api,report,inputDay,drafts,onReport){
       }
       const origin=quickHistoryOrigin(r,origins,freight);
       if(!item&&!origin)continue;
-      if(item&&f.printItems?.checked){
+      const originStatus=quickHistoryOriginStatus(r,origins,origin);
+      const warning=originStatus===quickOriginWarning;
+      if(originStatus&&!warning){
+        const note=document.createElement("small");
+        note.dataset.canceledDay="origin";
+        note.textContent=originStatus;
+        tr.lastElementChild.append(note);
+      }
+      if(warning||item&&f.printItems?.checked){
         const label=document.createElement("small");
         label.dataset.historyPrintItem="";
-        label.textContent=origin===quickOriginWarning?quickOriginWarning:quickHistoryItemLabel(r,products.get(r.sku_id));
+        label.textContent=warning?quickOriginWarning:quickHistoryItemLabel(r,products.get(r.sku_id));
         cell.append(label);
       }
       const detail=document.createElement("small");
       detail.dataset.historyItem="";
-      detail.textContent=[item,origin].filter(Boolean).join(" · ");
+      detail.textContent=[item,origin,warning&&origin!==quickOriginWarning&&quickOriginWarning].filter(Boolean).join(" · ");
       cell.append(detail);
       if(item||["receipt","payment"].includes(r.kind)&&origins.get(r.target_id)?.sku_id){
         const button=document.createElement("button"),index=details.length;
@@ -14976,7 +15009,22 @@ function chargeHistoryContext(finance,line,source,html){
   const text=s=>html?esc(s):s;
   return [charge+(source?" 감액":""),source&&text((source.kind==="sale"?"원매출 ":"원매입 ")+source.reference),
     prefix+"공급가액 "+won(gross-tax),"세액 "+won(tax),"합계 "+won(gross),
-    order&&text("발주모아 "+order)].filter(Boolean).join(" · ");
+    order&&text("발주모아 "+order),originCancellation(source)].filter(Boolean).join(" · ");
+}
+
+function quickSettlementContext(finance,line,html){
+  const source=uniqueRecord(finance.entries,line.target_id);
+  if(!quickOriginMatches(line,source)||!source.reference||!validQuickReversal(line)||
+     !["posted","draft"].includes(line.state)||line.quantity!==1||line.tax!==0||
+     !Number.isSafeInteger(line.gross)||!validQuickLine(line))return quickOriginWarning;
+  // The linked trade may have been paid in parts. Only show this payment.
+  const text=value=>html?esc(value):value;
+  const prefix=line.reversal_id?"취소 전 ":line.state==="draft"?"초안 ":"";
+  const label=line.kind==="receipt"?"수금액 ":"지급액 ";
+  const amount=html?amountHTML(line.gross,true):money(line.gross)+"원";
+  return [text((source.kind==="sale"?"원매출 ":"원매입 ")+recentVoucherLabel(source)),
+    prefix+label+amount,text(quickHistoryPayment(line,uniqueRowsById(finance.books))),
+    text(orderReference(source)),originCancellation(source)].filter(Boolean).join(" · ");
 }
 
 export function historyLineContext(finance,id,result,html=false){
@@ -14988,6 +15036,7 @@ export function historyLineContext(finance,id,result,html=false){
     const item=cost||(line.quick_favorite?quickHistoryLineAmounts(finance,line,html):"");
     return [html?esc(label):label,item].filter(Boolean).join(html?"<br>":" · ");
   }
+  if(line.quick_entry===true&&["receipt","payment"].includes(line.kind))return quickSettlementContext(finance,line,html);
   const isReturn=line.kind==="sale_return"||line.kind==="purchase_return";
   const source=isReturn&&line.target_id&&uniqueRecord(finance.entries,line.target_id);
   if(cost)return cost;
@@ -15015,6 +15064,7 @@ export function historyLineContext(finance,id,result,html=false){
     }else parts.push(won(gross));
   }
   if(order)parts.push(html?esc(order):order);
+  if(linked&&line.quick_entry&&source.reversal_id)parts.push(originCancellation(source));
   return parts.join(" · ");
 }
 
