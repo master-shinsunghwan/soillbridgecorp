@@ -89,6 +89,37 @@ import {journalMenuAmounts,voucherListRows,adjacentTradeDates,journalDateCounts,
   console.log("PASS single day jump by earliest serial preserves explicit selection and running order");
 }
 import {allocationLabel,returnProgress,returnAllocations,journalReturnSummary} from "../static/erp/desktop.js";
+import {checkedJournalTotals} from "../static/erp/desktop.js";
+{
+  const products=new Map([["a",{unit:"개"}]]);
+  for(const [side,label,back,cost_type,cost] of [["sale","매출","반입","shipping","택배비"],["purchase","매입","반출","fee","수수료"]]){
+    const original={kind:side,state:"posted",party_id:"p",reference:"F",id:"c",cost_type,quantity:1,price:2961,tax:296,gross:3257};
+    const credit={...original,id:"r",target_id:"c",reference:"R",cost_type:null,kind:side+"_return",factor:1};
+    const reversal={...credit,factor:-1};
+    const item={...credit,id:"i",target_id:"goods",sku_id:"a",memo:"택배비",price:500,tax:50,gross:550};
+    const entries=new Map([["c",original],["r",credit]]);
+    const heading=label+" "+cost+" 감액";
+    assert.equal(journalRow(credit,entries)[2],back+" · "+cost+" 감액");
+    assert.equal(journalRow(reversal,entries)[2],"취소 "+back+" · "+cost+" 감액");
+    assert.equal(journalRow(item,entries)[2],back);
+    const summary=rows=>journalReturnSummary(rows,products,entries);
+    assert.equal(checkedJournalTotals([credit],false,entries),heading+" 3,257원");
+    assert.equal(checkedJournalTotals([credit,item],false,entries),back+" 550원　"+heading+" 3,257원");
+    assert.equal(checkedJournalTotals([reversal],false,entries),heading+" -3,257원");
+    assert.ok(checkedJournalTotals([credit,reversal],true,entries).includes(heading+" 0원"));
+    assert.deepEqual(summary([credit,item]),[
+      back+" · -1 개 · 공급가액 -500원 · 세액 -50원 · 합계 -550원",
+      heading+" · 공급가액 -2,961원 · 세액 -296원 · 합계 -3,257원"]);
+    assert.deepEqual(summary([reversal]),[heading+" · 공급가액 2,961원 · 세액 296원 · 합계 3,257원"]);
+    assert.deepEqual(summary([credit,reversal]),[heading+" · 공급가액 0원 · 세액 0원 · 합계 0원"]);
+    for(const change of [{party_id:"p2"},{price:2960},{quantity:2},{sku_id:"a"},{target_id:"other"},{manual_stock_id:"m"}]){
+      const unknown={...credit,...change,reportCharge:cost};
+      assert.equal(checkedJournalTotals([unknown],false,entries),back+" 3,257원");
+      assert.ok(!summary([unknown])[0].includes("감액"));
+    }
+  }
+  console.log("PASS journal checked totals and signed print summaries isolate linked charge credits without product units");
+}
 {
   const products=new Map([["a",{unit:"개"}],["b",{unit:"상자"}]]);
   const ret={kind:"sale_return",sku_id:"a",quantity:2,gross:2200,tax:200};

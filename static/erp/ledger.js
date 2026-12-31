@@ -18887,6 +18887,10 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
   }
   let movementById,returnReference,sourceStock,freight;
   const chargeName=row=>slipOrigin(row,entries,freight).charge;
+  function ledgerCaption(r){
+    const charge=r.kind.endsWith("_return")&&ledgerReportCharge(r,entries);
+    return charge?(sign(r)<0?"취소 · ":"")+ledgerReportKind(r,charge):caption(r);
+  }
   const creditCharge=row=>linkedCreditCharge(row,entries,freight,returnReference);
   const searchCharge=row=>row.sku_id?"":row.credit_source_id?(row.creditCharge??creditCharge(row)):chargeName(row);
   const searchEntry=row=>freight.has(row.id)?{...row,freightOrder:freight.get(row.id).freightOrder}:row;
@@ -19074,7 +19078,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
   function listing(searchChanged=false,anchor){
     const acct=isCash(), q=view.query.trim();
     const match=acct?ledgerLineLookup(q,books,returnReference):partyLedgerLookup(q,db.parties,movementById,books,returnReference);
-    const cells=r=>[r.effective_on,voucherNumber(r),caption(r),acct?r.book:r.party+" · "+r.party_code,
+    const cells=r=>[r.effective_on,voucherNumber(r),ledgerCaption(r),acct?r.book:r.party+" · "+r.party_code,
       r.memo+(r.credit_amount?" · "+modeName(r)+" "+money(r.credit_amount)+"원":""),...(view.drafts?[money(tradeDirection(r)*BigInt(r.gross))]:
       acct?[r.cash>0?money(r.cash):"",r.cash<0?money(-r.cash):"",money(r.book_balance)]:
       [r.ar?money(r.ar):"",r.ap?money(r.ap):"",money(r.ar_balance),money(r.ap_balance)])];
@@ -19166,7 +19170,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       list.innerHTML=top+listRows.map((r,i)=>`<tr data-record="${i}" tabindex="0">`+
           cells(r).map((v,j)=>`<td class="${j>=5?"num":""}"${j===2?tradeAttribute(r.kind):""}>${j>=5?amountHTML(v)||esc(v):j===4?slipMemoCell(listMemo(r),v):esc(v)}</td>`).join("")+
           "</tr>").join("")+"</tbody></table><div class='cards'>"+
-        listRows.map((r,i)=>`<button data-record="${i}"><span>${internalMarks(r)}${tradeLabel(r.kind,caption(r))} · ${esc(r.party?r.party+" · "+r.party_code:r.book)}
+        listRows.map((r,i)=>`<button data-record="${i}"><span>${internalMarks(r)}${tradeLabel(r.kind,ledgerCaption(r))} · ${esc(r.party?r.party+" · "+r.party_code:r.book)}
           <small>${esc(r.effective_on)} · ${esc(voucherNumber(r))}${r.displayLines?" · "+r.displayLines.length+"행":""}${r.return_mode?" · "+modeName(r):""}</small></span><b>${amountHTML(view.drafts?tradeDirection(r)*BigInt(r.gross):acct?r.cash:r.ar||r.ap||
             (r.credit_amount?-sign(r)*r.credit_amount:r.cash??0),true)}</b></button>`).join("")+"</div>";
     }
@@ -19477,7 +19481,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         highlightWon(esc(value)):esc(value);
     }
     out.innerHTML=`<table class="lineItems">${slipLineTable(r,product,voucher,catalog,{cashBook:isCash(),detailDb:voucher?db:null,charge})}</table>
-      <div class="summary"><strong>${esc(r.voucher_ref||r.reference)}　${tradeLabel(r.kind,caption(r))}　${view.drafts?"초안":r.reversal_id?"취소 이력":"확정"}</strong>
+      <div class="summary"><strong>${esc(r.voucher_ref||r.reference)}　${tradeLabel(r.kind,ledgerCaption(r))}　${view.drafts?"초안":r.reversal_id?"취소 이력":"확정"}</strong>
       <span data-slip-display></span>
       <b data-amount="${amountTone(total)}">${voucher?"전표 합계 ":settlement.length?"결제 합계 ":""}${money(total)}원</b></div>
       ${manualSiblings(group,catalog,changes,posted)}

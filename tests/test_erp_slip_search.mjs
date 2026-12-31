@@ -12422,7 +12422,19 @@ import {dispatchFreightIndex,slipOrigin,currentJournalContext} from "../static/e
     return currentJournalContext({entries,activity,products:[{id:item.sku_id,unit:"개"}]},
       {...selection,factor,effective_on:factor===1?selection.trade_date:selection.reversed_on},detail);
   };
-  assert.equal(printContext(fee),"주문 택배비 · 공급가액 3,900원 · 세액 0원 · 발주모아 SO-2");
+  const costContext="주문 택배비 · 공급가액 3,900원 · 세액 0원 · 발주모아 SO-2";
+  assert.equal(printContext(fee),costContext+" · 택배비 감액 확정 3,900원 · 감액 전 금액");
+  assert.equal(printContext(fee,rows,false),"");
+  assert.equal(printContext(fee,[item,other,fee,{...refund,state:"draft"}]),costContext);
+  assert.equal(printContext(fee,[item,other,fee,{...refund,reversal_id:"rev"}]),costContext);
+  assert.equal(printContext(fee,[...rows,{...refund,id:"duplicate"}]),costContext+" · 비용 감액 내역 확인 필요");
+  for(const change of [{party_id:"B"},{kind:"purchase_return"},{quantity:2},{sku_id:"sku"},{tax:1},{price:3800}]){
+    const context=printContext(fee,[item,other,fee,{...refund,...change}]);
+    assert.match(context,/감액 내역 확인 필요/);
+    assert.doesNotMatch(context,/감액 확정/);
+  }
+  assert.equal(printContext(fee,[item,other,fee,{...refund,target_id:"unrelated"}]),costContext);
+  console.log("PASS focused charge print flags confirmed credits outside selection without including drafts or reversals");
   assert.equal(printContext(item),"발주모아 SO-2 · 주문행 U2");
   assert.match(printContext(refund),/원매출 · F2 · 택배비 감액 · 공급가액 -3,900원 · 세액 0원 · 발주모아 SO-2/);
   const withoutTax={...refund,tax:undefined};
