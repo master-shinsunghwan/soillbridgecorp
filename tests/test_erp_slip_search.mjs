@@ -11802,7 +11802,7 @@ assert.equal(findSlips(amounts,{order:"price"})[0].price,3400);
 }
 console.log("PASS slip filters, exact item code, amount, date, direction and reversal order");
 const posted={...sale,party_id:"S1",factor:1,state:"posted",manual_stock_id:"warehouse-one"};
-import {copyBlockReason,copiedChargeSummary,copySourceError,copiedCashLabel,journalCopyBook,discardedValues,discardedHistoryContext,matchDiscarded,discardedInPeriod,discardedDateIndex} from "../static/erp/ledger.js";
+import {copyBlockReason,copiedChargeSummary,copySourceError,copiedCashLabel,journalCopyBook,discardedValues,discardedHistoryContext,matchDiscarded,discardedLookupMatches,discardedInPeriod,discardedDateIndex} from "../static/erp/ledger.js";
 {
   const a={id:"a",name:"본사",opening_date:"2026-01-01",balance:0},b={...a,id:"b",name:"지점",profile:{book_no:"02"}};
   const books=[a,b],row={id:"entry",kind:"income",state:"posted",book_id:"a",gross:2700,price:2700};
@@ -11862,6 +11862,17 @@ import {copyBlockReason,copiedChargeSummary,copySourceError,copiedCashLabel,jour
   assert.ok(!includes("trade","2026-12-23",{...row,discarded_at:null}));
   assert.ok(!includes("discarded","2026-12-25",{...row,trade_date:"2026-11-31"}));
   console.log("PASS discarded draft period uses the selected trade day or Korean discard day");
+  const exact={...row,book_no:67,sku_code:"Lid-23",sku_name:"유리 뚜껑",memo:"23 67 S-023 Lid-23"};
+  for(const [field,query,key] of [["serial","23","serial"],["book","67","book_no"],
+      ["party","s-023","party_code"],["sku","LID-23","sku_code"]]){
+    const found=(q,item=exact)=>discardedLookupMatches(item,{field,query:q});
+    assert.ok(found(" "+query+" "));
+    for(const term of ["",query.slice(1),"0"+query,query+" "+query])assert.ok(!found(term));
+    for(const wrong of [null,undefined,"","other",95])assert.ok(!found(query,{...exact,[key]:wrong}));
+  }
+  assert.ok(!discardedLookupMatches({...exact,kind:"payment"},{field:"sku",query:"Lid-23"}));
+  assert.ok(discardedLookupMatches(exact,{field:"all",query:"유리"}));
+  console.log("PASS discarded draft lookup confirms exact serial, book, party and SKU before displaying any row");
   assert.equal(values[12],"미확인");
   const roles=["erp_finance_view","erp_view","erp_manage"],self={actor:7,name:"내 <계정>",permissions:roles};
   const named={...row,authorName:"과거명",reviewerName:"검증 A · 팀 7"};
@@ -11920,6 +11931,13 @@ import {copyBlockReason,copiedChargeSummary,copySourceError,copiedCashLabel,jour
   const replaced={...sale,discard_method:"revision"};
   const decision={label:"초안 수정 대체",actor:row.reviewer,time:row.discarded_at};
   assert.match(context(replaced,{events:[decision]}),/합계/);
+  const detail=context({...replaced,party:"동일 <거래처>",memo:"<b>폐기</b> & 확인"},{events:[decision]});
+  assert.match(detail,/빠른전표 수정 대체.*거래처 · 동일 &lt;거래처&gt; · S-023.*적요 · &lt;b&gt;폐기&lt;\/b&gt; &amp; 확인/);
+  assert.doesNotMatch(detail,/<b>|<거래처>/);
+  const cash=context({...sale,kind:"expense",tax:0,book:"운영비",book_no:67,party:null,party_code:null,memo:"",copied:true});
+  assert.match(cash,/선택 복사 초안.*장부 · 운영비 · 67.*합계/);
+  assert.doesNotMatch(cash,/적요 ·|거래처 ·/);
+  console.log("PASS discarded history retains the selected party or cash book, method and escaped memo");
   for(const change of [{label:"초안 폐기"},{actor:3},{time:"2026-12-24T18:05:08Z"}])
     assert.throws(()=>context(replaced,{events:[{...decision,...change}]}),/일치하지/);
   assert.throws(()=>context(replaced,{events:[decision,decision]}),/일치하지/);

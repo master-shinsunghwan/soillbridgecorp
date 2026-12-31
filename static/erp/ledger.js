@@ -13922,7 +13922,7 @@ function discardedProduct(row){
 function discardedItemInfo(row){
   const product=discardedProduct(row);
   if(!product)return "";
-  const label=" · "+esc(product);
+  const label="<br>품목 · "+esc(product);
   if(typeof row.unit!=="string"||!row.unit.trim()||!Number.isSafeInteger(row.quantity)||
       !Number.isSafeInteger(row.price)||!validQuickLine(row))return label+" · 수량·단가 확인 필요";
   return label+(row.kind.endsWith("_return")?" · 반품 수량 ":" · 수량 ")+money(row.quantity)+esc(row.unit)+
@@ -13942,9 +13942,20 @@ export function discardedHistoryContext(row,id,result){
   if(!amounts)return "폐기 초안의 금액과 세액을 확인하세요.";
   const {gross,tax}=amounts;
   const item=trades.includes(row.kind)||["sale_return","purchase_return"].includes(row.kind);
-  return "폐기 초안 · "+tradeLabel(row.kind,caption(row))+discardedItemInfo(row)+
-    (item?" · 공급가액 "+amountHTML(gross-tax,true)+" · 세액 "+amountHTML(tax,true):"")+
-    " · <strong>합계 "+amountHTML(gross,true)+"</strong>";
+  const parties=[row.party,row.party_code].filter(Boolean).join(" · ");
+  const book=[row.book,row.book_no].filter(value=>value!=null&&value!=="").join(" · ");
+  const source=[parties&&"거래처 · "+parties,book&&"장부 · "+book].filter(Boolean).join("　");
+  const memo=typeof row.memo==="string"?row.memo.trim():"";
+  return "폐기 초안 · "+tradeLabel(row.kind,caption(row))+" · "+esc(discardMethodLabel(row))+
+    (source?"<br>"+esc(source):"")+discardedItemInfo(row)+
+    (memo?"<br>적요 · "+esc(memo):"")+"<br>"+
+    (item?"공급가액 "+amountHTML(gross-tax,true)+" · 세액 "+amountHTML(tax,true)+" · ":"")+
+    "<strong>합계 "+amountHTML(gross,true)+"</strong>";
+}
+
+function discardMethodLabel(row){
+  const method=Object.hasOwn(discardMethods,row.discard_method)?discardMethods[row.discard_method]:"미확인";
+  return method+(row.copied?" · 선택 복사 초안":"");
 }
 
 function discardedActor(db,id,displayName){
@@ -13959,7 +13970,7 @@ export function discardedValues(r,db={}){
   return [historyTime(r.discarded_at),r.trade_date,r.reference,r.serial,label,r.book_no??"—",
     Object.hasOwn(kinds,r.kind)?caption(r):"미확인",r.memo,amounts?money(amounts.gross):"확인 필요",amounts?money(amounts.tax):"확인 필요",
     discardedActor(db,r.author,r.authorName),discardedActor(db,r.reviewer,r.reviewerName),
-    (discardMethods[r.discard_method]||"미확인")+(r.copied?" · 선택 복사 초안":""),discardedProduct(r)];
+    discardMethodLabel(r),discardedProduct(r)];
 }
 export function matchDiscarded(values,filters){
   return Object.entries(filters).every(([key,raw])=>{
@@ -13988,6 +13999,22 @@ export function matchDiscarded(values,filters){
     const number=normalize(term);
     return /^\d+$/.test(number)&&normalize(value)===number;
   });
+}
+
+const discardSearchFields={serial:"일련번호",book:"장부번호",party:"거래처 코드",sku:"품목코드"};
+
+// Compare the stored keys, not the displayed columns. A name or memo can
+// contain the same code, and a leading zero changes the search.
+export function discardedLookupMatches(row,{field,query}){
+  if(field==="all")return true;
+  const term=query?.trim();
+  if(!row||!term)return false;
+  if(field==="serial"||field==="book"){
+    const number=field==="serial"?row.serial:row.book_no;
+    return Number.isSafeInteger(number)&&String(number)===term;
+  }
+  const code=field==="party"?row.party_code:field==="sku"&&discardedProduct(row)?row.sku_code:null;
+  return typeof code==="string"&&code.toLowerCase()===term.toLowerCase();
 }
 
 export function discardedInPeriod(row,{dateBasis,from,to}){
@@ -14243,9 +14270,8 @@ export function discardedPreview(db,api){
         info.textContent="조회 기간과 일치하지 않는 자료가 있습니다. 다시 조회하세요.";
         return;
       }
-      if(filters.field==="sku"&&items.some(row=>!discardedProduct(row)||
-          row.sku_code.toLowerCase()!==filters.query.trim().toLowerCase())){
-        info.textContent="조회한 품목코드가 일치하지 않습니다. 다시 조회하세요.";
+      if(!items.every(row=>discardedLookupMatches(row,filters))){
+        info.textContent="조회 결과가 입력한 "+(discardSearchFields[filters.field]??"검색어")+"와 일치하지 않습니다. 다시 조회하세요.";
         return;
       }
       info.textContent=(trade?"자료일자":"폐기일")+" "+filters.from+" ~ "+filters.to+" · "+
