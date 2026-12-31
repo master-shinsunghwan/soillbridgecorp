@@ -2294,6 +2294,12 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
   if(pickerItem){
     modal.querySelector("h2").textContent=printPicker?
       pickerItem.code+" · "+pickerItem.name+" · 전 창고 거래내역":pickerItem.name+" · 품목 거래내역";
+    if(view.fromVoucher&&view.lineContext){
+      const note=document.createElement("small");
+      note.dataset.manualContext="";
+      note.textContent=view.lineContext;
+      form.prepend(note);
+    }
     form.elements.code.readOnly=true;
     form.elements.remember.closest("label").hidden=true;
     print.hidden=selectSlip.hidden=true;

@@ -11077,7 +11077,7 @@ import {privateEntryOffers} from "../static/erp/ledger.js";
   console.log("PASS single, bulk and preview reject ambiguous private terms without dropping unrelated products");
 }
 
-import {filterRecentPrices,recentVoucherLabel,recentSupplyPreview,recentBookKey,recentBookScope,recentPriceColumns} from "../static/erp/ledger.js";
+import {filterRecentPrices,recentVoucherLabel,recentSupplyPreview,recentBookKey,recentBookScope,recentPriceColumns,manualPriceModes} from "../static/erp/ledger.js";
 {
   const labels=compare=>recentPriceColumns(compare).map(([key,title])=>title);
   assert.deepEqual(labels(false),["일자","전표번호","수량","단가","세액","적용"]);
@@ -11269,6 +11269,18 @@ import {filterRecentPrices,recentVoucherLabel,recentSupplyPreview,recentBookKey,
     }
     console.log("PASS single stock and copy drafts verify live terms and scope lost replies to the original request");
   }
+  const compare={...sale,sku_id:"comparison",party_id:"S02",balju_order:"SO-1",balju_line:"ROW-2"};
+  const historyRows=[...entries,compare,{...sale,sku_id:"fee",cost_type:"shipping"},
+    {...sale,sku_id:"later",trade_date:"2026-12-24"},{...sale,sku_id:"void",reversal_id:"r"},
+    {...sale,sku_id:"draft",state:"draft"},{...sale,sku_id:"return",kind:"sale_return"}];
+  const expected=new Map([["item","current"],["other","current"],["comparison","compare"]]);
+  assert.deepEqual(manualPriceModes(historyRows.values(),scope),expected);
+  assert.deepEqual(manualPriceModes(historyRows.slice().reverse(),scope),expected);
+  assert.deepEqual(manualPriceModes(historyRows,{...scope,kind:"purchase"}),new Map([["item","current"]]));
+  assert.deepEqual(manualPriceModes([compare],{...scope,party_id:"S02"}),new Map([["comparison","current"]]));
+  for(const change of [{kind:"sale_return"},{party_id:""},{trade_date:""},{trade_date:"2026-12-21"}])
+    assert.equal(manualPriceModes(historyRows,{...scope,...change}).size,0);
+  console.log("PASS manual line price lookup distinguishes other-party comparisons from same-book prices without changing the SKU");
   assert.deepEqual(recentPrices(entries.values(),scope,true),[entries[4],sale,older]);
   assert.deepEqual(recentPrices(entries,{...scope,party_id:null},true),[]);
   assert.deepEqual(recentPrices(entries,{...scope,kind:"purchase"}),[entries.at(-1)]);
