@@ -620,6 +620,54 @@ import {draftReturnReview,saleLookupAvailable,parentSaleBalance,linkedLedgerRetu
   assert.equal(review([sale]).priceRoom(sale),"");
   assert.equal(review([sale,{...ret,reversal_id:"cancel"}]).priceRoom(sale),"");
   assert.match(review([sale,{...ret,movement_id:"physical"},pending]).priceRoom(sale),/가능 7개/);
+  // Two sales may compete for the same received goods. The ledger balance
+  // belongs to a sale, but recovery allocations span the whole order line.
+  const shipped={...sale,movement_id:"ship"};
+  const credit={...ret,movement_id:"receive"};
+  const second={...shipped,id:"s2",movement_id:"ship2",quantity:3};
+  const shared={...credit,id:"r3",target_id:"s2",state:"draft",quantity:1};
+  const ship={operation:"ship",action_id:"ship",reservation_id:"O",party_id:"A",sku_id:"SKU",
+    line_ref:"L",quantity:10,created_at:"01"};
+  const receipt={...ship,operation:"return",action_id:"receive",quantity:4,created_at:"03"};
+  const moves=[ship,{...ship,action_id:"ship2",quantity:3,created_at:"02"},receipt];
+  const snapshot={permissions:["erp_view","erp_finance_view"],stock:[{id:"W",code:"PAN"}],
+    orders:[{id:"O",line_ref:"L",stock_id:"W",party_id:"A",quantity:13,remaining:0,shipped:13,returned:4}],
+    fulfilment:moves};
+  const inspect=(extra=shared,changes={})=>{
+    const finance={entries:[shipped,credit,second,extra],products:[{id:"SKU",unit:"개",code:"PAN"}]};
+    return draftReturnReview(finance,{...snapshot,finance,...changes});
+  };
+  const checked=inspect();
+  assert.match(checked.priceRoom(shipped),/장부상 반입 가능 8개 · 회수분 중 반입 가능 1개/);
+  assert.match(checked.price(shipped,true),/장부상 반입 가능 8개 · 회수분 중 반입 가능 1개/);
+  assert.equal(checked.price(shipped,false),"반입 확정 2");
+  assert.match(checked.priceRoom(second),/장부상 반입 가능 2개 · 회수분 중 반입 가능 1개/);
+  assert.match(inspect({...shared,quantity:2}).priceRoom(shipped),/회수분 중 반입 가능 0개/);
+  for(const change of [{reversal_id:"X"},{state:"discarded"}]){
+    assert.match(inspect({...shared,...change}).priceRoom(shipped),/회수분 중 반입 가능 2개/);
+  }
+  for(const invalid of [{permissions:[]},{fulfilment:null},{fulfilment:[...moves,receipt]},
+      {fulfilment:moves.slice(0,2)},{fulfilment:[...moves.slice(0,2),{...receipt,created_at:"00"}]},
+      {fulfilment:[...moves.slice(0,2),{...receipt,party_id:"B"}]},{finance:{}}]){
+    assert.match(inspect(shared,invalid).priceRoom(shipped),/장부상 반입 가능 8개 · 회수 수량 별도 확인/);
+  }
+  for(const invalid of [{quantity:3},{quantity:-1},{movement_id:"missing"},{party_id:"B"},{target_id:"unknown"}])
+    assert.match(inspect({...shared,...invalid}).price(shipped,true),/회수 수량 별도 확인/);
+  assert.match(review([shipped,credit]).priceRoom(shipped),/회수 수량 별도 확인/);
+  console.log("PASS price lookup separates original sale balances from shared warehouse recovery limits");
+  const open=inspect({...shared,reversal_id:"cancel"});
+  const awaiting="이 원전표 반입 미배정 · 회수분 중 반입 가능 2개";
+  assert.equal(open.price(second,true),awaiting);
+  assert.equal(open.priceRoom(second,false),awaiting);
+  assert.equal(open.price(second,false),"");
+  assert.equal(inspect({...shared,state:"discarded"},{fulfilment:undefined}).priceRoom(second),"");
+  const unallocated=inspect({...shared,state:"discarded"},{
+    orders:[{...snapshot.orders[0],returned:8}],fulfilment:[...moves.slice(0,2),{...receipt,quantity:8}]});
+  assert.equal(unallocated.priceRoom(second,false),"이 원전표 반입 미배정 · 회수분 중 반입 가능 3개");
+  const reserved=inspect({...shared,state:"discarded"},{
+    orders:[{...snapshot.orders[0],returned:2}],fulfilment:[...moves.slice(0,2),{...receipt,quantity:2}]});
+  assert.equal(reserved.priceRoom(second),"");
+  console.log("PASS verified unassigned recoveries are capped by that sale and stay out of comparisons");
   for(const change of [{quantity:0},{quantity:11},{quantity:-2},{party_id:"other"},{sku_id:"other"},{kind:"purchase_return"}])
     assert.equal(review([sale,{...ret,...change}]).priceRoom(sale),"반품 수량 확인 필요");
   const purchaseSource={...sale,kind:"purchase"};
@@ -12168,6 +12216,8 @@ import {returnHistoryScope} from "../static/erp/desktop.js";
       assert.equal(returnHistoryScope([{...source,...change}],"s","A",side,finance.products[0]),undefined);
     assert.deepEqual(returnHistoryScope([...entries,{...pending,id:"collection",kind:"receipt"}],"s","A",side,finance.products[0]),scope);
     assert.match(returnHistoryScope([...entries,{...pending,id:"last",quantity:8,tax:1255}],"s","A",side,finance.products[0]).summary,/잔여 0개.*잔여 세액 0원/);
+    for(const state of ["draft","posted"])
+      assert.equal(returnHistoryScope([...entries,{...pending,id:"last",state,quantity:8,tax:1254}],"s","A",side,finance.products[0]),undefined);
   }
   console.log("PASS return F8 scopes one source line, its posted returns and cancellations while accounting for pending drafts separately");
 }

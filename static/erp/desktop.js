@@ -1663,7 +1663,8 @@ export function returnHistoryScope(entries,id,party,side,product){
   if(returns.some(r=>r.kind!==side+"_return"||r.party_id!==party||r.sku_id!==product.id||!validAmounts(r)))return;
   const {quantity,pending,tax}=returnAllocations(returns).get(id)||{quantity:0,pending:0,tax:0};
   const left=source.quantity-quantity,vat=source.tax-tax;
-  if(![left,vat,quantity-pending,pending].every(n=>Number.isSafeInteger(n)&&n>=0))return;
+  // The final return must also exhaust the original tax, including pending drafts.
+  if(![left,vat,quantity-pending,pending].every(n=>Number.isSafeInteger(n)&&n>=0)||(left===0&&vat!==0))return;
   const count=n=>fmt(n)+(product.unit||"");
   const summary="원전표 전체 기준 · "+kinds[side+"_return"]+" 확정 "+count(quantity-pending)+
     (pending?" · 초안 "+count(pending)+" 제외":"")+" · 원전표 잔여 "+count(left)+

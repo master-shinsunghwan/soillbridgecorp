@@ -12663,8 +12663,40 @@ function linkedReturnCaption(source,returns,unit){
   return label?label+(label.endsWith("필요")?"":unit||"")+" · 재고 수불과 별도":"";
 }
 
+// A price reference can outlive a warehouse lookup. Only combine allocations
+// and movements from one complete snapshot, using the same pool as the return picker.
+function priceRecoveryLookup(data,byId){
+  const unknown=()=>null;
+  if(!Array.isArray(data?.permissions)||!data.permissions.includes("erp_view")||!shipmentRowsMatch(data))return unknown;
+  const movements=new Map(data.fulfilment.map(m=>[m.action_id,m]));
+  const assigned=new Map();
+  for(const move of movements.values())if(!move.created_at)return unknown;
+  for(const row of byId.values()){
+    if(row.reversal_id||!["draft","posted"].includes(row.state))continue;
+    const parent=row.kind==="sale_return"&&byId.get(row.target_id);
+    if(!row.movement_id&&!parent?.movement_id)continue;
+    const move=movements.get(row.movement_id);
+    if(!move||move.sku_id!==row.sku_id||move.party_id!==row.party_id||
+        !Number.isSafeInteger(row.quantity)||row.quantity<=0)return unknown;
+    if(row.kind==="sale"){
+      if(move.operation!=="ship"||move.quantity!==row.quantity)return unknown;
+    }else{
+      const ship=movements.get(parent?.movement_id);
+      if(parent?.kind!=="sale"||parent.state!=="posted"||parent.reversal_id||
+          ship?.operation!=="ship"||move.operation!=="return"||
+          move.reservation_id!==ship.reservation_id||move.created_at<ship.created_at)return unknown;
+    }
+    const total=(assigned.get(row.movement_id)||0)+row.quantity;
+    if(total>move.quantity)return unknown;
+    assigned.set(row.movement_id,total);
+  }
+  const index=recoveryIndex(data.fulfilment,byId.values());
+  return id=>index.available(id);
+}
+
 // Index once per lookup. A historical price stays fixed, but returns against that exact line may change.
-export function draftReturnReview({entries,products}){
+export function draftReturnReview(finance,snapshot){
+  const {entries,products}=finance;
   const byId=new Map(entries.map(row=>[row.id,row]));
   if(byId.size!==entries.length||byId.has(null)||byId.has(undefined)||byId.has("")){
     const unknown=()=>"반품 수량 확인 필요";
@@ -12673,15 +12705,30 @@ export function draftReturnReview({entries,products}){
   const inconsistent=new Set();
   const records=originalReturns(byId,inconsistent);
   const units=new Map(products.map(item=>[item.id,item.unit]));
+  let available;
+  function recoveryNote(source,remaining,unassigned=false){
+    if(!source.movement_id)return "";
+    available??=priceRecoveryLookup(snapshot?.finance===finance?snapshot:null,byId);
+    const free=available(source.movement_id);
+    if(!Number.isSafeInteger(free)||free<0)return unassigned?"":" · 회수 수량 별도 확인";
+    if(unassigned&&!free)return "";
+    return (unassigned?"이 원전표 반입 미배정":"")+" · 회수분 중 반입 가능 "+
+      money(Math.min(remaining,free))+(units.get(source.sku_id)||"");
+  }
   // A historical quantity and price can come from different lines. Include
   // credits with stock movements here, unlike the separate ledger-only check.
   function priceRoom(source,showBasis=true){
     if(!source||priceLineIssue(source,byId.get(source.id)))return "";
     if(inconsistent.has(source.id))return "반품 수량 확인 필요";
     const active=records.get(source.id)?.filter(item=>!item.row.reversal_id).map(item=>item.row);
-    if(!active?.length)return "";
+    if(!active?.length){
+      const unassigned=recoveryNote(source,source.quantity,true);
+      return unassigned&&showBasis?unassigned+" (조회 기준)":unassigned;
+    }
     const room=linkedReturnRoom(source,active);
-    return room.endsWith("필요")?room:room+(units.get(source.sku_id)||"")+(showBasis?" (조회 기준)":"");
+    if(room.endsWith("필요"))return room;
+    const remaining=source.quantity-active.reduce((sum,r)=>sum+r.quantity,0);
+    return room+(units.get(source.sku_id)||"")+recoveryNote(source,remaining)+(showBasis?" (조회 기준)":"");
   }
   function linked(source){
     if(!sameVoucherSource(source,byId.get(source?.id)))return "";
@@ -12691,9 +12738,10 @@ export function draftReturnReview({entries,products}){
     if(!source||priceLineIssue(source,byId.get(source.id)))return "";
     if(inconsistent.has(source.id))return "반품 수량 확인 필요";
     const rows=records.get(source.id);
-    if(!rows)return "";
-    const used=returnAllocations(rows.map(item=>item.row)).get(source.id);
-    return priceReturnNote(source,used,withRoom?units.get(source.sku_id)||"":null);
+    const used=rows&&returnAllocations(rows.map(item=>item.row)).get(source.id);
+    if(!used)return withRoom?recoveryNote(source,source.quantity,true):"";
+    const note=priceReturnNote(source,used,withRoom?units.get(source.sku_id)||"":null);
+    return note&&withRoom&&!note.endsWith("필요")?note+recoveryNote(source,source.quantity-used.quantity):note;
   }
   return {linked,price,priceRoom,priceIssue:source=>priceLineIssue(source,byId.get(source.id))};
 }
@@ -22764,7 +22812,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     // replace the linked ledger while the opening price list stays the same.
     const returnReviews=new WeakMap();
     function latestReturns(data=linkSnapshot){
-      if(!returnReviews.has(data))returnReviews.set(data,draftReturnReview(data.finance));
+      if(!returnReviews.has(data))returnReviews.set(data,draftReturnReview(data.finance,data));
       return returnReviews.get(data);
     }
     const linkedReturnNote=row=>linkSnapshot&&row.balju_line&&!row.movement_id?latestReturns().linked(row):"";
