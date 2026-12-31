@@ -8700,7 +8700,7 @@ import {statementPrintScope,statementDateFor} from "../static/erp/reports.js";
   assert.equal(statementDateFor(null,[first]).value,"");
   console.log("PASS statement dates follow the exact open selection including explicit blanks and reset on a scope change");
 }
-import {statementOptions,statementRegisterRows,statementLookupLines,statementLookupOrder,registerColumnMatch,printForms,registerTotals,groupedStatements,journalReceipt,journalStatementRows,journalStatementScope,statementSelectionNote,selectedBill,tradePeriodStatements,journalSalesOnly} from "../static/erp/reports.js";
+import {statementOptions,statementStatusLookup,statementRegisterRows,statementLookupLines,statementLookupOrder,registerColumnMatch,printForms,registerTotals,groupedStatements,journalReceipt,journalStatementRows,journalStatementScope,statementSelectionNote,selectedBill,tradePeriodStatements,journalSalesOnly} from "../static/erp/reports.js";
 {
   const rows=[["B10",2n,12,2],["B2",100n,5,3],["B1",12n,null,null]].map(([reference,subtotal,due,day])=>({
     sale:{reference,remaining:due},sheet:{subtotal,tax:0n},last:day?{saved_at:"2026-12-0"+day+"T09:00:00Z"}:null
@@ -11674,6 +11674,43 @@ import {filterRecentPrices,recentVoucherLabel,recentSupplyPreview,recentBookKey,
   const document={party:sale.party,name:"팬",unit:"개",lines:[sale]};
   const first={sale_id:"s",revision:1,document};
   const register=(...revisions)=>statementRegisterRows({entries,products,revisions});
+  {
+    const status=(rows,revisions)=>{
+      const lookup=statementStatusLookup({entries:rows,products,revisions});
+      return row=>lookup(row)?.label??"";
+    };
+    const selected={...sale,voucher_ref:"V",voucher_line:2,balju_order:"PO",balju_line:"L2"};
+    const sibling={...selected,id:"sibling",reference:"A0",voucher_line:1,balju_line:"L1"};
+    const credit={...returned,balju_order:"PO",balju_line:"L2"};
+    const posted=[sibling,selected,credit];
+    const second={...first,revision:2,document:{...document,lines:[sale,returned]}};
+    const changed=status(posted,[first]);
+    assert.equal(changed(sibling),"선택 품목 미보관");
+    assert.equal(changed(selected),"선택 품목 1차 보관 후 변경");
+    assert.equal(changed(credit),"원매출 1차 보관 후 변경 · 반입 미반영");
+    const updated=status(posted,[second,first]);
+    assert.equal(updated(selected),"선택 품목 2차 보관 일치");
+    assert.equal(updated(credit),"원매출 2차 보관 일치 · 반입 포함");
+    const reversed={...credit,reversal_id:"reverse"};
+    const canceled=status([selected,reversed],[first,second]);
+    for(const factor of [1,-1])
+      assert.equal(canceled({...reversed,factor}),"원매출 2차 보관 후 변경 · 취소된 반입 포함");
+    const voidSale={...sale,reversal_id:"cancel"};
+    assert.equal(status([voidSale],[first])(voidSale),"1차 취소 · 보관본");
+    assert.equal(status([voidSale],[])(voidSale),"취소 · 미보관");
+    assert.equal(status(entries,[first])(entries[2]),"");
+    assert.equal(status(entries,[first])(entries[5]),"");
+    assert.equal(status([sale,sale],[first])(sale),"확인 필요");
+    assert.equal(status([sale],[{...first,document:null}])(sale),"확인 필요");
+    assert.equal(status([sale],[{...first,document:{...document,lines:[sibling]}}])(sale),"확인 필요");
+    for(const mismatch of [{balju_line:"L1"},{party_id:"s2"},{sku_id:"other"},{quantity:6,gross:1220}]){
+      const invalid={...credit,...mismatch};
+      const inspect=status([selected,invalid],[second]);
+      assert.equal(inspect(invalid),"확인 필요");
+      assert.equal(inspect(selected),"확인 필요");
+    }
+    console.log("PASS individual archive status follows selected sale, active and canceled returns, order identity and versions");
+  }
   for(const [cost_type,label] of [["shipping","택배비"],["fee","수수료"]]){
     const original={...sale,trade_date:"2026-12-01",cost_type,sku_id:null,quantity:1,price:2961,tax:296,gross:3257,memo:"배송비 포함"};
     const credit={...returned,party:sale.party,trade_date:"2026-12-02",sku_id:null,price:2961,tax:296,gross:3257,memo:"감액"};
@@ -11682,6 +11719,11 @@ import {filterRecentPrices,recentVoucherLabel,recentSupplyPreview,recentBookKey,
     const archive={...first,document:{party:sale.party,name:null,unit:null,code:null,cost_type,lines}};
     const data={entries:[original,credit],products,revisions:[archive]};
     const [row]=statementRegisterRows(data);
+    assert.equal(statementStatusLookup(data)(credit).label,"원매출 1차 보관 일치 · "+label+" 감액 포함");
+    assert.equal(statementReturnNote(row.sheet,[credit]),"현재 확정 "+label+" 감액 1건");
+    const beforeCredit={...data,revisions:[{...first,document:{...archive.document,lines:lines.slice(0,1)}}]};
+    assert.equal(statementStatusLookup(beforeCredit)(credit).label,"원매출 1차 보관 후 변경 · "+label+" 감액 미반영");
+    assert.deepEqual(statementComparisonRows(beforeCredit).find(r=>r.live.id===credit.id).reasons,[label+" 감액 미반영"]);
     assert.equal(row.state,"보관 일치");
     const display=statementLookupLines(row.sheet);
     assert.deepEqual(display.map(r=>r[2]),[label+" 매출",label+" 감액"]);

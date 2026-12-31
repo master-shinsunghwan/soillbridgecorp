@@ -255,15 +255,16 @@ function partialVouchers(selected){
 }
 
 export function statementReturnNote(sheet,returns){
-  const current="현재 확정 반입 "+returns.length+"건";
+  const kind=statementKind(sheet.charge,"sale_return","반입");
+  const current="현재 확정 "+kind+" "+returns.length+"건";
   if(!sheet.revision)return current;
   const saved=sheet.lines.filter(e=>e.kind==="sale_return");
-  const note="보관 당시 확정 반입 "+saved.length+"건";
+  const note="보관 당시 확정 "+kind+" "+saved.length+"건";
   if(sheet.canceled)return note;
   const ids=new Set(returns.map(e=>e.id));
   if(saved.length===returns.length&&saved.every(e=>ids.has(e.id)))return note;
   const difference=saved.reduce((n,e)=>n+BigInt(e.gross),0n)-returns.reduce((n,e)=>n+BigInt(e.gross),0n);
-  return note+" · "+current+" · 반입 내역 변경 (현재 합계 − 보관본 "+fmt(difference)+"원)";
+  return note+" · "+current+" · "+kind+" 내역 변경 (현재 합계 − 보관본 "+fmt(difference)+"원)";
 }
 
 export function statementLineScope(sale){
@@ -1028,10 +1029,10 @@ const statementIssue="원매출과 반입의 거래처·품목·주문행·수�
 const availableStatement=r=>!r.sheet.canceled&&!r.sheet.blocked;
 
 // Each row belongs to one sale. Grouped party documents have their own history.
-export function statementRegisterRows({entries,products,revisions},partyId=undefined){
+function statementReader({entries,products,revisions}){
   const index=statementEntryIndex(entries);
   const skus=new Map(products.map(p=>[p.id,p]));
-  const latest=new Map(),returns=new Map(),result=[];
+  const latest=new Map(),returns=new Map();
   for(const v of revisions){
     if(!latest.has(v.sale_id)||latest.get(v.sale_id).revision<v.revision)latest.set(v.sale_id,v);
   }
@@ -1040,27 +1041,71 @@ export function statementRegisterRows({entries,products,revisions},partyId=undef
     if(!returns.has(e.target_id))returns.set(e.target_id,[]);
     returns.get(e.target_id).push(e);
   }
-  for(const sale of entries){
-    if(sale.kind!=="sale"||sale.state!=="posted")continue;
-    if(partyId!==undefined&&(!partyId||sale.party_id!==partyId))continue;
+  function read(sale){
     const last=latest.get(sale.id),sku=skus.get(sale.sku_id);
-    if(sale.reversal_id&&!last)continue;
+    if(sale.reversal_id&&!last)return;
     const linked=returns.get(sale.id)||[];
     if(!sale.reversal_id&&!validStatementSources([sale,...linked],index)){
       // Keep the source searchable without exposing unverified totals or return lines.
       const sheet={blocked:true,party:sale.party,rows:[],lines:[],subtotal:null,tax:null};
       const search=[sale.reference,sale.party_code,sale.party,sku?.name,sku?.code,...linked.map(e=>e.reference)].join(" ").toLowerCase();
-      result.push({sale,last,sheet,state:"확인 필요",search});
-      continue;
+      return {sale,last,sheet,state:"확인 필요",search};
     }
     const sheet=statementSheet(sale,sku,linked,sale.reversal_id?last:null);
     const state=sheet.canceled?"취소 · 보관본":!last?"미보관":
       matchesRevision(sheet,sku,last.document)?"보관 일치":"보관 후 변경";
     const search=[sale.reference,sale.party_code,sale.party,sku?.name,sku?.code,last?.document.party,sheet.charge,
       ...sheet.lines.map(l=>l.reference)].join(" ").toLowerCase();
-    result.push({sale,last,sheet,state,search});
+    return {sale,last,sheet,state,search};
+  }
+  return {index,latest,read};
+}
+
+export function statementRegisterRows(finance,partyId=undefined){
+  const {read}=statementReader(finance),result=[];
+  for(const sale of finance.entries){
+    if(sale.kind!=="sale"||sale.state!=="posted")continue;
+    if(partyId!==undefined&&(!partyId||sale.party_id!==partyId))continue;
+    const row=read(sale);
+    if(row)result.push(row);
   }
   return result.sort((a,b)=>b.sale.price_order-a.sale.price_order);
+}
+
+// One reader per ledger snapshot. An individual archive says nothing about
+// a grouped document, a print action or delivery to the customer.
+export function statementStatusLookup(finance){
+  let reader;
+  return row=>{
+    if(!row||row.state!=="posted"||!["sale","sale_return"].includes(row.kind))return;
+    const unknown={label:"확인 필요"};
+    if(!Array.isArray(finance.revisions))return unknown;
+    reader??=statementReader(finance);
+    const entry=reader.index.get(row.id);
+    if(!entry||entry.kind!==row.kind||entry.party_id!==row.party_id)return unknown;
+    const returned=entry.kind==="sale_return";
+    const sale=returned?reader.index.get(entry.target_id):entry;
+    if(sale?.kind!=="sale"||sale.state!=="posted"||!sale.party_id||
+        sale.party_id!==entry.party_id||sale.party_code!==entry.party_code||sale.sku_id!==entry.sku_id||
+        returned&&(entry.target!=null&&entry.target!==sale.reference||entry.balju_order&&entry.balju_order!==sale.balju_order||
+          entry.balju_line&&entry.balju_line!==sale.balju_line))return unknown;
+    const last=reader.latest.get(sale.id),lines=last?.document?.lines;
+    if(last&&(!Number.isSafeInteger(last.revision)||last.revision<1||!Array.isArray(lines)||
+        lines[0]?.id!==sale.id||lines[0]?.kind!=="sale"||lines.slice(1).some(e=>e?.kind!=="sale_return")||
+        lines.some(e=>!e.id||!Number.isSafeInteger(e.tax)||!Number.isSafeInteger(e.gross))||
+        new Set(lines.map(e=>e.id)).size!==lines.length))return unknown;
+    const state=reader.read(sale)?.state??"취소 · 미보관";
+    if(state===unknown.label)return unknown;
+    const prefix=returned?"원매출 ":sale.voucher_ref?"선택 품목 ":"";
+    let note=prefix+(last?last.revision+"차 ":"")+state;
+    if(returned&&last){
+      const included=lines.some(e=>e.id===entry.id);
+      const kind=statementKind(statementCharge(sale),entry.kind,"반입");
+      if(entry.reversal_id)note+=" · 취소된 "+kind+(included?" 포함":" 제외");
+      else note+=" · "+kind+(included?" 포함":" 미반영");
+    }
+    return {label:note,sale,last};
+  };
 }
 
 // Compare only the last per-sale snapshot. Grouped documents and external
@@ -1126,7 +1171,7 @@ export function statementComparisonRows({entries,products,revisions}){
       const live=active?comparisonLine(entry,entry.party,skus.get(entry.sku_id),incomplete,issue?"":statementCharge(sale)):null;
       if(!live&&!saved)continue;
       const reasons=!live?[entry?.reversal_id?"전표 취소":"전표 없음"]:
-        !saved?[!revision?"미보관":live.kind==="sale_return"?"반입 미반영":"보관 행 없음"]:
+        !saved?[!revision?"미보관":live.kind==="sale_return"?statementKind(live.charge,live.kind,"반입")+" 미반영":"보관 행 없음"]:
         comparisonReasons(live,saved);
       if(issue)reasons.push("원매출·반입 "+issue+" 확인 필요");
       const search=[sale?.reference,sale?.party_code,sale?.balju_order,sale?.balju_line,

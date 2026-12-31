@@ -6618,7 +6618,7 @@ export function journalEntryIndex({entries,activity}){
   return posted.size||reversed.size?null:index;
 }
 
-export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,readParty,history,openPlan,enterTrade,openMemos,reviewMoves,privateItem,journalCopyBook,compareStatements,sourceStock}={}){
+export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,statementStatus,openArchive,readParty,history,openPlan,enterTrade,openMemos,reviewMoves,privateItem,journalCopyBook,compareStatements,sourceStock}={}){
   const area=$("daybook");
   const previousTop=ledgerSelectionTop($("dayList"));
   let previousChecks=journalChecks.get($("dayList"));
@@ -6932,6 +6932,11 @@ export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,
         };
       }
     }
+    const archive=statementStatus?.(row);
+    if($("dayStatement")&&openArchive&&archive?.last){
+      const subject=row.kind==="sale_return"?"원매출":row.voucher_ref?"선택 품목":"명세서";
+      add(subject+" 최근 보관본 · "+archive.last.revision+"차",()=>openArchive(archive));
+    }
     if($("dayStatement")&&statements&&row.factor===1&&!row.reversal_id&&["sale","sale_return"].includes(row.kind)){
       add(row.voucher_ref?"선택 품목 명세서":"거래명세서",()=>statements(db,[row]));
       const voucherRows=statementVoucherRows(source,row);
@@ -7010,6 +7015,7 @@ export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,
     const noteHit=journalNoteHit(r,v.query,r&&v.query?journalSearchFields(r,products,currentSpecs,columns):[]);
     const allocationStock=r?.settlement_group&&sourceStock?.(entries.get(r.target_id),r);
     const info=r?.originInfo||slipOrigin(r,entries,freight),detail=r?.creditCharge||orderDetail(info);
+    const archive=statementStatus?.(r);
     const adjustment=r?.sku_id?bookingAdjustment(r,true):"";
     $("dayItems").innerHTML=`<table>${slipLineTable(r,product,voucher,products,{detailDb:db,charge:info.charge})}</table>
       ${detail?`<div class="dayNoteHit" data-order-detail data-internal-note>${esc(detail)}</div>`:""}
@@ -7020,7 +7026,7 @@ export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,
       ${r?.movementLine?`<div class="dayNoteHit">${r.kind==="sale"?"출고":"회수"} · 물류행 ${esc(r.movementLine)}</div>`:""}
       ${noteHit?`<div class="dayNoteHit" data-internal-note>내부용 · ${esc(noteHit)}</div>`:""}
       <div class="lineTotal">${r?esc(voucherNumber(r))+"　"+tradeLabel(r.kind,kinds[r.kind])+(r.factor<0?" 취소":"")+"　":" "}
-      ${voucher?"선택 품목 "+esc(product?.code)+" · 전표 합계 "+amountHTML(sign*voucher.gross,true):""}<span data-slip-display></span>
+      ${voucher?"선택 품목 "+esc(product?.code)+" · 전표 합계 "+amountHTML(sign*voucher.gross,true):""}${archive?`<span data-internal-note data-statement-status title="매출 한 행의 최신 보관본 기준 · 합산 명세서와 발송 여부 제외">개별 명세서 · ${esc(archive.label)}</span>`:""}<span data-slip-display></span>
       ${currentList?.displayLines&&r.settlement_group?`결제 합계 ${amountHTML(sign*BigInt(currentList.gross),true)}
         <select id="dayAllocation" aria-label="품목별 결제 내역">${lines.map(e=>`<option value="${esc(e.id)}" ${e.id===r.id?"selected":""}>${esc(allocationLabel(e,entries,products))}</option>`).join("")}</select>`:""}
       ${r?.party_id?`<button data-party-info="${esc(r.party_id)}">거래처 정보</button>`:""}

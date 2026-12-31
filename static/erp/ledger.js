@@ -9,7 +9,7 @@ import {batchLimitAlert,bindSearchInput,bindLookupSteps,journalRowStep,journalMe
 import {downloadStockSheet as downloadSheet,orderMatches,orderStatus,orderStateMarkup,orderReturnLimit,saleOrderRows,saleOrderSearchFields,movementMeasure} from "./stock.js";
 import {internalSearchValues,journalEntryIndex,showJournalRetry,tradeDirection,bindTradeNumbers,tradeNumber,tradeNumberKey,bindColumns,columnRow,matchesColumns,itemReport,journalPrint,manualPrintRows,statementVoucherRows,periodCashReport,findJournalDate,findLedgerRow,ledgerMatcher,searchMode,inOutStatus,bookLabel,categoryKind,categoryLabel,voucherCategories,voucherLabels,chooseCategories,reportCategoryFilter,slipLineTable,slipQuantities,bindSlipDisplay,markOutsideLine,appliedPrivateName,priorityText,proofText,internalMarks,slipMemoCell,showSlipMemo,voucherDetails,selectedReturn,voucherNumber,printedVoucherNumber,plannedTrade,voucherListRows,rowLines,matchingSlipLine,rowContains,listMemo} from "./desktop.js";
 import {activeClosingPeriods,validClosingPeriods,openClosing} from "./closing.js";
-import {statement,statementRegister,journalStatementRows,journalStatements,journalArchive,showTradePeriod} from "./reports.js";
+import {statement,statementStatusLookup,statementRegister,journalStatementRows,journalStatements,journalArchive,showTradePeriod} from "./reports.js";
 import {profitReport} from "./profit.js";
 import {documents} from "./documents.js";
 import {baljuUI} from "./balju.js";
@@ -18814,7 +18814,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       syncRepeatButtons(repeat,save);
     }
   }
-  let db, mode, view, entries, all, rows, selected, writing, books, payload, products, skuCodes, batch, dueEditor;
+  let db, mode, view, entries, statementStatus, all, rows, selected, writing, books, payload, products, skuCodes, batch, dueEditor;
   let currentSpecs,searchSpecs;
   let taxFreeItems;
   let listRows=[];
@@ -18899,6 +18899,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     sourceStock=voucherStockLabels(db);
     movementById=new Map((db.fulfilment||[]).map(m=>[m.action_id,m]));
     entries=index||new Map(db.finance.entries.map(e=>[e.id,e]));
+    statementStatus=statementStatusLookup(db.finance);
     freight=dispatchFreightIndex(db.finance.entries);
     returnReference=returnReferenceLookup(entries,db.finance.activity);
     creditBalances=returnCreditBalances(entries);
@@ -19345,6 +19346,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       ["이전 단가",r.sku_id&&trades.includes(r.kind)],
       ["전용품목",r.private_basis&&!appliedPrivateName(r)&&"초안 작성 시 전용 수량·단가 적용"],
       ["거래일",r.trade_date],["적요",r.memo],["거래범주",voucherLabels(r)],["거래처",r.party&&r.party+" · "+r.party_code],["장부",r.book],
+      ["개별 명세서",!isCash()&&statementStatus(r)?.label],
       ["선택 행 반영",!view.drafts&&(isCash()?cashRowEffect(r):partyRowEffect(r))],
       ["원전표",r.target],["입력자","#"+r.author],["확정자",r.reviewer&&"#"+r.reviewer],
       [r.kind.endsWith("_return")||r.factor===-1?"원금액 계산":"공급가 계산",!r.book_id&&!r.credit_source_id&&
