@@ -11547,6 +11547,12 @@ export function memoNeedsItemReview(row,product){
   return !!basis&&basis.body===row.memo&&previousItemMemo(row.memo,basis.name,product?.name);
 }
 
+export function manualMemoReviewAction(line,product,index){
+  if(!memoNeedsItemReview(line,product))return "";
+  return `<button type="button" data-internal-note data-preview-old-memo="${index}">
+    <strong class="lineConflict">${index+1}번 이전 품목명 확인 · ${line.memoLocked?"적요 고정 해제 버튼으로 이동":"품목 적요 수정"}</strong></button>`;
+}
+
 export function previousItemMemo(value,oldName,newName){
   const old=oldName?.trim(),current=newName?.trim(),text=value.trimStart();
   return !!(old&&current&&old!==current&&text.startsWith(old)&&!text.startsWith(current));
@@ -15892,6 +15898,10 @@ function bindSourceTotal(form,source,exempt){
   };
 }
 
+function reviewTargetLabel(target,first){
+  return target==="supply"?(first+1)+"번째 품목 공급가":target==="total"?"원본 총액":"원본 세액";
+}
+
 // A correct gross total can hide offsetting errors in the individual supplies.
 // All references belong to this editor only and stay out of ledger data.
 export function compareDraftAmounts(value,rows,taxValue=""){
@@ -16074,7 +16084,7 @@ function bindTotalCheck(form,batch,focusSlipField,taxFreeItems,terms){
     entry.hidden=!entryField||f[entryField].disabled||f[entryField].readOnly;
     if(!entry.hidden)entry.textContent=(first>=0?(first+1)+"번째 품목 ":"입력 ")+(entryField==="tax"?"세액":"단가")+" 다시 보기";
     if(!target)return true;
-    jump.textContent=(target==="supply"?(first+1)+"번째 품목 공급가":target==="total"?"원본 총액":"원본 세액")+" 확인하기";
+    jump.textContent=reviewTargetLabel(target,first)+" 확인하기";
     if(!focusIssue)return false;
     // A review jump can switch items before the pending memo blur opens its lookup.
     if(batch&&!batch.canLeaveManualLine())return false;
@@ -17464,6 +17474,14 @@ function showVoucherHistory(db,partyId,side,product,{fromLedger=false,returnEntr
     returnEntry,recoveryInfo,voucherParty,side,tradeBasis,lineContext},product);
 }
 
+// Display the first item in the current voucher order. Never replace the entered memos.
+export function quickVoucherSummary(items,cash=false){
+  if(!items.length)return "";
+  const first=items[0].name?.trim()||items[0].code?.trim()||"품목 확인 필요";
+  const label=first+(items.length>1?" 외 "+(items.length-1)+"건":"");
+  return `<p data-internal-note>대표 적요 · 검토용　<strong data-preview-summary${cash?" data-cash-items":""}>${esc(label)}</strong></p>`;
+}
+
 export function manualPreviewPayment(kind,single,method,plan,book){
   if(!method)return "";
   if(!single)return "결제는 전표별로 등록합니다.";
@@ -17523,8 +17541,12 @@ export function previewReferenceCheck(lines,total,vat){
   const checked=result.matched+problems.length;
   if(checked)summary.push("품목별 공급가 "+lines.length+"건 중 "+checked+"건 대조 · "+result.matched+"건 일치");
   if(problems.length)summary.push("공급가 확인 · "+problems.join(", ")+"번 품목");
-  summary.push(reviewRoundingNote(result,lines));
-  return {text:summary.filter(Boolean).join(" · "),notes,target:result.target};
+  const rounding=reviewRoundingNote(result,lines);
+  summary.push(rounding);
+  const {target,first}=result;
+  const basis=rounding?"반올림 "+(result.total.difference>0n?"+":"")+money(result.total.difference)+"원":"입력 합계 기준";
+  const cashNotice=target?basis+" · "+reviewTargetLabel(target,first)+" 확인 필요":"";
+  return {text:summary.filter(Boolean).join(" · "),notes,target,cashNotice};
 }
 
 // Local calculation only. A short payment cannot create a credit or a receipt.
@@ -17624,7 +17646,7 @@ function previewManualLines(items,heading,caption,conflict,form,categories,catal
       money(qty)+esc(unit||"")+" × "+amountHTML(price,true)+" · 공급가 "+amountHTML(amount,true)+" · 세액 "+amountHTML(vat,true);
     return `<button type="button" data-edit="${i}"><span><strong>${i+1}. ${esc(name||"품목 미선택")}</strong> ${esc(code)}
       ${spec?"<br>"+manualSpecLabel(spec):""}
-      ${line.memo.trim()?"<br>적요 · "+esc(line.memo.trim()):""}
+      ${line.memo.trim()?"<br>품목 적요 · "+esc(line.memo.trim()):""}
       ${line.itemNote?`<small data-internal-note data-preview-item-note><br>품목 비고 · 내부용 · ${esc(line.itemNote)}</small>`:""}
       ${manualMemoSummary(line)}
       <br>${detail}${taxFree?" · 면세 품목":""}${stockLabel?"<br>"+esc(stockLabel):""}
@@ -17638,15 +17660,17 @@ function previewManualLines(items,heading,caption,conflict,form,categories,catal
       ${stockWarning?'<br><strong class="lineConflict">'+esc(stockWarning)+'</strong>':""}
       ${warning?"<br>"+esc(warning):""}</span>
       <strong>${issue?"입력 중":amountHTML(amount+vat,true)}</strong></button>
+      ${manualMemoReviewAction(line,catalog.get(line.sku),i)}
       ${kitLines?.length?`<details class="priceNote" data-line-kit="${i}"><summary>${i+1}. ${esc(code)} · 세트 구성품별 소요량</summary>
         <small>${kitLines.map(text=>esc(text)).join("<br>")}</small></details>`:""}`;
   }).join("");
   const totals=manualReviewTotals(readyRows);
   const complete=completed.length,quantities=manualQuantityReview(completed,catalog,kind);
   const dateIssue=entryDateWarning(date.validity,date.max)||date.validationMessage;
-  const cash=payment&&payment===planBook&&paymentMethod.value==="cash"&&planBook.value&&
-    !dateIssue&&!conflict&&complete===items.length&&quick;
+  const ready=quick&&single&&items.length&&!dateIssue&&!conflict&&complete===items.length;
+  const cash=ready&&payment&&payment===planBook&&paymentMethod.value==="cash"&&planBook.value;
   const taxTotals=taxReview&&quickTaxReview(readyRows);
+  const description=check?.target?"quickCashReference quickChangeResult":"quickChangeResult";
   modal.innerHTML=`<h2>${heading}</h2><p>${esc(caption)}</p>
     <p>내부 검토용 · 미저장 · 발행 및 전송 없음</p>
     ${payment?`<button type="button" data-review-payment>${payment===planBook?"결제장부 확인":"결제방법 확인"}</button>`:""}
@@ -17665,22 +17689,24 @@ function previewManualLines(items,heading,caption,conflict,form,categories,catal
       <button type="button" data-preview-mode="tax" aria-keyshortcuts="F5" aria-pressed="false">세액 검산 (F5)</button>
     </div>`:""}
     <div class="pickerList">${rows}</div>
+    ${ready?quickVoucherSummary(items,cash):""}
     <p data-preview-totals>${complete===items.length?complete+"건":items.length+"건 중 입력 완료 "+complete+"건만 합산"} · ${totals.html}</p>
     ${taxReview?`<div data-tax-summary data-internal-note>
       ${complete===items.length?"품목별 세액 합계":complete+"건만 검산 · 입력 중인 품목 제외"}
       ${taxTotals?.exempt?" · 면세 공급가 "+amountHTML(taxTotals.exempt,true):""}
       <span data-tax-figures>${complete?quickTaxFigures(taxTotals):"입력 완료된 품목이 없습니다."}</span></div>`:""}
     ${cash?`<div data-cash-change>
-      <small data-cash-items>${esc(items[0].name||items[0].code||"품목 확인 필요")}${items.length>1?" 외 "+(items.length-1)+"건":""}</small>
       <label>${kind==="sale"?"받은 현금":"건넨 현금"}
-      <input data-tender type="text" inputmode="numeric" autocomplete="off" placeholder="원" aria-describedby="quickChangeResult"></label>
+      <input data-tender type="text" inputmode="numeric" autocomplete="off" placeholder="원" aria-describedby="${description}"></label>
       <details>
         <summary>거스름돈 조정 · 복합 결제 검산</summary>
-        <label>거스름돈<input data-change-input type="text" inputmode="numeric" autocomplete="off" placeholder="자동" aria-describedby="quickChangeResult"></label>
-        <label>카드 금액<input data-card-input type="text" inputmode="numeric" autocomplete="off" placeholder="0원" aria-describedby="quickChangeResult"></label>
+        <label>거스름돈<input data-change-input type="text" inputmode="numeric" autocomplete="off" placeholder="자동" aria-describedby="${description}"></label>
+        <label>카드 금액<input data-card-input type="text" inputmode="numeric" autocomplete="off" placeholder="0원" aria-describedby="${description}"></label>
         <button type="button" data-fill-card disabled>잔액을 카드로 검산</button>
         <small>현금 수정 시 두 칸 초기화 · 거스름돈 수정 시 카드 초기화</small>
       </details>
+      ${check?.target?`<button type="button" id="quickCashReference" data-cash-reference>
+        ${esc(check.cashNotice)}</button>`:""}
       <output id="quickChangeResult" data-change-result aria-live="polite"></output>
       <small>검산값은 저장되지 않습니다. 전표는 전액 현금 예정입니다.</small></div>`:""}
     ${quantities?`<p data-preview-quantity>입력 완료 기준 · ${esc(quantities)}</p>`:""}
@@ -17753,13 +17779,14 @@ function previewManualLines(items,heading,caption,conflict,form,categories,catal
     if(button.dataset.previewMode)return showMode(button.dataset.previewMode);
     modal.close();
     if(button.hasAttribute("data-review-payment"))payment?.focus();
-    if(button.hasAttribute("data-review-reference"))form.querySelector("[data-review-amount]")?.click();
+    if(button.matches("[data-review-reference],[data-cash-reference]"))form.querySelector("[data-review-amount]")?.click();
     if(button.hasAttribute("data-review-date"))date.focus();
     if(button.hasAttribute("data-review-category"))(pending?lookup:slipCategory).focus();
     if(button.hasAttribute("data-review-note"))slipNote.focus();
     if(button.hasAttribute("data-review-priority"))slipPriority.focus();
     if(button.hasAttribute("data-review-proof"))noProof.focus();
     if(button.hasAttribute("data-edit"))edit(Number(button.dataset.edit));
+    if(button.hasAttribute("data-preview-old-memo"))edit(Number(button.dataset.previewOldMemo),true);
   };
   modal.onclose=()=>modal.remove();
   document.body.append(modal);
@@ -18490,8 +18517,9 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,{i
     const payment=manualPreviewPayment(f.kind.value,combined,f.paymentMethod?.value,payload.duePlan,book);
     const caption=[f.date.value,f.party.selectedOptions[0]?.text,f.reference.value,
       combined?"한 전표":"품목별 분리",payment].filter(Boolean).join(" · ");
-    previewManualLines(items,heading,caption,voucherConflict(lines,combined,f.kind.value,stockById),form,db.finance.slipCategories,catalog,f.kind.value,stockById,db.componentRecipes,combined,index=>{
+    previewManualLines(items,heading,caption,voucherConflict(lines,combined,f.kind.value,stockById),form,db.finance.slipCategories,catalog,f.kind.value,stockById,db.componentRecipes,combined,(index,reviewMemo)=>{
       if(!preview.isConnected||save.disabled)return;
+      if(reviewMemo)return focusLineMemo(index);
       const row=lines[index];
       const issue=lineIssue(row);
       const field=issue?f[issue.field]:quantityReminder(row)?f.qty:reviewPrice(row)?f.price:changedTaxBasis(row)||hasExemptTax(row)?f.tax:
@@ -18529,6 +18557,15 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,{i
       list.scrollIntoView({block:"nearest"});
     });
   };
+  function focusLineMemo(index){
+    if(!lines[index])return;
+    if(index!==current)edit(index);
+    if(f.memo.readOnly)$("lockDescription").focus();
+    else{
+      f.memo.focus();
+      f.memo.select();
+    }
+  }
   list.onclick=e=>{
     if(e.target.closest("[data-row-actions]"))return manualRowActions(e.target.closest(".manualLine"));
     const price=e.target.closest("button[data-line-price]");
@@ -18547,16 +18584,7 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,{i
         f.manualStock.focus();
         return;
       }
-      if(review.hasAttribute("data-review-memo")){
-        if(!lines[index])return;
-        if(index!==current)edit(index);
-        if(f.memo.readOnly)$("lockDescription").focus();
-        else{
-          f.memo.focus();
-          f.memo.select();
-        }
-        return;
-      }
+      if(review.hasAttribute("data-review-memo"))return focusLineMemo(index);
       if(source){
         if(!lines[index])return;
         if(index!==current)edit(index);

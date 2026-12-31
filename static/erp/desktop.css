@@ -2348,7 +2348,8 @@ body:has(#moneyDialog[open] #moneyClose[aria-keyshortcuts],#slipMemos[open] form
 #manualPreview [data-cash-change]{display:grid;gap:6px;padding:10px 12px}
 #manualPreview [data-cash-change] label{display:grid;grid-template-columns:90px minmax(0,1fr);align-items:center;margin:0}
 #manualPreview [data-cash-change] summary{color:#616c55;cursor:pointer}
-#manualPreview [data-cash-items]{min-width:0;overflow-wrap:anywhere}
+#manualPreview [data-preview-summary]{overflow-wrap:anywhere}
+#manualPreview [data-cash-reference]{color:var(--alert);white-space:normal;min-height:34px}
 #manualPreview [data-cash-change] details label{margin:5px 0}
 #manualPreview [data-fill-card]{width:100%;white-space:normal;min-height:34px;margin-bottom:4px}
 #manualPreview [data-cash-change] input[aria-invalid=true]{border-color:#a6563c}

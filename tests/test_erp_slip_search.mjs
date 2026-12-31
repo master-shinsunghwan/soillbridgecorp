@@ -29,7 +29,7 @@ import {slipOpeningStocks,slipOpeningLines} from "../static/erp/desktop.js";
   console.log("PASS item search opening quantities require the exact product, warehouse, unit and viewer");
 }
 
-import {manualMemoSummary,manualActionDetail,manualPreviewCategories,manualPreviewMarks,manualPreviewNote,manualPreviewPayment,manualListShortcut,hasQuickItemInput,quickItemShortcut,quickItemHint,quickItemQuery,quickCashChange,quickCashSplit,manualLineBlocker,manualAppendInvalid} from "../static/erp/ledger.js";
+import {manualMemoSummary,manualActionDetail,manualPreviewCategories,manualPreviewMarks,manualPreviewNote,manualPreviewPayment,quickVoucherSummary,manualListShortcut,hasQuickItemInput,quickItemShortcut,quickItemHint,quickItemQuery,quickCashChange,quickCashSplit,manualLineBlocker,manualAppendInvalid} from "../static/erp/ledger.js";
 import {historyStockDetails,journalEntryIndex,checkedPartyBalances,ledgerSelectionTop,alignLedgerSelection} from "../static/erp/desktop.js";
 {
   const media=globalThis.matchMedia,style=globalThis.getComputedStyle;
@@ -1997,6 +1997,14 @@ import {manualReviewTotals,quickTaxReview,quickCardRemainder,manualLineBreakdown
   assert.equal(manualPreviewPayment("sale",false,"cash",plan,book),"결제는 전표별로 등록합니다.");
   assert.equal(manualPreviewPayment("sale",true,undefined,plan,book),"");
   console.log("PASS manual preview limits draft payment to current method without notes or book balances");
+  const pan={name:"팬 <28> & 30",code:"P",line:{memo:"내부 메모"}},pot={name:"냄비",code:"K"};
+  assert.equal(quickVoucherSummary([]),"");
+  assert.match(quickVoucherSummary([pan]),/data-preview-summary>팬 &lt;28&gt; &amp; 30<\/strong>/);
+  assert.match(quickVoucherSummary([pot,pan,pan],true),/data-preview-summary data-cash-items>냄비 외 2건</);
+  assert.match(quickVoucherSummary([{name:" ",code:"K"},pan]),/>K 외 1건</);
+  assert.doesNotMatch(quickVoucherSummary([pan,pot]),/data-cash-items|내부 메모|냄비/);
+  assert.equal(pan.line.memo,"내부 메모");
+  console.log("PASS quick voucher preview separates representative item from line memos in current row order");
   const categories=[
     {id:"a",category:"c",kind:"memo",name:"배송",note:"메모 비공개"},
     {id:"b",category:"d",kind:"budget",name:"배송"},
@@ -3846,13 +3854,18 @@ console.log("PASS batch reference provenance requires the original rate and matc
   }
   console.log("PASS integer-won calculator retains exact fractions and rejects unsafe or incomplete input");
 }
-import {previousItemMemo,memoNeedsItemReview} from "../static/erp/ledger.js";
+import {previousItemMemo,memoNeedsItemReview,manualMemoReviewAction} from "../static/erp/ledger.js";
 {
   const row={memo:"팬 별도 포장",itemMemoBasis:{name:"팬",body:"팬 별도 포장"}};
   assert.equal(memoNeedsItemReview(row,{name:"뚜껑"}),true);
   assert.equal(memoNeedsItemReview(row,{name:"팬"}),false);
   assert.equal(memoNeedsItemReview({...row,memo:"팬과 함께 포장"},{name:"뚜껑"}),false);
   assert.equal(memoNeedsItemReview(row,undefined),false);
+  assert.match(manualMemoReviewAction(row,{name:"뚜껑"},1),/data-preview-old-memo="1".*2번 이전 품목명 확인 · 품목 적요 수정/s);
+  assert.match(manualMemoReviewAction({...row,memoLocked:true},{name:"뚜껑"},0),/적요 고정 해제 버튼으로 이동/);
+  assert.equal(manualMemoReviewAction(row,{name:"팬"},1),"");
+  assert.equal(manualMemoReviewAction({...row,memo:"확인"},{name:"뚜껑"},1),"");
+  console.log("PASS retained product memos offer correction or focus the lock without changing the memo");
 }
 assert.equal(previousItemMemo(" 팬 28cm 별도 포장","팬 28cm","뚜껑"),true);
 assert.equal(previousItemMemo("팬 28cm","팬","팬 28cm"),false);
@@ -6657,11 +6670,14 @@ import {originalRoundingNote,calculatedAmountReview,compareDraftAmounts,slipDiff
   assert.equal(previewReferenceCheck([a,b],"",""),null);
   const comparison=previewReferenceCheck([{...a,supplyReview:"2,960"},{...b,supplyReview:"3004"}],"6560","596");
   assert.equal(comparison.target,"supply");
+  assert.equal(comparison.cashNotice,"입력 합계 기준 · 1번째 품목 공급가 확인 필요");
+  assert.match(previewReferenceCheck([a,{...b,supplyReview:"3004"}],"","").cashNotice,/2번째 품목 공급가/);
   assert.match(comparison.text,/합계 일치.*세액 일치.*공급가 확인 · 1, 2번 품목/);
   assert.deepEqual(comparison.notes,["원본 2,960원 · 공급가 1원 초과","원본 3,004원 · 공급가 1원 부족"]);
   const partial=previewReferenceCheck([a,{...b,supplyReview:"3003"}],"","");
   assert.match(partial.text,/2건 중 1건 대조 · 1건 일치/);
   assert.equal(partial.target,"");
+  assert.equal(partial.cashNotice,"");
   assert.deepEqual(partial.notes,["",""]);
   assert.equal(previewReferenceCheck([a,b],"6561","596").target,"total");
   assert.equal(previewReferenceCheck([a,b],"6560","597").target,"vat");
@@ -6745,11 +6761,14 @@ import {originalRoundingNote,calculatedAmountReview,compareDraftAmounts,slipDiff
   const explain=(rows,total="6519",vat="597")=>previewReferenceCheck(rows,total,vat);
   for(const rows of [[up,down],[down,up]]){
     const check=explain(rows);
+    assert.equal(check.cashNotice,"반올림 +1원 · 원본 총액 확인 필요");
     assert.ok(check.text.includes("원본 총액과 세액은 반올림 전 합계와 같습니다. 품목별 10원 반올림 2건 · 세액 조정 합계 +1원"));
     assert.equal(check.target,"total");
     assert.deepEqual(check.notes,["",""]);
   }
   const exact={sku:"C",qty:"2",price:"1500",supplyReview:"3000",tax:"300"};
+  assert.equal(explain([down,exact],"6562","601").cashNotice,"반올림 -2원 · 원본 총액 확인 필요");
+  assert.doesNotMatch(explain([up,{...down,supplyReview:""}]).cashNotice,/반올림/);
   assert.match(explain([down,exact],"6562","601").text,/반올림 1건 · 세액 조정 합계 -2원/);
   for(const diff of [{sku:""},{tax:""},{taxFree:true},{supplyReview:""},{supplyReview:"2960"},
     {adjustment:null},{adjustment:{error:"금액 확인"}},{adjustment:{...up.adjustment,before:3256}},
