@@ -2974,11 +2974,26 @@ class Inventory(unittest.TestCase):
         key = str(uuid4())
         fields = dict(kind="sale", party=self.part, sku=sku, qty=2, price=3250, tax=0,
                       memo="원본", date="2026-02-02", quickEntry=True, reference=key)
-        with self.assertRaises(erp.Invalid):
-            self.write("draft", taxFreeBasis=False, **fields)
-        self.write("draft", request=key, **fields)
+        regular = {k: v for k, v in fields.items() if k != "quickEntry"}
+        with self.assertRaisesRegex(erp.Invalid, "과세 구분"):
+            self.write("draft", taxFreeBasis=False, **regular)
+        with self.assertRaisesRegex(erp.Invalid, "과세 구분"):
+            self.write("draft", taxFreeBasis=False, extraItems=[], **fields)
+        for wrong in (True, 0, None, "false"):
+            with self.assertRaisesRegex(erp.Invalid, "과세 구분"):
+                self.write("draft", taxFreeBasis=wrong, **fields)
+        self.write("draft", request=key, taxFreeBasis=False, **fields)
         for revision, exempt in enumerate((True, False)):
             self.write("item_profile", **profile, revision=revision, taxFree=exempt)
+            fresh = dict(fields, reference=str(uuid4()), kind="purchase")
+            with self.assertRaisesRegex(erp.Invalid, "과세 구분"):
+                self.write("draft", taxFreeBasis=not exempt, **fresh)
+            if exempt:
+                with self.assertRaisesRegex(erp.Invalid, "면세"):
+                    self.write("draft", taxFreeBasis=True, **dict(fresh, tax=650))
+                with self.assertRaisesRegex(erp.Invalid, "10원"):
+                    self.write("draft", taxFreeBasis=True, **dict(fresh, price=3251))
+            self.write("draft", taxFreeBasis=exempt, **fresh)
             update = dict(fields, replacesQuick=key, memo="수정 "+str(revision))
             for wrong in (not exempt, int(exempt), None, "false"):
                 with self.assertRaisesRegex(erp.Invalid, "과세 구분"):

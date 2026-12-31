@@ -24255,6 +24255,16 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       }
     }
     if(checkTotal&&!checkTotal(true))return;
+    // Send the same catalog status used to round this single quick line, including an explicit false.
+    if(data.op==="draft"&&data.quickEntry&&trades.includes(data.kind)&&data.sku&&!data.extraItems&&
+        !data.movement&&!data.target&&!data.costType&&db.permissions.includes("erp_view")&&Array.isArray(db.itemProfiles)){
+      data.taxFreeBasis=taxFreeItems.has(data.sku);
+      if(data.taxFreeBasis&&Number(data.tax)>0){
+        $("moneyError").textContent="면세 품목입니다. 품목대장의 면세 표시와 입력 세액을 확인하세요.";
+        focusSlipField(form.elements.tax);
+        return;
+      }
+    }
     if(data.op==="draft"&&form.elements.planBook){
       if(data.paymentMethod&&data.paymentMethod!=="credit")
         data.paymentPlan={method:data.paymentMethod,book:data.planBook};

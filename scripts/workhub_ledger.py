@@ -1859,6 +1859,21 @@ def editable_quick(row, source):
                 - {"autoReference", "manualStock", "costType"})
 
 
+def check_quick_tax(db, sku, data):
+    # save_item_profile locks this same SKU for updates. Read the current
+    # profile after acquiring the lock, even if the total is already rounded.
+    get(db, "SELECT id FROM erp.sku WHERE id=%s FOR UPDATE", (sku,))
+    exempt = product_tax_exempt(db, sku)
+    # Old clients have no profile to compare. Never treat 0/1 or a missing value as a reviewed boolean.
+    if "taxFreeBasis" in data and data["taxFreeBasis"] is not exempt:
+        raise Invalid("품목의 과세 구분이 변경되었습니다. 다시 조회하고 면세 여부를 확인하세요.")
+    if exempt:
+        if money(data, "tax"):
+            raise Invalid("면세 품목입니다. 다시 조회하고 세액을 확인하세요.")
+        if number(data) * money(data, "price", 1) % 10:
+            raise Invalid("면세 품목의 공급가액이 10원 단위인지 확인하세요.")
+
+
 def revise_quick(db, uid, data):
     # A new action ID doubles as the old draft's decision ID. Both changes
     # commit together, so concurrent posts, edits and retries cannot fork it.
@@ -1884,18 +1899,7 @@ def revise_quick(db, uid, data):
         raise Invalid("거래처·품목·장부와 거래 조건은 원래 초안과 같아야 합니다.")
     check_date(db, row, row["trade_date"])
     if trade:
-        # save_item_profile locks this same SKU for updates. Read the current
-        # profile after acquiring the lock, even if the total is already rounded.
-        get(db, "SELECT id FROM erp.sku WHERE id=%s FOR UPDATE", (row["sku_id"],))
-        exempt = product_tax_exempt(db, row["sku_id"])
-        # Old clients have no profile to compare. Never treat 0/1 or a missing value as a reviewed boolean.
-        if "taxFreeBasis" in data and data["taxFreeBasis"] is not exempt:
-            raise Invalid("품목의 과세 구분이 변경되었습니다. 발행내역을 다시 조회하고 면세 여부를 확인하세요.")
-        if exempt:
-            if money(data, "tax"):
-                raise Invalid("면세 품목입니다. 발행내역을 다시 조회하고 세액을 확인하세요.")
-            if number(data) * money(data, "price", 1) % 10:
-                raise Invalid("면세 품목의 공급가액이 10원 단위인지 확인하세요.")
+        check_quick_tax(db, row["sku_id"], data)
     db.execute("UPDATE erp.ledger_entry SET state='discarded',decision_id=%s WHERE id=%s", (uid, previous))
     gross = draft(db, uid, data)
     if (row["gross"] == gross and row["price"] == data["price"]
@@ -1906,8 +1910,10 @@ def revise_quick(db, uid, data):
 
 def apply(db, uid, data, *, stock_allowed=True):
     op = data["op"]
-    if "taxFreeBasis" in data and (op != "draft" or "replacesQuick" not in data or data.get("kind") not in TRADES):
-        raise Invalid("과세 구분 확인은 빠른전표 품목 수정에만 적용합니다.")
+    if "taxFreeBasis" in data and (op != "draft" or data.get("quickEntry") is not True
+            or data.get("kind") not in TRADES or not data.get("sku")
+            or any(k in data for k in ("extraItems", "movement", "target", "manualItem", "groupRequest"))):
+        raise Invalid("과세 구분 확인은 빠른전표 단일 품목에만 적용합니다.")
     # Display provenance only. Never infer quick entry from a reference or a price.
     if "quickEntry" in data and (op != "draft" or data["quickEntry"] is not True
             or data.get("kind") not in TRADES | {"income", "expense", "receipt", "payment", "sale_return", "purchase_return"}
@@ -2029,6 +2035,8 @@ def apply_single(db, uid, data, *, reviewed=None):
         db.execute("INSERT INTO erp.cash_book(id,name,opening_date,opening) VALUES (%s,%s,%s,%s)",
                    (uid, text(data, "name", 40), day(data), money(data, "opening", -MAX_AMOUNT)))
     elif op == "draft":
+        if "taxFreeBasis" in data:
+            check_quick_tax(db, ident(data, "sku"), data)
         draft(db, uid, data)
     else:
         entry = get(db, "SELECT * FROM erp.ledger_entry WHERE id=%s FOR UPDATE", (ident(data, "entry"),))
