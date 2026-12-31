@@ -3945,6 +3945,60 @@ function compactJournalSheet(data,title,scope,total,finance,balanceDay,returns="
     ${balances}</section>`;
 }
 
+// A single posting can have related activity outside the search period.
+export function currentJournalContext(finance,row,detail=true){
+  const index=journalEntryIndex(finance);
+  const entry=index?.get(row.id);
+  if(!entry||entry.state!=="posted"||entry.kind!==row.kind||entry.gross!==row.gross||
+      !finance.activity.some(a=>a.id===entry.id&&a.factor===row.factor&&a.effective_on===row.effective_on))
+    return "원전표 확인 필요";
+  const notes=[];
+  if(row.factor===-1)notes.push("취소분 · 원거래일 "+(entry.trade_date||"확인 필요"));
+  else if(entry.reversal_id)notes.push("취소된 원거래 · 취소일 "+(entry.reversed_on||"확인 필요")+" · 취소 전 금액");
+  if(!detail)return notes.join(" · ");
+  const target=tradeTarget(entry,index,finance.activity);
+  const returned=returnSource(entry,index,finance.activity);
+  const isReturn=["sale_return","purchase_return"].includes(entry.kind);
+  if(target&&(!isReturn||index.get(target.id).sku_id===entry.sku_id))notes.push(target.label);
+  else if(isReturn)notes.push("원전표 확인 필요");
+  if(returned)notes.push(returned.label);
+  if(entry.copy_origin_id){
+    const original=index.get(entry.copy_origin_id);
+    if(original?.state==="posted"&&original.id!==entry.id&&original.reference)
+      notes.push("복사 원본 "+printedVoucherNumber(original)+(original.reversal_id?" (취소)":""));
+  }
+  const origin=slipOrigin(entry,index,entry.freight_key||entry.target_id?
+    dispatchFreightIndex(finance.entries):new Map());
+  if(origin.charge){
+    notes.push(origin.charge);
+    if(!entry.sku_id&&itemKinds.includes(entry.kind)&&Number.isSafeInteger(entry.tax)){
+      const amounts=signedAmounts(entry,tradeDirection(row));
+      notes.push("공급가액 "+fmt(amounts.net)+"원 · 세액 "+fmt(amounts.tax)+"원");
+    }
+  }
+  if(origin.order||origin.line)notes.push(orderDetail(origin));
+  if(!entry.reversal_id&&entry.sku_id&&["sale","purchase"].includes(entry.kind)){
+    let quantity=0;
+    for(const other of finance.entries){
+      if(other.target_id!==entry.id||other.state!=="posted"||other.reversal_id||
+          !["sale_return","purchase_return"].includes(other.kind))continue;
+      if(other.kind!==entry.kind+"_return"||other.party_id!==entry.party_id||other.sku_id!==entry.sku_id||
+          other.price!==entry.price||!Number.isSafeInteger(other.quantity)||other.quantity<1||
+          !Number.isSafeInteger(entry.quantity)||quantity+other.quantity>entry.quantity){
+        quantity=-1;
+        break;
+      }
+      quantity+=other.quantity;
+    }
+    if(quantity<0)notes.push("반품 수량 확인 필요");
+    else if(quantity){
+      const unit=finance.products.find(p=>p.id===entry.sku_id)?.unit||"";
+      notes.push((entry.kind==="sale"?"반입":"반출")+" 확정 "+fmt(quantity)+unit+" · 반품 전 금액");
+    }
+  }
+  return notes.join(" · ");
+}
+
 // Only appearance is remembered. Never carry a row filter across print sessions.
 export function journalPrintFormat(value){
   return {layout:value?.layout==="single"?"single":"list",detail:value?.detail!==false};
@@ -4032,7 +4086,9 @@ export function journalPrint(db,rows,current,{cash=false,cashPeriod=null,cashSea
     </form><div class="sheets"></div>`;
   const form=modal.querySelector("form"),sheets=modal.querySelector(".sheets"),f=form.elements;
   const print=form.querySelector("[type=submit]");
-  const formatKey=!cash&&!manual&&db.actor?"erp.journal.format.v1."+db.actor:null;
+  // Printing a single voucher has its own detail preference, initially on.
+  const formatKey=!cash&&!manual&&db.actor?
+    (currentOnly?"erp.journal.current.v1.":"erp.journal.format.v1.")+db.actor:null;
   const updateItems=formatKey&&!currentOnly?
     bindJournalItemFormat(f,formatKey+(daily?".daily":".period"),daily):null;
   let format=journalPrintFormat();
@@ -4084,7 +4140,13 @@ export function journalPrint(db,rows,current,{cash=false,cashPeriod=null,cashSea
     const direction=q.kind?f.kind.selectedOptions[0].text:"";
     const sorting=custom?"수동순서":(items||f.order.value)?f.order.selectedOptions[0].text:"";
     const scopeNote=[scopeLabel,range,direction,sorting,journalPartialNote(data,settlementHeads)].filter(Boolean).map(esc).join(" · ");
-    const scope=esc(from||"처음")+" ~ "+esc(to||"현재")+"　"+scopeNote+voucherNote+condition;
+    let scope=esc(from||"처음")+" ~ "+esc(to||"현재")+"　"+scopeNote+voucherNote+condition;
+    if(q.scope==="current"&&data.length===1){
+      const note=currentJournalContext(db.finance,data[0].entry,!!q.detail||items);
+      const time=db.asOf?.slice(0,16).replace("T"," ");
+      if(note||time)scope+='<span data-current-context>'+
+        esc([note,time&&"조회 "+time+" 기준"].filter(Boolean).join(" · "))+"</span>";
+    }
     let periodNote="";
     if(periodLabel){
       if(q.scope!=="all"||q.kind||q.layout!=="list"||data.length!==rows.length){
@@ -4172,7 +4234,7 @@ export function journalPrint(db,rows,current,{cash=false,cashPeriod=null,cashSea
           (note?`<tr class="printNote"><td colspan="${headers.length}">${note}</td></tr>`:"")+"</tbody>";
       }).join("");
       const credits=q.total&&!cash?journalCreditTotals(part.map(row=>row.entry)):"";
-      return `<section><h2>${title} · ${q.layout==="single"?"전표":"거래내역서"}</h2>
+      return `<section><h2>${title} · ${q.scope==="current"||q.layout==="single"?"전표":"거래내역서"}</h2>
         <p>${scope}　${journalPrintCount(part)}${position} · 원</p>
         <div><table><thead><tr>${headers.map(h=>"<th>"+h+"</th>").join("")}</tr></thead>${body}</table></div>
         ${q.total?`<p class="printSum">${cash?"입금":"입고입금"} ${amountHTML(plus,true)}　${cash?"출금":"출고출금"} ${amountHTML(minus,true)}${cash?"　증감 "+amountHTML(plus-minus,true):credits?"　"+highlightWon(esc(credits)):""}</p>`:""}

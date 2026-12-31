@@ -2255,6 +2255,8 @@ body:has(#moneyDialog[open] #moneyClose[aria-keyshortcuts],#slipMemos[open] form
 #tradePreview.journalPrint :is(.voucherFilter,.itemSideFilter) legend{color:var(--muted);font-size:12px;padding:0 4px}
 #tradePreview.journalPrint .buttons [hidden]{display:none}
 #tradePreview.journalPrint :is(h2,p){margin:0 0 10px}
+#tradePreview.journalPrint section>p:has([data-current-context]){overflow-wrap:anywhere}
+#tradePreview.journalPrint [data-current-context]{display:block;line-height:1.6;word-break:keep-all;overflow-wrap:anywhere}
 #tradePreview.journalPrint tbody{break-inside:avoid}
 #tradePreview.journalPrint .printNote td{text-align:left;color:var(--muted);white-space:normal;overflow-wrap:anywhere}
 #tradePreview.journalPrint .printSum{background:var(--selected);color:var(--green);text-align:right;padding:8px;font-weight:600}

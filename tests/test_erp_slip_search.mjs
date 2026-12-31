@@ -11853,7 +11853,7 @@ const data=slipIndex(finance);
   assert.deepEqual(slipIndex({...finance,entries:[],activity:[]},new Map()),[]);
   console.log("PASS indexed slip search accepts a reversed return and detects incomplete ledger inputs");
 }
-import {dispatchFreightIndex,slipOrigin} from "../static/erp/desktop.js";
+import {dispatchFreightIndex,slipOrigin,currentJournalContext} from "../static/erp/desktop.js";
 {
   const item={...sale,party_id:"A",state:"posted",booking_batch:"B",balju_order:"SO-2",balju_line:"U2",
     source_shipped:"2026-12-28",combined_approved:true,exclusive_delivery:false,
@@ -11869,6 +11869,35 @@ import {dispatchFreightIndex,slipOrigin} from "../static/erp/desktop.js";
   const entries=new Map(rows.map(e=>[e.id,e]));
   const origin=r=>slipOrigin(r,entries,search);
   assert.deepEqual(origin(fee),{charge:"주문 택배비",order:"SO-2",line:""});
+  const printContext=(selection,entries=rows,detail=true,factor=1)=>{
+    const activity=entries.filter(e=>e.state==="posted").flatMap(e=>(e.reversal_id?[1,-1]:[1])
+      .map(sign=>({id:e.id,factor:sign,effective_on:sign===1?e.trade_date:e.reversed_on})));
+    return currentJournalContext({entries,activity,products:[{id:item.sku_id,unit:"개"}]},
+      {...selection,factor,effective_on:factor===1?selection.trade_date:selection.reversed_on},detail);
+  };
+  assert.equal(printContext(fee),"주문 택배비 · 공급가액 3,900원 · 세액 0원 · 발주모아 SO-2");
+  assert.equal(printContext(item),"발주모아 SO-2 · 주문행 U2");
+  assert.match(printContext(refund),/원매출 · F2 · 택배비 감액 · 발주모아 SO-2/);
+  assert.doesNotMatch(printContext(fee,[...rows,{...fee,id:"duplicate"}]),/SO-2/);
+  assert.equal(printContext(item,rows,false),"");
+  const source={...item,quantity:10,price:1000,trade_date:"2026-12-28"};
+  const back={...refund,target_id:item.id,sku_id:item.sku_id,quantity:2,price:1000,gross:2200};
+  const pending={...back,id:"d",state:"draft",quantity:4};
+  const revoked={...back,id:"v",reversal_id:"rev",reversed_on:"2026-12-30",quantity:3};
+  const events=[source,back,pending,revoked];
+  assert.match(printContext(source,events),/반입 확정 2개 · 반품 전 금액/);
+  assert.match(printContext(back,events),/원매출 · TEST-01 · 발주모아 SO-2 · 주문행 U2/);
+  assert.doesNotMatch(printContext(back,[source,{...back,party_id:"B"}]),/TEST-01|SO-2/);
+  for(const change of [{quantity:11},{sku_id:"wrong"},{price:99},{party_id:"other"},{kind:"purchase_return"}])
+    assert.match(printContext(source,[source,{...back,...change}]),/반품 수량 확인 필요/);
+  const canceled={...source,reversal_id:"rev",reversed_on:"2026-12-30"};
+  assert.equal(printContext(canceled,[canceled],false),"취소된 원거래 · 취소일 2026-12-30 · 취소 전 금액");
+  assert.equal(printContext(canceled,[canceled],false,-1),"취소분 · 원거래일 2026-12-28");
+  const copied={...source,id:"c",copy_origin_id:source.id,balju_order:null,balju_line:null};
+  assert.equal(printContext(copied,[canceled,copied]),"복사 원본 TEST-01 (취소)");
+  assert.equal(printContext(copied,[copied]),"");
+  assert.equal(printContext(source,[source,source]),"원전표 확인 필요");
+  console.log("PASS current voucher distinguishes canceled and copied rows, posted returns and shared freight without summing drafts");
   assert.deepEqual(origin(refund),{charge:"택배비 감액",order:"SO-2",line:""});
   assert.deepEqual(origin(item),{charge:"",order:"SO-2",line:"U2"});
   assert.deepEqual(origin({...refund,target_id:item.id,sku_id:item.sku_id}),origin(item));
