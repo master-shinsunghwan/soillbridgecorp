@@ -1332,7 +1332,7 @@ body:has(#daybook:not([hidden])) #moneyTitle{position:sticky;top:0;z-index:1}
 #tradePreview.inOutStatus .ioTrades td:last-child{font-weight:700}
 #tradePreview.inOutStatus .ioTrades tbody tr:nth-last-child(-n+2) td{font-weight:700;background:var(--selected);color:var(--green)}
 #tradePreview.inOutStatus .ioAccounts tbody tr{cursor:pointer}
-#tradePreview.inOutStatus .ioAccounts button{width:100%;text-align:left;padding:3px 6px}
+#tradePreview.inOutStatus .ioAccounts button{width:100%;height:auto;text-align:left;padding:3px 6px;white-space:normal;word-break:keep-all;overflow-wrap:anywhere}
 #tradePreview.inOutStatus .ioAccounts tr:has([aria-pressed=true]) :is(td,button){background:var(--selected);color:var(--green);font-weight:700}
 #tradePreview.inOutStatus h3{margin:14px 0 6px}
 #tradePreview.inOutStatus :is(h2,h3){overflow-wrap:anywhere}
@@ -1349,6 +1349,8 @@ body:has(#daybook:not([hidden])) #moneyTitle{position:sticky;top:0;z-index:1}
  #tradePreview.inOutStatus .ioTrades tr{grid-template-columns:4em 1fr .8fr 1.2fr;padding:2px 0}
  #tradePreview.inOutStatus .ioTrades tr :is(td,th):nth-child(n){padding:5px 3px;font-size:12px}
  #tradePreview.inOutStatus .ioTrades tr [data-label="공급가액"]{grid-column:auto}
+ #tradePreview.inOutStatus .ioTrades td:first-child{word-break:keep-all}
+ #tradePreview.inOutStatus .ioTrades td:first-child span{padding-inline:2px}
  #tradePreview.inOutStatus .ioTrades td:before{display:none}
  #tradePreview.inOutStatus .ioAccounts td:first-child{grid-column:1/3}
  #tradePreview.inOutStatus .ioDetails :is(td[data-label="적요"],td[data-label="전표번호"]){grid-column:1/-1}

@@ -3735,10 +3735,19 @@ export function journalReportRows(rows,products,{scope,order,kind,vouchers,itemS
   return output;
 }
 
+// Keep charges in the original sale/purchase total. Only verified credits
+// have separate summary rows, even when the source predates the report.
+function statusTradeKind(r,entries,summary=false){
+  if(summary&&!r.kind.endsWith("_return"))return r.kind;
+  const charge=ledgerReportCharge(r,entries);
+  return charge?r.kind+":"+(charge==="택배비"?"shipping":"fee"):r.kind;
+}
+
 // The activity stream is already in effective date / decision order (newest first).
 // One book at a time: cash, or receivables less payables for a single party code.
-export function inOutRows(records,{cash,book,from="",to="",carry=true,verify=false}){
-  const trades=new Map(itemKinds.map(kind=>[kind,{net:0n,tax:0n}]));
+export function inOutRows(records,{cash,book,from="",to="",carry=true,verify=false,entries=null}){
+  const totals=()=>new Map(itemKinds.map(kind=>[kind,{net:0n,tax:0n}]));
+  const trades=totals(),displayTrades=totals();
   const groups=new Map(),lines=[];
   let opening=carry&&cash&&(!to||book.opening_date<=to)?BigInt(book.opening):0n;
   let debit=0n,credit=0n,income=0n,expense=0n;
@@ -3754,7 +3763,9 @@ export function inOutRows(records,{cash,book,from="",to="",carry=true,verify=fal
     }
     const account=accounts[r.kind]||"기타";
     const group=groups.get(account)||{account,kinds:new Set(),debit:0n,credit:0n,count:0};
-    group.kinds.add(r.kind);
+    const displayKind=cash?r.kind:statusTradeKind(r,entries);
+    const summaryKind=r.kind.endsWith("_return")?displayKind:r.kind;
+    group.kinds.add(summaryKind);
     const dr=change>0n?change:0n,cr=change<0n?-change:0n;
     group.count++;
     group.debit+=dr;
@@ -3766,11 +3777,14 @@ export function inOutRows(records,{cash,book,from="",to="",carry=true,verify=fal
     if(flow>0n)income+=flow;
     else expense-=flow;
     if(trades.has(r.kind)){
-      const amounts=trades.get(r.kind),sign=BigInt(r.factor);
-      amounts.net+=sign*(BigInt(r.gross)-BigInt(r.tax||0));
-      amounts.tax+=sign*BigInt(r.tax||0);
+      const sign=BigInt(r.factor),tax=sign*BigInt(r.tax||0),net=sign*BigInt(r.gross)-tax;
+      if(!displayTrades.has(summaryKind))displayTrades.set(summaryKind,{net:0n,tax:0n});
+      for(const amounts of [trades.get(r.kind),displayTrades.get(summaryKind)]){
+        amounts.net+=net;
+        amounts.tax+=tax;
+      }
     }
-    lines.push({r,account,dr,cr,balance:opening+debit-credit});
+    lines.push({r,displayKind,account,dr,cr,balance:opening+debit-credit});
   }
   // Returns retain their own sign in the account activity. Deduct them once,
   // independently of the credit or cash used to settle the return.
@@ -3778,7 +3792,7 @@ export function inOutRows(records,{cash,book,from="",to="",carry=true,verify=fal
     const original=trades.get(kind),returned=trades.get(kind+"_return");
     return {net:original.net-returned.net,tax:original.tax-returned.tax};
   };
-  return {trades,sales:afterReturns("sale"),purchases:afterReturns("purchase"),
+  return {trades,displayTrades,sales:afterReturns("sale"),purchases:afterReturns("purchase"),
     groups:[...groups.values()],lines,opening,debit,credit,income,expense,balance:opening+debit-credit};
 }
 
@@ -3792,7 +3806,11 @@ export function inOutColumns(cash,accounting=false){
       note:"잔액은 받을 돈에서 줄 돈을 뺀 금액입니다. 외상 매출과 대금 지급은 증가, 외상 매입과 수금은 감소로 표시합니다."};
 }
 
-const statusKinds={...kinds,receipt:"거래처 입금",payment:"거래처 출금"};
+const statusKinds={...kinds,receipt:"거래처 입금",payment:"거래처 출금",
+  "sale:shipping":"매출 택배비","sale:fee":"매출 수수료",
+  "purchase:shipping":"매입 택배비","purchase:fee":"매입 수수료",
+  "sale_return:shipping":"매출 택배비 감액","sale_return:fee":"매출 수수료 감액",
+  "purchase_return:shipping":"매입 택배비 감액","purchase_return:fee":"매입 수수료 감액"};
 
 // Preserve the account filter across views, but name the transactions actually
 // present in this period. A return can be the only entry in the sales account.
@@ -3806,7 +3824,7 @@ export function inOutCell(title,value,trade=false){
   // Monetary columns are BigInt. Counts, references and dates must remain plain.
   const money=typeof value==="bigint";
   const attr=money?' data-amount="'+amountTone(value)+'"':"";
-  const text=money?fmt(value):trade&&Object.hasOwn(statusKinds,value)?tradeLabel(value,statusKinds[value]):esc(value);
+  const text=money?fmt(value):trade&&Object.hasOwn(statusKinds,value)?tradeLabel(value.split(":")[0],statusKinds[value]):esc(value);
   return `<td data-label="${esc(title)}"${attr}>${text}</td>`;
 }
 
@@ -3833,7 +3851,7 @@ export function inOutStatus(db,view,source,focused){
   const records=db.finance.activity.map(a=>({...entries.get(a.id),...a}));
   const cash=source==="cash"||source==="journal"&&(focused?.book_id||!parties.length);
   const remembered={party:focused?.party_id,cash:focused?.book_id};
-  if(source!=="journal")remembered[source]=view.scope;
+  if(source!=="journal")remembered[source]=view.scope||remembered[source]||"";
   modal.innerHTML=`<form class="buttons">
     <label>장부 구분<select name="mode"><option value="party">거래처원장</option><option value="cash">입출금 장부</option></select></label>
     <label>조회 장부<select name="scope"></select></label>
@@ -3878,7 +3896,7 @@ export function inOutStatus(db,view,source,focused){
     const from=f.from.value,to=f.to.value,carry=f.carry.checked;
     if(!form.checkValidity()||from&&to&&from>to){body.textContent="오늘까지의 조회 기간을 확인하세요.";return;}
     if(cash&&to&&book.opening_date>to){body.textContent="장부 개설일 이전입니다.";return;}
-    const s=inOutRows(records,{cash,book,from,to,carry,verify:true});
+    const s=inOutRows(records,{cash,book,from,to,carry,entries,verify:true});
     if(!s){body.textContent="장부 증감과 전표 금액이 일치하지 않습니다. 선택 기간과 이월 거래를 확인하세요.";return;}
     const selected=inOutDetail(s,group);
     if(!selected){body.textContent="선택한 구분을 다시 확인하세요.";return;}
@@ -3897,9 +3915,9 @@ export function inOutStatus(db,view,source,focused){
         <b>${carry?(cash?"장부 잔액":"미수 − 미지급"):"기간 증감"}　${amount(s.balance)}</b></div>
       ${cash?"":`<h3>입출구분 집계 · 장부 금액</h3>
         ${table(["구분","공급가액","세액","부가세 포함금액"],[
-          ...s.trades,["순매출",s.sales],["순매입",s.purchases]
+          ...s.displayTrades,["순매출",s.sales],["순매입",s.purchases]
         ].map(([label,t])=>[label,t.net,t.tax,t.net+t.tax]),"ioTrades",0)}
-        <p>순매출은 매출에서 반입을, 순매입은 매입에서 반출을 뺀 금액입니다. 환불·이월 정산은 중복 차감하지 않습니다.</p>`}
+        <p>순매출은 매출에서 반입과 매출 비용 감액을, 순매입은 매입에서 반출과 매입 비용 감액을 뺀 금액입니다. 환불·이월 정산은 중복 차감하지 않습니다.</p>`}
       <p>${columns.note} 취소는 반대 방향으로 반영합니다.</p>
       ${table([columns.group,"건수",columns.increase,columns.decrease,"증감"],summary,"ioAccounts")}
       </div>
@@ -3907,8 +3925,8 @@ export function inOutStatus(db,view,source,focused){
       <h3>${esc(groupName)} 거래내역 · ${detail.length}건</h3>
       <p class="ioDetailSum">내역 합계　${columns.increase} ${amount(increase)}　${columns.decrease} ${amount(decrease)}　증감 ${amount(increase-decrease)}</p>
       ${detail.length?table(["거래일",columns.group,"적요","전표번호",columns.increase,columns.decrease,carry?"장부 잔액":"누적 증감"],
-        detail.map(({r,account,dr,cr,balance})=>[r.effective_on,accounting?account:r.kind,
-          (r.factor<0?"취소 ":"")+(accounting?kinds[r.kind]+" · ":"")+(r.memo||""),
+        detail.map(({r,displayKind,account,dr,cr,balance})=>[r.effective_on,accounting?account:displayKind,
+          (r.factor<0?"취소 ":"")+(accounting?(statusKinds[displayKind]||kinds[r.kind])+" · ":"")+(r.memo||""),
           r.reference,dr,cr,balance]),"ioDetails",accounting?-1:1):"<p>해당 기간의 확정 거래가 없습니다.</p>"}
       <p>${carry?"장부 잔액":"누적 증감"}은 선택한 장부 전체 기준입니다. 내역 합계는 위에 표시된 거래만 포함합니다.</p>
       </div>
@@ -5846,8 +5864,12 @@ export function dayComparison(finance,day){
   for(const a of finance.activity){
     const r=entries.get(a.id);
     if(!r||r.state!=="posted"||a.effective_on>day)continue;
-    const trade=amounts.get(r.kind),book=books.get(r.book_id);
-    if(trade&&a.effective_on>=prior)trade[a.effective_on===day?2:1]+=BigInt(a.factor)*BigInt(r.gross);
+    const book=books.get(r.book_id);
+    if(a.effective_on>=prior&&dailyTradeKinds.includes(r.kind)){
+      const key=statusTradeKind(r,entries,true);
+      if(!amounts.has(key))amounts.set(key,[statusKinds[key],0n,0n]);
+      amounts.get(key)[a.effective_on===day?2:1]+=BigInt(a.factor)*BigInt(r.gross);
+    }
     for(let i=a.effective_on===day?2:1;i<=2;i++){
       ar[i]+=BigInt(a.ar);
       ap[i]+=BigInt(a.ap);
@@ -5866,12 +5888,12 @@ export function dayComparison(finance,day){
     cash[2]+=book[2];
   }
   const bookGroups=[...groups.values()].filter(row=>used.has(row));
-  return {prior,trades:[...amounts.values()],balances:[ar,ap],books:[...books.values(),cash],bookGroups};
+  return {prior,trades:[...amounts.values()],tradeKinds:[...amounts.keys()],balances:[ar,ap],books:[...books.values(),cash],bookGroups};
 }
 
 export function dayMessage(report,day,{trades,books,balances,compact,splitBooks}){
   const rows=[];
-  if(trades)for(const [label,a,b] of report.trades)rows.push([label.slice(0,2),a,b]);
+  if(trades)for(const [label,a,b] of report.trades)rows.push([label.replace(/합계$/,""),a,b]);
   // The ledger does not classify a book as a bank account based on its name.
   if(books){
     if(splitBooks&&report.bookGroups?.length)rows.push(...report.bookGroups);
@@ -6037,10 +6059,10 @@ export function dailyReportDate({period,from,to},today){
 }
 
 const dailyColumns=["구분","전일","당일","증감"];
-export function dailyReportRows(rows,section){
+export function dailyReportRows(rows,section,tradeKinds=dailyTradeKinds){
   return rows.map(([name,a,b],index)=>{
     // A user-defined book name may coincide with a trade caption or a total.
-    const kind=section==="trades"?dailyTradeKinds[index]:null;
+    const kind=section==="trades"?tradeKinds[index]?.split(":")[0]:null;
     const total=section!=="books"||index===rows.length-1;
     const cells=[a,b,b-a].map((value,i)=>{
       const text=fmt(value);
@@ -6088,7 +6110,7 @@ function dayReport(db,v){
   select.onclick=()=>{message.focus();message.select();hint.textContent="선택한 문구를 복사하세요. 발송되지 않습니다.";};
   const print=form.querySelector("[type=submit]"),back=form.querySelector("[data-yesterday]");
   const group=(title,section)=>`<h3>${title}</h3><div><table><thead><tr>${dailyColumns.map(h=>"<th>"+h+"</th>").join("")}</tr></thead>
-      <tbody>${dailyReportRows(current[section],section)}</tbody></table></div>`;
+      <tbody>${dailyReportRows(current[section],section,current.tradeKinds)}</tbody></table></div>`;
   function draw(){
     print.disabled=back.disabled=true;
     current=day.validity.valid?dayComparison(db.finance,day.value):null;
@@ -6098,7 +6120,7 @@ function dayReport(db,v){
     body.innerHTML=`<h2>일일 거래 보고　${esc(day.value)}</h2>
       <p>전일 ${esc(report.prior)}　·　당일 ${esc(day.value)}　·　전체 확정 전표 기준　·　원</p>
       ${group("매입매출 현황 · 세액 포함","trades")}
-      <p>반입·반출은 매출·매입과 별도 집계하고 취소 금액은 취소일에 차감합니다.</p>
+      <p>반입·반출과 택배비·수수료 감액은 매출·매입과 별도 집계하고 취소 금액은 취소일에 차감합니다.</p>
       ${group("현금 및 예금 잔액 · 입출금 장부별","books")}
       ${group("장부 합계 내역 · 현재 일일 보고 구분","bookGroups")}
       <p>입출금 장부의 장부 정보에서 현금·예금을 지정합니다. 미분류도 장부 합계에 포함됩니다.</p>

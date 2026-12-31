@@ -10648,6 +10648,52 @@ import {matchedCostSummary} from "../static/erp/desktop.js";
 }
 
 {
+  const opts={cash:false,book:{id:"p"},from:"2026-03-02",to:"2026-03-03",verify:true};
+  for(const [kind,side,column] of [["sale","매출","ar"],["purchase","매입","ap"]]){
+    const factor=kind==="sale"?1n:-1n;
+    const charge={id:"a",reference:"A",party_id:"p",state:"posted",kind,effective_on:"2026-03-01",
+      ar:0,ap:0,cash:0,credit_amount:0,quantity:1,price:2961,tax:296,gross:3257,factor:1,[column]:3257,cost_type:"shipping"};
+    const fee={...charge,id:"b",reference:"B",cost_type:"fee"};
+    const item={...charge,id:"c",reference:"C",price:500,tax:50,gross:550,[column]:550,cost_type:null,sku_id:"sku",memo:"택배비"};
+    const entries=new Map([charge,fee,item].map(r=>[r.id,r]));
+    const returned=r=>({...r,id:r.id+"-rt",target_id:r.id,kind:kind+"_return",effective_on:opts.from,cost_type:null,[column]:-r.gross});
+    const back=returned(charge),undo={...back,factor:-1,[column]:3257,effective_on:opts.to};
+    const rows=[undo,returned(item),returned(fee),back,item,fee,charge];
+    const report=inOutRows(rows,{...opts,entries});
+    const key=back.kind;
+    assert.equal(report.opening,7064n*factor);
+    assert.equal(report.balance,3257n*factor);
+    assert.deepEqual(report.trades.get(key),{net:3461n,tax:346n});
+    assert.deepEqual(report.displayTrades.get(key),{net:500n,tax:50n});
+    assert.deepEqual(report.displayTrades.get(key+":shipping"),{net:0n,tax:0n});
+    assert.deepEqual(report.displayTrades.get(key+":fee"),{net:2961n,tax:296n});
+    assert.deepEqual(report[kind==="sale"?"sales":"purchases"],{net:-3461n,tax:-346n});
+    assert.equal(inOutGroupName(report.groups[0],false),(kind==="sale"?"반입":"반출")+" · "+side+" 택배비 감액 · "+side+" 수수료 감액");
+    assert.equal(inOutGroupName(report.groups[0],true),side);
+    assert.ok(inOutCell("거래 구분",report.lines[0].displayKind,true).includes(side+" 택배비 감액"));
+    const period=inOutRows(rows,{...opts,entries,carry:false,to:opts.from});
+    assert.equal(period.balance,-7064n*factor);
+    assert.equal(period.displayTrades.get(key+":shipping").net,2961n);
+    const daily=dayComparison({entries:[...entries.values(),returned(item),back,returned(fee)],books:[],activity:rows},opts.to);
+    const credit=side+" 택배비 감액";
+    const byLabel=name=>daily.trades.find(row=>row[0]===name);
+    assert.deepEqual(byLabel(credit),[credit,3257n,-3257n]);
+    assert.deepEqual(byLabel(side+" 수수료 감액"),[side+" 수수료 감액",3257n,0n]);
+    assert.deepEqual(byLabel(kind==="sale"?"반입합계":"반출합계").slice(1),[550n,0n]);
+    const message=dayMessage(daily,opts.to,{trades:true});
+    assert.ok(message.includes(credit+" -3,257　증감 -6,514"));
+    assert.ok(message.includes(side+" 수수료 감액 0　증감 -3,257"));
+    assert.equal(dayMessage(daily,opts.to,{balances:true}).includes("감액"),false);
+    for(const wrong of [{party_id:"other"},{state:"draft"},{sku_id:"sku"},{quantity:2},{gross:3258},{cost_type:null}]){
+      const other=inOutRows([back],{...opts,entries:new Map([["a",{...charge,...wrong}]])});
+      assert.equal(other.displayTrades.has(key+":shipping"),false);
+      assert.equal(other.displayTrades.get(key).net,2961n);
+    }
+  }
+  console.log("PASS status splits linked freight and fee credits, preserving net signs, opening and reversal amounts");
+}
+
+{
   const options={book:{id:"p"},cash:false,from:"2026-03-01",to:"2026-03-31"};
   const sale={party_id:"p",state:"posted",kind:"sale",effective_on:"2026-03-02",
     ar:1100,ap:0,cash:0,tax:100,gross:1100,factor:1};

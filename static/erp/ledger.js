@@ -21488,7 +21488,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     if(op==="categories")return categoryRegister(db,api,refresh);
     if(op==="descriptions")return descriptionBook(db,api,isCash()?"expense":"sale");
     if(op==="memos")return slipMemos(db,api,view,isCash()?"book":"party");
-    if(op==="inOutStatus")return inOutStatus(db,view,isCash()?"cash":"party");
+    if(op==="inOutStatus")return inOutStatus(db,view,isCash()?"cash":"party",selected);
     if(op==="printLedger"&&!isCash())return printLedger();
     if(op==="cashPeriod"&&isCash())return periodCashReport(db,view,view.scope||"");
     if(op==="printCash"&&isCash()){
