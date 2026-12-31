@@ -1,4 +1,4 @@
-import {adjacentTradeDates,journalDateCounts,journalDateRow,journalDateTarget,tradeTone,tradeLabel,tradeAttribute,dailyReportDate,dailyReportRows} from "../static/erp/desktop.js";
+import {journalMenuAmounts,voucherListRows,adjacentTradeDates,journalDateCounts,journalDateRow,journalDateTarget,tradeTone,tradeLabel,tradeAttribute,dailyReportDate,dailyReportRows} from "../static/erp/desktop.js";
 
 {
   const html=dailyReportRows([["매출합계",11000n,0n],["매입합계",0n,0n],["반입합계",0n,2200n]],"trades");
@@ -696,6 +696,21 @@ for(const [kind,credit,debit] of [
   assert.ok(reverse[2].startsWith("취소"));
   const amount=r=>Number((r[6]||r[7]).replaceAll(",",""));
   assert.equal(amount(row)+amount(reverse),0);
+}
+{
+  const row={id:"a",kind:"sale",factor:1,gross:3260,voucher_ref:"S",voucher_count:2,manual_group:"a",manual_count:2,voucher_line:1,sku_id:"pan",serial:1};
+  const other={...row,id:"b",gross:3300,voucher_line:2,sku_id:"lid",serial:2};
+  const cancel={...other,factor:-1};
+  const grouped=voucherListRows([row,other,{...row,factor:-1},cancel]);
+  assert.match(journalMenuAmounts(other,grouped),/선택 품목.*>3,300원<.*전표 합계.*>6,560원</);
+  assert.match(journalMenuAmounts(cancel,grouped),/negative">-3,300원<.*negative">-6,560원</);
+  assert.doesNotMatch(journalMenuAmounts(row,voucherListRows([row])),/합계/);
+  assert.match(journalMenuAmounts({kind:"sale_return",gross:3260},[]),/negative">-3,260원</);
+  assert.match(journalMenuAmounts({kind:"sale_return",gross:3260,factor:-1},[]),/positive">3,260원</);
+  assert.match(journalMenuAmounts({kind:"income",gross:0},[]),/zero">0원</);
+  const line={kind:"receipt",settlement_group:"p",book_id:"cash",id:"p",target_id:"a",serial:3,gross:1000,settlement_count:2};
+  const rest={...line,id:"q",target_id:"b",gross:450,serial:4};
+  assert.match(journalMenuAmounts(rest,voucherListRows([line,rest])),/선택 배정.*>450원<.*결제 합계.*>1,450원</);
 }
 const values=journalRow({...base,kind:"sale"});
 assert.ok(matchesColumns(values,{1:"거래처",2:"매출",7:"132000"}));

@@ -985,6 +985,17 @@ function journalSign(r){
   return (r.factor===-1?-1:1)*(r.kind.endsWith("_return")?-1:1);
 }
 
+// Reuse the validated list groups even when a search shows just one item.
+// Original and reversing entries share IDs, so match the actual activity row.
+export function journalMenuAmounts(row,grouped){
+  const selected=amountHTML(BigInt(row.gross)*BigInt(journalSign(row)),true);
+  const group=(row.voucher_ref||row.settlement_group)&&grouped.find(g=>g.displayLines?.includes(row));
+  if(!group)return "<b>"+selected+"</b>";
+  const total=amountHTML(BigInt(group.gross)*BigInt(journalSign(group)),true);
+  const [lineLabel,totalLabel]=row.settlement_group?["선택 배정","결제 합계"]:["선택 품목","전표 합계"];
+  return `<div class="menuAmount">${lineLabel}${selected}</div><b class="menuAmount">${totalLabel}${total}</b>`;
+}
+
 export function journalRow(r){
   const factor=r.factor===-1?-1:1;
   const amount=BigInt(r.gross)*BigInt(journalSign(r));
@@ -6499,10 +6510,9 @@ export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,
     menu.id="dayRowMenu";
     menu.setAttribute("aria-labelledby","dayRowTitle");
     menu.setAttribute("aria-describedby","dayRowInfo");
-    const [date,book,kind,,,,incoming,outgoing]=journalRow(row);
-    const amount=incoming||outgoing||fmt(BigInt(row.gross)*BigInt(row.factor));
-    menu.innerHTML=`<h2 id="dayRowTitle">${esc(kind)} · ${esc(voucherNumber(row))}</h2>
-      <div id="dayRowInfo">${esc(date)} · ${esc(book)}<br>${esc(row.memo)}　<b>${amount}원</b></div>
+    const [date,book,kind]=journalRow(row);
+    menu.innerHTML=`<h2 id="dayRowTitle">${tradeLabel(row.kind,kind)} · ${esc(voucherNumber(row))}</h2>
+      <div id="dayRowInfo">${esc(date)} · ${esc(book)}<br>${esc(row.memo)}${journalMenuAmounts(row,grouped)}</div>
       <div class="rowActions"></div>
       <div class="buttons"><button type="button" data-close>닫기</button></div>`;
     const actions=menu.querySelector(".rowActions");
@@ -6555,7 +6565,9 @@ export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,
       group.innerHTML="<legend>새 거래 입력</legend>";
       for(const button of buttons){
         const key=button.dataset.kind;
-        add(tradeNumber(key)+". "+button.textContent,()=>button.click(),group).dataset.kind=key;
+        const choice=add(tradeNumber(key)+". "+button.textContent,()=>button.click(),group);
+        choice.dataset.kind=key;
+        if(button.dataset.tradeTone)choice.dataset.tradeTone=button.dataset.tradeTone;
       }
       bindTradeNumbers(group.querySelectorAll("button"));
       actions.after(group);
