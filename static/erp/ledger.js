@@ -2669,6 +2669,7 @@ export function tradeAllocationCheck(source,entries){
 
 export function settlementInputPreview(row,plan,value,limit=BigInt(row.free)){
   if(invalidBooking(row))return {text:bookingMismatch,suggested:null};
+  if(limit===null)return {text:"거래일을 확인한 뒤 배정 가능 금액을 확인하세요.",suggested:null};
   const {schedule}=originalSchedule(row,plan,row.draft);
   const available=BigInt(row.free);
   const suggested=schedule&&!needsReview(plan,row.remaining,row.draft)&&
@@ -2813,6 +2814,21 @@ export function settlementReselectNotice(previous,entries,review,day,priorEntrie
   return [change,day+" 배정 한도 변경 · "+money(before)+"원 → "+money(after)+"원"].filter(Boolean).join(" · ");
 }
 
+// Keep zero-limit originals selectable for review and date correction.
+export function settlementPickerStatus(matches,scoped){
+  if(!scoped.length)return "선택한 거래처의 미결 전표가 없습니다. 거래처 조건을 확인하세요.";
+  const list=matches.length?matches:scoped;
+  let available=0,checkDate=0;
+  for(const row of list){
+    if(row.blocked)continue;
+    if(row.amounts.가능>0n)available++;
+    else checkDate++;
+  }
+  const excluded=returnExclusions(list);
+  const counts=["배정 가능 "+available+"건",checkDate&&"거래일 확인 "+checkDate+"건",excluded].filter(Boolean).join(" · ");
+  if(!matches.length)return "검색 결과가 없습니다. 검색어 해제 시 · "+counts;
+  return counts+(excluded?"":" · 미확정 결제와 반품 초안 금액을 제외했습니다. 실제 이체는 없습니다.");
+}
 export function quickSettlementReview(entries,kind,day,scope,previousId){
   const side=kind==="payment"?"purchase":kind==="receipt"?"sale":null;
   const rows=[];
@@ -3325,6 +3341,7 @@ export function validateSlipAmounts(f,gross){
       quantity&&input.validity.rangeUnderflow?"수량은 "+money(input.min)+" 이상으로 입력하세요.":
       quantity&&input.value&&!/^\d+$/.test(input.value)?"수량은 정수로 입력하세요. 소수점이나 지수 표기는 사용할 수 없습니다.":
       quantity&&input.validity.rangeOverflow?"수량은 최대 "+money(input.max)+"까지 입력하세요.":
+      amount&&input.max==="0"?"배정 가능한 금액이 없습니다. 거래일과 미결 잔액을 확인하세요.":
       amount&&input.validity.rangeUnderflow?"금액은 "+money(input.min)+"원부터 입력하세요.":
       amount&&input.validity.rangeOverflow?"금액은 "+money(input.max)+"원까지 입력하세요.":
       amount&&(input.validity.badInput||input.value&&!/^\d+$/.test(input.value))?"금액은 원 단위 정수로 입력하세요. 소수점이나 지수 표기는 사용할 수 없습니다.":
@@ -19499,7 +19516,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       const linked=allocations.get(r.id)||[];
       const limit=settlementDateLimit(r,linked)(day);
       limits.set(r.id,limit);
-      const label=r.trade_date+" · "+identity(r)+" · "+summary(r);
+      const label=(limit===0n?"거래일 확인 · ":"")+r.trade_date+" · "+identity(r)+" · "+summary(r);
       const basis=settlementBreakdown(r,linked);
       const amounts={합계:r.gross,미결:r.remaining,초안:r.draft??0n,가능:limit};
       return {entry:searchEntry(r),skuCode:skuCodes.get(r.sku_id),option:[r.id,label],amounts,movementLine:journalMovementLine(r,movementById),
@@ -19515,10 +19532,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       f.original.innerHTML='<option value="">선택</option>'+opts(originalOptions(options,entries,f.originalOrder.value),id);
       const current=rows.find(r=>r.id===f.original.value);
       if(current)info.innerHTML=esc(identity(current))+" · "+originalMoneyHTML(summary(current));
-      else info.textContent=!scoped.length?
-        "선택한 거래처의 미결 전표가 없습니다. 거래처 조건을 확인하세요.":
-        !matches.length?"검색 결과가 없습니다. 검색어를 지우면 배정 가능한 "+scoped.filter(c=>!c.blocked).length+"건을 볼 수 있습니다.":
-        "배정 가능 "+options.length+"건 · "+(returnExclusions(matches)||"미확정 결제와 반품 초안 금액을 제외했습니다. 실제 이체는 없습니다.");
+      else info.textContent=settlementPickerStatus(matches,scoped);
       if(!current&&previousReserved&&!restore.availabilityChange&&f.lookup.value===restore.query)
         info.textContent="기존 원전표는 초안에 잔액이 모두 배정되어 제외했습니다. "+info.textContent;
       if(restore?.availabilityChange&&(current?current.id===restore.id:f.lookup.value===restore.query))
@@ -21686,11 +21700,13 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         (f.book.closest(".entryBook")||f.book.closest("label")).after(comparison);
       }
       const available=form.querySelector("[data-settlement-available]");
-      const preview=()=>settlementInputPreview(r,settlementPlan,f.price.value,limitForDay(f.date.value));
+      const selectedLimit=()=>f.date.value&&f.date.validity.valid?limitForDay(f.date.value):null;
+      const preview=limit=>settlementInputPreview(r,settlementPlan,f.price.value,limit);
       syncSettlement=()=>{
-        const limit=limitForDay(f.date.value);
-        f.price.max=String(limit);
-        if(available)available.innerHTML=originalMoneyHTML(availableSettlement(initial,limit,r.draft));
+        const limit=selectedLimit();
+        f.price.max=limit===null?"":String(limit);
+        available.hidden=!!settlementBlock||limit===null;
+        available.innerHTML=available.hidden?"":originalMoneyHTML(availableSettlement(initial,limit,r.draft));
         if(comparison){
           comparison.hidden=!!settlementBlock;
           const same=f.book.value===r.payment_plan.book;
@@ -21704,13 +21720,13 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
           apply.hidden=apply.disabled=true;
           return;
         }
-        const {text,suggested}=preview();
+        const {text,suggested}=preview(limit);
         if(hint.textContent!==text)hint.innerHTML=originalMoneyHTML(text);
         apply.hidden=!suggested;
         apply.disabled=!suggested||String(suggested)===f.price.value;
       };
       apply.onclick=()=>{
-        const {suggested}=preview();
+        const {suggested}=preview(selectedLimit());
         if(writing||settlementBlock||!suggested||f.price.disabled)return;
         f.price.value=String(suggested);
         f.price.dispatchEvent(new Event("input",{bubbles:true}));
@@ -23522,10 +23538,11 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       }
       const lineSupply=(needsBook?1n:number("qty"))*number("price"),lineTax=number("tax");
       const gross=lineSupply+lineTax;
+      // Use the current date and book limit for this input event.
+      syncSettlement?.();
       const amountWarning=validateSlipAmounts(form.elements,gross);
       const warning=returnWarning||amountWarning;
       updateRepeatCash();
-      syncSettlement?.();
       if(copyBook){
         const id=form.elements.book.value;
         const from=view.journalEntry?null:scope;

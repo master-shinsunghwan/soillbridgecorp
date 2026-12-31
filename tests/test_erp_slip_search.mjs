@@ -2710,6 +2710,21 @@ import {settlementDateLimit} from "../static/erp/ledger.js";
   assert.equal(settlementDateLimit(source,[payment])("2026-12-01"),0n);
   console.log("PASS backdated allocations respect intermediate end-of-day balances");
 }
+import {settlementPickerStatus} from "../static/erp/ledger.js";
+{
+  const trade={id:"original",trade_date:"2026-12-01",remaining:1320,free:1320};
+  const paid={target_id:trade.id,state:"posted",trade_date:"2026-12-10",reversed_on:"2026-12-20",gross:1320};
+  const row=(day,gross)=>({amounts:{가능:settlementDateLimit(trade,[{...paid,gross}])(day)}});
+  const full=row("2026-12-19",1320),partial=row("2026-12-19",1200),restored=row("2026-12-20",1320);
+  const blocked={blocked:"연동 확인",amounts:{}},all=[full,partial,restored,blocked];
+  assert.equal(settlementPickerStatus(all,all),"배정 가능 2건 · 거래일 확인 1건 · 연동 확인 1건");
+  assert.match(settlementPickerStatus([full],all),/^배정 가능 0건 · 거래일 확인 1건/);
+  assert.match(settlementPickerStatus([partial,restored],all),/^배정 가능 2건 · 미확정/);
+  assert.equal(settlementPickerStatus([blocked],all),"배정 가능 0건 · 연동 확인 1건");
+  assert.match(settlementPickerStatus([],all),/^검색 결과가 없습니다.*배정 가능 2건 · 거래일 확인 1건 · 연동 확인 1건$/);
+  assert.match(settlementPickerStatus([],[]),/거래처 조건/);
+  console.log("PASS settlement picker counts only positive dated limits within the filtered party");
+}
 import {voucherSettlementDate} from "../static/erp/ledger.js";
 {
   const lines=[{id:"x",trade_date:"2026-12-01",remaining:0},{id:"y",trade_date:"2026-12-01",remaining:500}];
@@ -5379,6 +5394,11 @@ import {appendItemShortcut,tradeWeekday,journalEntryDay,ledgerEntryDay,slipBookB
   const plan={entry_id:"s",amount:2200,pending:500,remaining:3300,planned_on:"2026-12-26"};
   const check=settlementInputPreview(row,plan,"2200");
   assert.equal(check.suggested,2200);
+  const invalidDay=settlementInputPreview(row,plan,"2200",null);
+  assert.equal(invalidDay.suggested,null);
+  assert.match(invalidDay.text,/거래일/);
+  assert.doesNotMatch(invalidDay.text,/원|예정액과 일치/);
+  assert.match(settlementInputPreview(row,plan,"2200",0n).text,/한도 0원/);
   const disputed=settlementInputPreview({...row,balju_line:"A-1",gross:3300,reviewed_amount:3254},plan,"2200");
   assert.equal(disputed.suggested,null);
   assert.match(disputed.text,/검토액/);
@@ -5601,6 +5621,11 @@ import {appendItemShortcut,tradeWeekday,journalEntryDay,ledgerEntryDay,slipBookB
   f.tax.bad=true;
   assert.match(validateSlipAmounts(f,999999999499n),/세액/);
   assert.match(validateSlipAmounts({price:field("1.5")},0n),/금액/);
+  const datedPrice=field("510");
+  datedPrice.max="0";
+  assert.match(validateSlipAmounts({price:datedPrice},510n),/배정 가능한 금액이 없습니다/);
+  datedPrice.max="1320";
+  assert.equal(validateSlipAmounts({price:datedPrice},510n),"");
   console.log("PASS full and quick slips reject non-integer input and overflow, clear errors on edit and keep fixed prices locked");
 }
 {
