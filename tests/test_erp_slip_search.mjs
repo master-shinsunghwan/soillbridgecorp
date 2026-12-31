@@ -405,7 +405,7 @@ import {expiredDraftPlan,reviewDueDecision} from "../static/erp/ledger.js";
   assert.equal(expiredDraftPlan({...draft,memo:"변경"},next,sent),true);
   console.log("PASS midnight rechecks the applied plan but preserves an exact unacknowledged retry");
 }
-import {recoveryRegistration,shipmentRegistration,shipmentDateWarning,shipmentSourceWarning,fileDraftCandidates,fileCandidateComparison,fileReviewTokens,shipmentRefreshError,originConflictText} from "../static/erp/ledger.js";
+import {returnPickerReview,recoveryRegistration,shipmentRegistration,shipmentDateWarning,shipmentSourceWarning,fileDraftCandidates,fileCandidateComparison,fileReviewTokens,shipmentRefreshError,originConflictText} from "../static/erp/ledger.js";
 {
   const row={uid:"L",order:"A",qty:2,sale:{amount:2400}};
   const file={row,side:"sale",sku:{id:"S"}};
@@ -546,6 +546,36 @@ import {recoveryRegistration,shipmentRegistration,shipmentDateWarning,shipmentSo
   console.log("PASS exact recovery reversal, original sale, sibling and invalid date");
   console.log("PASS sale registration uses server day and exact shipment reversal and closing limits");
   console.log("PASS shipment sale date needs a known shipping day and validated closing periods");
+}
+{
+  const sale={kind:"sale",id:"origin",party_id:"S",sku_id:"pan",trade_date:"2026-12-20"};
+  const day="2026-12-21",today="2026-12-23",early="2026-12-19";
+  const linked={...sale,movement_id:"ship"};
+  const ship={operation:"ship",action_id:"ship",reservation_id:"r",party_id:"S",sku_id:"pan",created_at:"01"};
+  const first={...ship,operation:"return",action_id:"first",created_at:"02",moved_on:day,quantity:2};
+  const second={...first,action_id:"second",created_at:"03"};
+  const reversal={state:"posted",movement_id:"second",reversal_id:"undo",reversed_on:today};
+  const closed={party:"S",side:"purchase",start:day,end:day};
+  const review=(quick,journal,preferred,entries=[reversal])=>returnPickerReview(
+    {asOf:"2026-12-22T15:00:00Z",finance:{entries,closedPeriods:[closed]}},
+    quick,journal,today,()=>recoveryIndex([ship,first,second],entries),preferred);
+  assert.match(review(null,early)(sale),/원전표 거래일 2026-12-20/);
+  assert.equal(review(day,early)(sale),"");
+  assert.equal(review(sale.trade_date,null)(sale),"");
+  assert.equal(review(null,early)(linked),"");
+  assert.equal(review(null,early)({...sale,balju_line:"order-item"}),"");
+  assert.match(review(early,null)({...sale,balju_link:"order"}),/원전표 거래일/);
+  assert.match(review(day,null)({...sale,kind:"purchase"}),/매입 정산 마감/);
+  assert.equal(review(day,null)({...sale,kind:"purchase",party_id:"T"}),"");
+  assert.match(review(sale.trade_date,null)(linked),/회수일 2026-12-21/);
+  assert.equal(review(day,null)(linked),"");
+  const keep={original:"origin",action:"second"};
+  assert.match(review(day,null,keep)(linked),/기존 전표 취소일 2026-12-23/);
+  assert.equal(review(day,null,{...keep,original:"other"})(linked),"");
+  assert.equal(review(today,null,keep)(linked),"");
+  assert.match(review(day,null,keep,[{...reversal,reversed_on:null}])(linked),/취소일을 확인/);
+  assert.equal(review(day,null,keep,[{...reversal,state:"discarded"}])(linked),"");
+  console.log("PASS return picker reviews initial dates by source, recovery and closed trade period");
 }
 import {draftReturnReview,saleLookupAvailable,parentSaleBalance,linkedLedgerReturns,linkedReturnRoom,purchaseNet,saleLookupOrder,saleLookupDates,saleLookupMatcher,saleLookupQuery,saleOrderPeriod,saleOrderBounds,saleMovementDay,saleOrderIdentityMatcher,saleLookupTotals,saleReturnableUnits,saleReturnableText} from "../static/erp/ledger.js";
 {

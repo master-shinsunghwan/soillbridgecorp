@@ -1525,6 +1525,10 @@ export function recoveryIndex(moves,entries){
       const {rows,first}=match(id);
       return rows[first]?.total||0;
     },
+    firstChoice(id){
+      const {rows,first}=match(id);
+      return rows[first];
+    },
     choices(id,only){
       const {rows,first}=match(id);
       const matches=rows.slice(first);
@@ -13272,6 +13276,44 @@ function movementRegistrationDates(snapshot,party,move){
   return {today,min,issue};
 }
 
+// Match the draft's initial date. The journal date applies to manual lines
+// only. A linked return uses the quick date or today's date.
+export function returnEntryDay(row,quickDay,journalDay,today){
+  return quickDay||(!row.movement_id&&!row.balju_line&&!row.balju_link&&journalDay)||today;
+}
+
+export function returnPickerReview(db,quickDay,journalDay,today,recoveries,preferred){
+  // Only the chosen recovery's own reversals constrain its reuse. Index
+  // these once instead of scanning the ledger for every source option.
+  const reversals=new Map(),closed=new Map();
+  for(const e of db.finance.entries){
+    if(!e.movement_id||!e.reversal_id||e.state==="discarded")continue;
+    if(!reversals.has(e.movement_id))reversals.set(e.movement_id,[]);
+    reversals.get(e.movement_id).push(e);
+  }
+  for(const period of db.finance.closedPeriods||[]){
+    if(!closed.has(period.party))closed.set(period.party,[]);
+    closed.get(period.party).push(period);
+  }
+  return row=>{
+    const day=returnEntryDay(row,quickDay,journalDay,today);
+    let min=row.trade_date,reason="원전표 거래일";
+    if(row.movement_id){
+      const moves=recoveries();
+      const move=preferred?.original===row.id?
+        initialRecoveryFor(moves.choices(row.movement_id),row.id,preferred):moves.firstChoice(row.movement_id);
+      if(!move)return "회수 내역을 다시 확인하세요.";
+      const snapshot={asOf:db.asOf,finance:{entries:reversals.get(move.action_id)||[]}};
+      const dates=recoveryRegistration(snapshot,row,move);
+      if(dates.issue)return dates.issue;
+      min=dates.min;
+      reason=dates.reason;
+    }
+    if(day<min)return "반품일 "+day+"은 "+reason+" "+min+"보다 이릅니다. "+reason+" 당일 또는 이후로 입력하세요.";
+    return tradeDateReview(closed.get(row.party_id),row.party_id,row.kind+"_return",day).warning;
+  };
+}
+
 export function recoveryRegistration(snapshot,sale,move){
   const {today,min,issue}=movementRegistrationDates(snapshot,sale?.party_id,move);
   const original=sale?.trade_date;
@@ -19520,6 +19562,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       money(Math.min(returnRoom(e),recovery().available(e.movement_id))):"잔여 "+money(returnRoom(e));
     const returns=originalReturns(entries);
     const scheduleFor=e=>originalSchedule(e,plans.get(e.id),pendingByTarget.get(e.id));
+    const dateReview=returnPickerReview(db,quickDay,view.journalEntry&&view.journalDay,kstDate(),recovery,restore?.preferredRecovery);
     const candidates=originals.map(e=>{
       const label=[e.trade_date,recentVoucherLabel(e),e.party,e.party_code,freight.has(e.id)?"":products.get(e.sku_id)||e.memo,
         currentSpecs.get(e.sku_id),
@@ -19533,14 +19576,16 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       // The original line balance excludes pending returns, not payments or recovery limits.
       if(balance)Object.assign(quantities,{잔여공급가:balance.supply,잔여세액:balance.tax,잔여합계:balance.total});
       const warehouse=hasManualWarehouse(e)?warehouses.get(e.manual_stock_id):null;
-      return {entry:searchEntry(e),skuCode:skuCodes.get(e.sku_id),option:[e.id,label],quantities,warehouse,stockSource:stockSource(e),movementLine:journalMovementLine(e,movementById),
+      const reason=blocked(e),dateIssue=reason?"":dateReview(e);
+      return {entry:searchEntry(e),dateIssue,skuCode:skuCodes.get(e.sku_id),option:[e.id,(dateIssue?"반품일 확인 · ":"")+label],quantities,warehouse,stockSource:stockSource(e),movementLine:journalMovementLine(e,movementById),
         search:[label,e.reference,e.memo,...internalSearchValues(e),appliedPrivateName(e,false),...scheduleFor(e).terms,
         ...(returns.get(e.id)||[]).map(({row})=>row.reference),
-        ...originalAmountTerms(e.price,e.gross,left>0&&left<e.quantity?balance?.total:undefined)],blocked:blocked(e)};
+        ...originalAmountTerms(e.price,e.gross,left>0&&left<e.quantity?balance?.total:undefined)],blocked:reason};
     });
     showOriginals({op:"pickOriginal",kind,quickDay,preferredRecovery:restore?.preferredRecovery},kinds[kind]+" · 원전표 선택",candidates,(f,info,id,scoped)=>{
       const matches=scoped.filter(returnLookup(f.lookup.value));
       const options=matches.filter(c=>!c.blocked).map(c=>c.option);
+      const checkDates=matches.filter(c=>c.dateIssue).length,excluded=returnExclusions(matches);
       f.original.innerHTML='<option value="">선택</option>'+opts(originalOptions(options,entries,f.originalOrder.value),id);
       const current=entries.get(f.original.value);
       info.textContent=current?[current.party_code,recentVoucherLabel(current),products.get(current.sku_id),freight.has(current.id)?"":current.memo,
@@ -19548,8 +19593,18 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         source(current),"원수량 "+money(current.quantity),room(current),pendingLabel(current)].filter(Boolean).join(" · "):
         !scoped.length?"선택한 거래처의 원전표가 없습니다. 거래처 조건을 확인하세요.":
         !matches.length?"검색 결과가 없습니다. 검색어를 지우면 반품 가능한 전표를 볼 수 있습니다.":
-        "반품 가능 "+options.length+"건 · "+(returnExclusions(matches)||"완납 전표도 선택할 수 있습니다.");
+        checkDates?["잔여 수량이 있는 전표 "+options.length+"건","반품일 확인 "+checkDates+"건",excluded].filter(Boolean).join(" · "):
+        "반품 가능 "+options.length+"건 · "+(excluded||"완납 전표도 선택할 수 있습니다.");
       if(current){
+        const issue=matches.find(c=>c.entry.id===current.id)?.dateIssue;
+        if(issue){
+          const warning=document.createElement("span");
+          warning.dataset.originalReturnDate="";
+          warning.className="baljuWarning";
+          warning.textContent=issue;
+          warning.style.display="block";
+          info.prepend(warning);
+        }
         const amounts=document.createElement("strong");
         amounts.className="originalAmounts";
         amounts.innerHTML=originalMoneyHTML(returnOriginalAmounts(current));
@@ -21059,6 +21114,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     let carried=!!lastDay;
     const dateLabel=copying?"복사 일자":"거래일";
     const date=slipDateField(dateLabel,
+      op==="credit"?returnEntryDay(r,quickDay,view.journalEntry&&view.journalDay,kstDate()):
       statementCopy?kstDate():shipmentDay||saleDates?.min||fromMoves?.day||quickDay||selection?.ledgerDay||journalDay||lastDay||kstDate());
     const code=requestKey();
     payload={op:draft?"draft":op==="book"?"cash_book":op,request:code,actor:db.actor};
