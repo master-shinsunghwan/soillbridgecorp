@@ -5184,6 +5184,39 @@ import {historyLineContext} from "../static/erp/ledger.js";
   assert.equal(history({target_id:null}),"");
   console.log("PASS manual return history shows signed supply, tax and total only for the matched source");
 }
+{
+  const result={reference:"R",date:"2026-12-30",serial:3};
+  for(const [kind,side,cost_type,label,action] of [["sale","매출","shipping","택배비","반입"],["purchase","매입","fee","수수료","반출"]]){
+    const base={id:"src",reference:"<C>",trade_date:"2026-12-28",state:"posted",party_id:"p",party_code:"P",
+      kind,cost_type,quantity:1,price:2961,tax:296,gross:3257};
+    const credit={...base,id:"back",serial:3,trade_date:result.date,kind:kind+"_return",reference:"R",quick_entry:true,
+      target_id:base.id,target:base.reference,cost_type:null};
+    const entries=new Map([[base.id,base],[credit.id,credit]]);
+    const context=(changes={},source=base,html=false)=>historyLineContext({entries:[source,{...credit,...changes}]},credit.id,result,html);
+    assert.equal(context(),label+" 감액 · 원"+side+" <C> · 공급가액 -2,961원 · 세액 -296원 · 합계 -3,257원");
+    assert.match(context({state:"draft"}),/초안 공급가액 -2,961원/);
+    assert.match(context({reversal_id:"rev",reversed_on:result.date},base,true),/&lt;C&gt;.*취소 전 공급가액 .*negative">-2,961원.*negative">-296원.*negative">-3,257원/);
+    assert.doesNotMatch(context(),/수량|미지정|단가/);
+    assert.ok(linkedTradeButton(credit,0,entries).includes(action+" · "+label+" 감액"));
+    assert.ok(quickHistoryOrigin(credit,entries).includes(label+" 감액"));
+    const held=(change={},source=base)=>{
+      const entry={...credit,author:3,state:"draft",...change};
+      return quickReviewHolds([{entry,status:"draft"}],{actor:3,parties:[],
+        finance:{books:[],products:[],entries:[source,entry]}}).get(entry.id);
+    };
+    assert.equal(held(),label+" 감액 · 장부에서 원전표와 감액 내역 확인 필요");
+    assert.equal(held({tax:300}),"원전표 연결 확인 필요");
+    assert.equal(held({author:4}),"작성자와 초안 상태 확인 필요");
+    assert.equal(held({bank_ref:"b"}),"통장 연결 내역 확인 필요");
+    for(const change of [{tax:295},{gross:3260},{party_code:"X"},{party_id:"wrong"},{movement_id:"m"},{quantity:2},{target:"unknown"}]){
+      assert.equal(context(change),"원전표 연결 확인 필요");
+      assert.equal(quickHistoryOrigin({...credit,...change},entries),"원전표 연결 확인 필요");
+    }
+    const original=historyLineContext({entries:[base]},base.id,{reference:base.reference,serial:base.serial,date:base.trade_date});
+    assert.equal(original,label+" · 공급가액 2,961원 · 세액 296원 · 합계 3,257원");
+  }
+  console.log("PASS quick and linked charge histories verify exact source and separate credit amounts from stock units");
+}
 import {ledgerReferenceIndex,ledgerLineLookup} from "../static/erp/ledger.js";
 {
   const parent={id:"r",reference:"RT  02",kind:"sale_return",party_id:"P",state:"posted",return_mode:"carry"};
@@ -12871,6 +12904,12 @@ import {copyBlockReason,copiedChargeSummary,copySourceError,copiedCashLabel,jour
     assert.equal(copiedChargeSummary({...source,cost_type:null}),"");
     const favorites=[{row:source,slot:"1",id:"C"}];
     assert.equal(quickFavoriteRows(favorites,label,false,new Map())[0].usable,true);
+    const freightSearch=(entry,q="택배비")=>quickFavoriteRows([{...favorites[0],row:entry}],q,false,new Map());
+    if(cost_type==="shipping"){
+      assert.deepEqual(freightSearch(source,"1번 택배비 3190"),quickFavoriteRows(favorites,label,false,new Map()));
+      for(const change of [{balju_order:"SO"},{target_id:"orig"},{reversal_id:"void"},{cost_type:null,memo:"배송비"}])
+        assert.deepEqual(freightSearch({...source,...change}),[]);
+    }else assert.deepEqual(freightSearch(source),[]);
     assert.equal(recentPrices([source],source).length,0);
     const sku={...source,trade_date:"2026-12-29",sku_id:"S",cost_type:null};
     assert.deepEqual(recentPrices([sku,{...sku,cost_type}],sku),[sku]);
