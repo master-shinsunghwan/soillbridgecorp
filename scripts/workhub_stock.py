@@ -890,7 +890,7 @@ def movement_report(db, data, *, finance=False):
     if priced and not finance:
         raise Invalid("거래단가순은 재무 조회 권한이 필요합니다.")
     sorts = ("asc", "desc", "party", "party_desc", "direction", "out_first", "qty", "qty_desc", "note", "note_desc")
-    if (not priced and order not in sorts) or display not in ("name", "alias"):
+    if (not priced and order not in sorts) or display not in ("name", "alias", "code"):
         raise Invalid("수불 정렬순서와 품목 표시를 확인하세요.")
     # Physical postings only. Never expose financial references or prices to inventory viewers.
     moves = db.execute("""SELECT m.action_id,a.created_at,a.operation,k.warehouse,s.code,s.name,s.unit,
@@ -956,6 +956,11 @@ def movement_report(db, data, *, finance=False):
         headers.append("원전표 단가 (내부용)")
         for row, move in zip(rows, moves):
             row.append(prices.get(move["action_id"], ""))
+    if display == "code":
+        # Keep the same action order and the same column layout in screen, print and Excel.
+        del headers[4]
+        for row in rows:
+            del row[4]
     revision = hashlib.sha256(json.dumps([order, row_limit, total_count, headers, rows],
                                          ensure_ascii=False).encode()).hexdigest()
     if data["op"] == "movement_xlsx":
@@ -964,6 +969,8 @@ def movement_report(db, data, *, finance=False):
         for row in rows:
             row[0] = datetime.fromisoformat(row[0])
         widths = [23, 15, 20, 21, 36, 14, 10, 18, 24, 42]
+        if display == "code":
+            del widths[4]
         title = "물류거래내역"
         if total_count > row_limit:
             title += f"_최근{row_limit}건"

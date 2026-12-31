@@ -3,7 +3,7 @@ import * as lucide from "/lucide/dist/esm/lucide.js";
 import {orderInputLimit,checkedInventoryHolds,ledgerUI,setParentVouchers,ledgerEntryShortcut,copySelectedSlips,journalCopyBook,partyInfo,showEntryHistory,discardedPreview,movementTradeDefaults,slipMemos,privateSlipAction,warehouseKitCapacity,voucherStockLabels} from "./ledger.js";
 import {alignLedgerSelection,menus,tree,daybook,journalActionKey,focusJournalTree,setPeriod,bindSearchInput,bindColumns,columnRow,matchesColumns,slipSearch,productPrint,productTypeMatch,itemReport,checkedPartyBalances,productAliasIndex,productAliases,productBrandMatch,productCatalogMatch,openBookFavorites,ledgerMatcher,bindLookupSteps} from "./desktop.js";
 import {componentPreview,componentFulfilment,orderVouchers,voucherReview,journalVoucherReview,sortVoucherReview,voucherAmounts,shippingState,orderMatches,orderRowSearch,transferRowSearch,orderStatus,orderStateMarkup,orderReturnLimit,reviewedOrderReturn,sortOrderRows,copyOrder,
-  movementPostingTone,movementPreferences,movementScope,movementPrintRows,movementFields,movementField,movementSortFields,movementSort,isMovementPrice,movementMeasure} from "./stock.js";
+  movementPostingTone,movementPreferences,movementScope,reportMovement,movementPrintRows,movementFields,movementField,movementSortFields,movementSort,isMovementPrice,movementMeasure} from "./stock.js";
 import {rankPreview,gradeSettingsDialog,suggestedGrades,productLeadFields,productColumnOrder,movementItemsDialog,findMovementDate,movementColumnOrder,bindMovementColumns} from "./desktop.js";
 import {stockReport,journalReceipt,journalStatements,statement,statementStatusLookup,compareStatements} from "./reports.js";
 import {orderImport} from "./order-import.js";
@@ -262,7 +262,7 @@ function go(key, query, movementScope="allMoves",productSearch="both",selectedSt
   if(key==="products"&&query!==undefined)Object.assign(view(),{id:selectedStock,searchBy:productSearch,aliasScope:"",category:"",brandFilter:"",itemType:"",hasStock:false,limit:0,reportFilter:"",showItemDetail:false});
   if(key==="parties"&&query!==undefined)Object.assign(view(),{partySide:"",partySort:"name"});
   if(key==="orders"&&query!==undefined)Object.assign(view(),{shipping:"",orderSort:"",reviewSelection:null});
-  if(key==="moves"&&query!==undefined)Object.assign(view(),{transfers:movementScope==="transfers",losses:movementScope==="losses",showHiddenTransfers:false,printSelection:null});
+  if(key==="moves"&&query!==undefined)Object.assign(view(),{transfers:movementScope==="transfers",losses:movementScope==="losses",showHiddenTransfers:false,printSelection:null,movementOrigin:null});
   $("search").value = view().query;
   $("title").textContent = labels[active];
   $("tabs").innerHTML = [...tabs.keys()].map(k => "<div>" +
@@ -613,6 +613,8 @@ function detail(r) {
     if(["loss","dispose"].includes(r.operation))desc+=info(`${r.blocked_delta?"검수 대기":"판매가능"} 차감　·　실재고 ${fmt(r.delta)}${s.unit}　·　검수 ${fmt(r.blocked_delta)}${s.unit}`);
     const destination=transferDestination(r);
     actions=button(destination?"기존창고 재고":"품목 재고",'data-jump="stock"');
+    if(active==="moves"&&!view().transfers&&!view().losses)
+      actions+=button("수불 작업",'data-move-menu aria-haspopup="dialog"');
     if(destination)actions+=button("이동창고 재고",'data-jump="transferTarget"');
     if(r.entry_id&&db.finance)actions+=button("원전표 보기",`data-bill="${r.entry_id}"`);
   }
@@ -1134,6 +1136,10 @@ function draw(){
     bindMovementHeading(v);
     $("commands").insertAdjacentHTML("beforeend",button("물류거래내역",'id="movementReport"'));
     $("movementReport").onclick=()=>movementReport(v,warehouses);
+    if(v.movementOrigin&&v.movementOrigin.actor===db.actor){
+      $("commands").insertAdjacentHTML("beforeend",button("물류 조회로 복귀",'id="backToMovementReport"'));
+      $("backToMovementReport").onclick=()=>movementReport(v,warehouses,v.movementOrigin);
+    }
     $("moveScope").onchange=e=>{
       Object.assign(v,{transfers:e.target.value==="transfer",losses:e.target.value==="losses",showHiddenTransfers:false,filters:{},moveParty:"",exactStock:null,scroll:0,id:null,printSelection:null});
       draw();
@@ -1716,7 +1722,7 @@ function orderReport(v,warehouses){
   });
 }
 
-function movementReport(v,warehouses){
+function movementReport(v,warehouses,resume=null){
   if(document.querySelector("dialog[open]"))return;
   const modal=document.createElement("dialog"),today=kst(db.asOf).slice(0,10);
   const actor=db.actor;
@@ -1738,7 +1744,7 @@ function movementReport(v,warehouses){
       <option value="qty">거래량오름순 (절댓값)</option><option value="qty_desc">거래량내림순 (절댓값)</option>
       <option value="note">비고오름순</option><option value="note_desc">비고내림순</option></select></label>
     <label>품목 표시<select name="display"><option value="name">품목코드 · 품목명</option>
-      <option value="alias">품목코드 · 현재 별칭</option></select></label>
+      <option value="alias">품목코드 · 현재 별칭</option><option value="code">품목코드만</option></select></label>
     <div class="movementPrefs">
       <label>자료수 · 최근 순<input name="rowLimit" type="number" inputmode="numeric" min="10" max="2000" step="1" required></label>
       <label><input type="checkbox" data-remember-scope>입출구분 저장</label>
@@ -1754,7 +1760,7 @@ function movementReport(v,warehouses){
       <div><button type="button" data-restore>조회로 복귀</button><button class="primary">선택 기간 인쇄</button></div>
     </form>
     <section><h2>물류거래내역</h2><p>실물 증감일 기준 · 한국 시간 · 최대 366일, 2,000건 · 이동은 출고·입고 각각 표시</p>
-    <p class="movementHint">품목코드나 거래처코드를 누르면 같은 기간과 자료수로 해당 코드의 수불을 조회합니다.</p>
+    <p class="movementHint">일시를 누르면 재고 수불부로 이동할 수 있습니다. 품목코드·거래처코드는 이 창에서 다시 조회합니다.</p>
     <p role="status"></p><div data-results></div></section>`;
   const fields=modal.querySelector("form").elements;
   fields.from.value=v.from||v.to||today;
@@ -1795,11 +1801,14 @@ function movementReport(v,warehouses){
   fields.warehouse.value=v.warehouse||"";
   fields.code.value=stockById.get(v.exactStock)?.code||"";
   fields.party.value=db.parties.find(p=>p.id===v.moveParty)?.code||"";
+  if(resume){
+    for(const [name,value] of Object.entries(resume.query))fields.namedItem(name).value=value;
+  }
   bindStockReport(modal,actor,"movement",(q,range,{rows,total_count:total})=>
     [range,fields.scope.selectedOptions[0].text,fields.order.selectedOptions[0].text,q.warehouse||"전체 창고",
       total>Number(q.rowLimit)&&("전체 "+fmt(total)+"건 중 최근 "+fmt(q.rowLimit)+"건 기준"),
       q.code&&"품목 "+q.code,q.party&&"거래처 "+q.party,q.note&&"비고 "+q.note,fmt(rows.length)+"건",
-      ["price","price_desc"].includes(q.order)&&"내부용 · 확정 수기전표 단가만 표시 · 미연결 및 취소는 공란"]);
+      ["price","price_desc"].includes(q.order)&&"내부용 · 확정 수기전표 단가만 표시 · 미연결 및 취소는 공란"],resume);
 }
 
 function movementPrintDates(modal,form,results,status,query,report,describe){
@@ -1825,6 +1834,7 @@ function movementPrintDates(modal,form,results,status,query,report,describe){
     start.value=query.from;
     end.value=query.to;
     form.hidden=true;
+    for(const link of results.querySelectorAll("button"))link.disabled=true;
     dates.hidden=false;
     preview();
     start.focus();
@@ -1839,14 +1849,129 @@ function movementPrintDates(modal,form,results,status,query,report,describe){
     dates.hidden=true;
     form.hidden=false;
     for(const row of rows)row.hidden=false;
+    for(const link of results.querySelectorAll("button"))link.disabled=false;
     status.textContent=original;
     open.focus();
   };
 }
 
-function movementNavigation(form,results){
-  const back=form.querySelector("[data-back]"),history=[];
-  let target=null;
+function chooseMovementDestination(form,button,report,query,history){
+  const parent=form.closest("dialog"),index=button.closest("tr").sectionRowIndex;
+  if(form.hidden||!parent.open||active!=="moves"||$("movementDestination"))return;
+  const v=view(),actor=db.actor,target=reportMovement(db,report,index);
+  const dialog=document.createElement("dialog");
+  dialog.id="movementDestination";
+  dialog.setAttribute("aria-labelledby","movementDestinationTitle");
+  dialog.innerHTML='<h2 id="movementDestinationTitle">재고 수불부에서 열기</h2><p></p><p role="status"></p>'+
+    '<div class="buttons"><button data-destination="stock">품목별 수불부</button>'+
+    '<button data-destination="party">거래처별 수불부</button><button data-cancel>닫기</button></div>';
+  const byStock=dialog.querySelector("[data-destination=stock]"),byParty=dialog.querySelector("[data-destination=party]");
+  const status=dialog.querySelector("[role=status]");
+  byStock.disabled=!target;
+  byParty.disabled=!target?.party;
+  if(target){
+    const {time,stock,party}=target;
+    dialog.querySelector("p").textContent=[time,stock.code,stock.name,stock.warehouse,party?.code,party?.name].filter(Boolean).join(" · ");
+    status.textContent="조회 기간을 유지합니다. 품목별은 선택 창고, 거래처별은 전체 창고로 이동합니다."+
+      (party?"":" 연결된 거래처를 확인할 수 없습니다.");
+  }else status.textContent="최근 수불 500건에서 일치하는 행을 확인할 수 없습니다. 물류거래내역에서 확인하세요.";
+  function open(by){
+    const match=reportMovement(db,report,index);
+    if(!target||!match||view()!==v||db.actor!==actor||!parent.open||match.id!==target.id||
+        match.stock.id!==target.stock.id||(by==="party"&&(!match.party||match.party.id!==target.party?.id))){
+      status.textContent="선택한 내역이 변경되었습니다. 다시 조회하세요.";
+      return;
+    }
+    const {id,stock,party}=match;
+    Object.assign(v,{transfers:false,losses:false,showHiddenTransfers:false,signal:"",filters:{},printSelection:null,
+      id,scroll:0,from:query.from,to:query.to,period:query.from===query.to?"1":"2",
+      exactStock:by==="stock"?stock.id:null,warehouse:by==="stock"?stock.warehouse:"",
+      moveParty:by==="party"?party.id:"",query:by==="stock"?stock.code:party.code,
+      movementOrigin:{actor,query,anchor:{id,key:"time"},history:history.slice()}});
+    dialog.close();
+    parent.close();
+    draw();
+    const list=$("list");
+    const row=list.querySelector(matchMedia("(max-width:760px)").matches?".cards button.active":"tbody tr.selected");
+    if(row&&selected?.action_id===id){
+      row.focus({preventScroll:true});
+      row.scrollIntoView({block:"nearest"});
+      v.scroll=list.scrollTop;
+    }
+  }
+  byStock.onclick=()=>open("stock");
+  byParty.onclick=()=>open("party");
+  dialog.querySelector("[data-cancel]").onclick=()=>dialog.close();
+  dialog.onclose=()=>{
+    dialog.remove();
+    if(parent.open&&button.isConnected)button.focus({preventScroll:true});
+  };
+  document.body.append(dialog);
+  dialog.showModal();
+}
+
+function movementDisplayMenu(select,apply){
+  const dialog=document.createElement("dialog");
+  dialog.id="movementDisplay";
+  dialog.setAttribute("aria-label","물류거래내역 품목 표시");
+  dialog.innerHTML="<h2>품목 표시</h2><p>선택한 형식으로 다시 조회합니다. 인쇄와 엑셀에도 적용됩니다.</p>";
+  for(const option of select.options){
+    const button=document.createElement("button");
+    button.dataset.display=option.value;
+    button.textContent=option.text;
+    button.setAttribute("aria-pressed",String(option.selected));
+    button.autofocus=option.selected;
+    button.onclick=()=>{
+      dialog.close();
+      if(select.value!==option.value)apply(option.value);
+    };
+    dialog.append(button);
+  }
+  const close=document.createElement("button");
+  close.textContent="닫기";
+  close.onclick=()=>dialog.close();
+  dialog.append(close);
+  dialog.onclose=()=>dialog.remove();
+  document.body.append(dialog);
+  dialog.showModal();
+}
+
+// Sort on the server to keep the recent-row limit, posting IDs and exports in sync.
+function bindMovementHeaders(form,results,query,navigate){
+  const sorts=new Map([
+    ["일시 (한국)",["asc","desc"]],["거래처명",["party","party_desc"]],
+    ["실물 증감",["qty","qty_desc"]],["구분",["direction","out_first"]],
+    ["비고",["note","note_desc"]],["원전표 단가 (내부용)",["price","price_desc"]]
+  ]);
+  for(const cell of results.querySelectorAll("thead th")){
+    const name=cell.textContent,orders=sorts.get(name);
+    const display=["품목코드","품목명","품목별칭 (없으면 품목명)"].includes(name);
+    if(!orders&&!display)continue;
+    const button=document.createElement("button");
+    button.textContent=name;
+    if(display){
+      button.dataset.moveDisplay="";
+      button.title="품목 표시 변경";
+      button.setAttribute("aria-haspopup","dialog");
+      button.onclick=()=>movementDisplayMenu(form.elements.display,value=>
+        navigate({...query,display:value},{header:"[data-move-display]"}));
+    }else{
+      const [first,second]=orders,next=query.order===first?second:first;
+      const option=Array.from(form.elements.order.options).find(o=>o.value===next);
+      if(!option)continue;
+      if(orders.includes(query.order))cell.setAttribute("aria-sort",next===second?"ascending":"descending");
+      button.dataset.moveOrder=first;
+      button.title=option.text;
+      button.onclick=()=>navigate({...query,order:next},{header:'[data-move-order="'+first+'"]'});
+    }
+    cell.replaceChildren(button);
+  }
+}
+
+function movementNavigation(form,results,resume){
+  const back=form.querySelector("[data-back]"),history=resume?.history.slice()||[];
+  let target=resume?.anchor||null;
+  back.hidden=!history.length;
   function navigate(query,anchor){
     for(const [name,value] of Object.entries(query))form.elements.namedItem(name).value=value;
     back.hidden=!history.length;
@@ -1860,12 +1985,24 @@ function movementNavigation(form,results){
   return ()=>{
     const anchor=target;
     target=null;
-    return ({rows,headers,movement_ids:ids})=>{
+    return report=>{
+      const {rows,headers,movement_ids:ids}=report;
       if(!rows.length||ids?.length!==rows.length)return;
       const body=results.querySelector("tbody"),query=Object.fromEntries(new FormData(form));
+      bindMovementHeaders(form,results,query,navigate);
+      const time=headers.indexOf("일시 (한국)");
       const links=[["code","품목코드","품목별"],["party","거래처코드","거래처별"]]
         .map(([key,title,label])=>[key,headers.indexOf(title),label]);
       for(const row of body.rows){
+        if(time>=0){
+          const cell=row.cells[time],open=document.createElement("button");
+          open.type="button";
+          open.dataset.moveOpen="";
+          open.textContent=cell.textContent;
+          open.setAttribute("aria-label",open.textContent+" 수불부 열기");
+          open.setAttribute("aria-haspopup","dialog");
+          cell.replaceChildren(open);
+        }
         for(const [key,column,label] of links){
           const cell=row.cells[column],code=cell?.textContent;
           if(!code)continue;
@@ -1877,7 +2014,15 @@ function movementNavigation(form,results){
           cell.replaceChildren(link);
         }
       }
+      body.oncontextmenu=event=>{
+        const button=event.target.closest("tr")?.querySelector("[data-move-open]");
+        if(!button||button.disabled)return;
+        event.preventDefault();
+        button.click();
+      };
       body.onclick=event=>{
+        const open=event.target.closest("[data-move-open]");
+        if(open)return chooseMovementDestination(form,open,report,query,history);
         const button=event.target.closest("[data-move-scope]");
         if(!button)return;
         const row=button.closest("tr"),key=button.dataset.moveScope;
@@ -1888,6 +2033,10 @@ function movementNavigation(form,results){
         navigate(next,anchor);
       };
       if(!anchor)return;
+      if(anchor.header){
+        results.querySelector(anchor.header)?.focus({preventScroll:true});
+        return;
+      }
       const row=body.rows[ids.indexOf(anchor.id)];
       if(!row){
         results.closest("dialog").querySelector(".movementHint").textContent=
@@ -1895,18 +2044,18 @@ function movementNavigation(form,results){
         return;
       }
       row.classList.add("movementOrigin");
-      row.querySelector('[data-move-scope="'+anchor.key+'"]')?.focus({preventScroll:true});
+      row.querySelector(anchor.key==="time"?"[data-move-open]":'[data-move-scope="'+anchor.key+'"]')?.focus({preventScroll:true});
       row.scrollIntoView({block:"center",inline:"nearest"});
     };
   };
 }
 
-function bindStockReport(modal,actor,type,describe){
+function bindStockReport(modal,actor,type,describe,resume=null){
   document.body.append(modal);
   const form=modal.querySelector("form");
   const status=modal.querySelector("[role=status]"),results=modal.querySelector("[data-results]");
   const print=modal.querySelector("[data-print]"),xlsx=modal.querySelector("[data-xlsx]");
-  const prepareLinks=type==="movement"?movementNavigation(form,results):null;
+  const prepareLinks=type==="movement"?movementNavigation(form,results,resume):null;
   const hint=modal.querySelector(".movementHint"),initialHint=hint?.textContent;
   const period=form.querySelector("[data-period]");
   let serial=0;
@@ -1958,6 +2107,34 @@ function bindStockReport(modal,actor,type,describe){
   modal.showModal();
   form.requestSubmit();
 }
+function showMovementActions(){
+  if(active!=="moves"||!selected||view().transfers||view().losses||document.querySelector("dialog[open]"))return;
+  const movement=selected,stock=item(movement);
+  const dialog=document.createElement("dialog");
+  dialog.id="movementActions";
+  dialog.setAttribute("aria-labelledby","movementActionTitle");
+  dialog.innerHTML='<h2 id="movementActionTitle">수불 작업</h2><p></p>';
+  dialog.querySelector("p").textContent=[stock.code,stock.name,stock.warehouse,stamp(movement.created_at)].join(" · ");
+  // Only offer the existing toolbar actions available for this user and view.
+  for(const selector of ["#moveTrade","[data-slip-find]","#printMoves","#stockRecalculate"]){
+    const action=$("commands").querySelector(selector);
+    if(!action||action.disabled||action.hidden)continue;
+    const link=document.createElement("button");
+    link.textContent=action.textContent;
+    link.onclick=()=>{
+      dialog.close();
+      if(selected===movement&&action.isConnected&&!action.disabled)action.click();
+    };
+    dialog.append(link);
+  }
+  const close=document.createElement("button");
+  close.textContent="닫기";
+  close.onclick=()=>dialog.close();
+  dialog.append(close);
+  dialog.onclose=()=>dialog.remove();
+  document.body.append(dialog);
+  dialog.showModal();
+}
 function bindMovementSelection(v){
   const visible=new Set(records.map(r=>r.action_id));
   const selectedIds=v.printSelection=new Set([...(v.printSelection||[])].filter(id=>visible.has(id)));
@@ -1986,7 +2163,24 @@ function bindMovementSelection(v){
       else selectedIds.delete(id);
       update();
     };
+    row.title="수불 작업 · 오른쪽 클릭 또는 Shift+F10";
+    row.setAttribute("aria-keyshortcuts","Shift+F10");
+    row.oncontextmenu=event=>{
+      if(event.target===check)return;
+      event.preventDefault();
+      row.focus({preventScroll:true});
+      if(record!==selected)row.click();
+      showMovementActions();
+    };
     row.onkeydown=event=>{
+      if(event.target===row&&(event.key==="ContextMenu"||event.key==="F10"&&event.shiftKey)){
+        event.preventDefault();
+        if(!event.repeat){
+          if(record!==selected)row.click();
+          showMovementActions();
+        }
+        return;
+      }
       if(event.target!==row||event.key!==" "||event.ctrlKey||event.altKey||event.shiftKey||event.metaKey)return;
       event.preventDefault();
       if(!event.repeat)check.click();
@@ -2785,6 +2979,7 @@ document.addEventListener("click",e=>{
     else if(party.trade_side)ledger.open("privateItems",null,{scope:party.id,side:party.trade_side});
     return;
   }
+  if(d.moveMenu!==undefined)return showMovementActions();
   if(d.resetList!==undefined){
     if(active==="products")resetProductLayout();
     view().hasStock=false;go(active,"");return;

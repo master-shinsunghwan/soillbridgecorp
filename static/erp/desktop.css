@@ -1131,21 +1131,38 @@ header:has(#moveHeading)>button{flex:none}
 }
 #tradePreview.movementReport :is([data-back],form,tr)[hidden]{display:none!important}
 #tradePreview.movementReport .movementDates>div{grid-column:span 1}
-#tradePreview.movementReport [data-move-scope]{font:inherit;color:var(--green);min-height:0;max-width:100%;white-space:normal;overflow-wrap:anywhere;background:transparent;border:0;padding:2px 0;text-decoration:underline;text-underline-offset:3px}
+:is(#movementDisplay,#movementActions){padding:16px;width:min(310px,94vw);overflow-wrap:anywhere}
+:is(#movementDisplay,#movementActions) h2{margin:0;font-size:16px}
+:is(#movementDisplay,#movementActions) button{display:block;width:100%;margin-top:6px}
+#movementDisplay button[aria-pressed=true]{color:white;background:var(--leaf)}
+#tradePreview.movementReport th button{font:inherit;color:inherit;min-width:0;min-height:0;padding:0;white-space:normal;border:0;background:none;text-align:inherit}
+@media screen{
+ #tradePreview.movementReport th button:hover{color:var(--green);text-decoration:underline}
+ #tradePreview.movementReport th [data-move-display]:after{content:" ▾"}
+ #tradePreview.movementReport th[aria-sort=ascending] button:after{content:" ↑"}
+ #tradePreview.movementReport th[aria-sort=descending] button:after{content:" ↓"}
+}
+#movementDestination :is(h2,p){margin:14px 18px;overflow-wrap:anywhere}
+#movementDestination h2{font-size:16px}
+#movementDestination .buttons{flex-wrap:wrap}
+#movementDestination button{flex:auto}
+#tradePreview.movementReport :is([data-move-scope],[data-move-open]){font:inherit;color:var(--green);min-height:0;max-width:100%;white-space:normal;overflow-wrap:anywhere;background:transparent;border:0;padding:2px 0;text-decoration:underline;text-underline-offset:3px}
 @media screen{
  #tradePreview.movementReport .movementHint{color:var(--green);font-size:13px}
  #tradePreview.movementReport .movementOrigin,#tradePreview.movementReport .movementOrigin td{background:var(--selected)}
  #tradePreview.movementReport [data-move-scope]:focus-visible{outline:2px solid var(--green)}
 }
 @media screen and (max-width:760px){
- #tradePreview.movementReport [data-move-scope]{min-height:36px;text-align:left;width:100%}
+ #tradePreview.movementReport :is([data-move-scope],[data-move-open]){min-height:36px;text-align:left;width:100%}
  #tradePreview.movementReport .movementDates>div{grid-column:1/-1}
  #tradePreview.ioReport.movementReport .movementDates>label:first-child{grid-column:auto}
  #tradePreview.ioReport.movementReport .buttons button{white-space:nowrap;flex:1 0 auto}
 }
 @media print{
  #tradePreview.movementReport .movementHint{display:none}
- #tradePreview.movementReport [data-move-scope]{display:inline;color:black;text-decoration:none;padding:0}
+ #movementDestination,#movementDisplay,#movementActions{display:none!important}
+ #tradePreview.movementReport th button{opacity:1}
+ #tradePreview.movementReport :is([data-move-scope],[data-move-open]){display:inline;color:black;opacity:1;text-decoration:none;padding:0}
 }
 #tradePreview.orderReport .buttons>div{grid-column:1/-1}
 #tradePreview.orderReport [role=status]{color:var(--green);overflow-wrap:anywhere}

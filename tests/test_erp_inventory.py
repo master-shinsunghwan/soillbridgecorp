@@ -468,6 +468,16 @@ class Inventory(unittest.TestCase):
         movement_ids = report()["movement_ids"]
         self.assertEqual(movement_ids, before["movement_ids"] + loss["movement_ids"])
         self.assertEqual(alias["movement_ids"], movement_ids[::-1])
+        compact = report(display="code", order="qty")
+        self.assertEqual(compact["movement_ids"], alias["movement_ids"])
+        self.assertEqual(compact["headers"], alias["headers"][:4] + alias["headers"][5:])
+        self.assertEqual(compact["rows"], [row[:4] + row[5:] for row in alias["rows"]])
+        with self.assertRaises(erp.Invalid):
+            report(op="movement_xlsx", order="qty", display="code", revision=alias["revision"])
+        raw, _ = report(op="movement_xlsx", order="qty", display="code", revision=compact["revision"])
+        sheet = load_workbook(BytesIO(raw)).active
+        self.assertEqual((sheet.max_column, sheet["D2"].value, sheet["E2"].value), (9, self.code.upper(), -4))
+        self.assertEqual((sheet["I2"].data_type, sheet["I2"].value), ("s", "=1+2%실사"))
         self.assertEqual(report(note="%")["movement_ids"], loss["movement_ids"])
         self.assertEqual(report(warehouse="다른창고")["movement_ids"], [])
         self.assertEqual(len(set(movement_ids)), 2)

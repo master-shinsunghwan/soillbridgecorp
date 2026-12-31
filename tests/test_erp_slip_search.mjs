@@ -937,7 +937,29 @@ import {baljuIdentityMatcher} from "../static/erp/desktop.js";
     assert.deepEqual(saleLookupOrder(key),{key:"",compare:null});
   console.log("PASS sale lookup sorts before paging, keeps missing dates last, stable ties and natural order");
 }
-import {movementPreferences} from "../static/erp/stock.js";
+import {movementPreferences,reportMovement} from "../static/erp/stock.js";
+{
+  const stock={id:"w2",code:"P",warehouse:"2창고"};
+  const party={id:"buy",code:"P1",name:"가상"};
+  const move={action_id:"B",created_at:"2026-12-30T15:01:02.999Z",stock_id:"w2",party_id:"buy",party_code:"P1",delta:-3};
+  const db={moves:[{...move,action_id:"A"},move],stock:[{...stock,id:"w1",warehouse:"1창고"},stock],
+    parties:[{id:"sell",code:"S1",name:"가상"},party]};
+  const report={headers:["품목코드","일시 (한국)","실물 증감","창고","거래처코드"],
+    rows:Array.from({length:2},()=>["P","2026-12-31 00:01:02",-3,"2창고","P1"]),movement_ids:["B","A"]};
+  assert.deepEqual(reportMovement(db,report,0),{id:"B",stock,party,time:"2026-12-31 00:01:02"});
+  assert.equal(reportMovement(db,report,1).id,"A");
+  assert.equal(reportMovement({...db,parties:db.parties.slice(0,1)},report,0).party,null);
+  for(const movement_ids of [null,["B"],["B","B"],["missing","A"]])
+    assert.equal(reportMovement(db,{...report,movement_ids},0),null);
+  for(const diff of [{delta:3},{stock_id:"w1"},{party_code:"S1"},{created_at:"2026-12-30T15:01:03Z"},{created_at:""}])
+    assert.equal(reportMovement({...db,moves:[{...move,...diff}]},report,0),null);
+  assert.equal(reportMovement({...db,moves:[move,move]},report,0),null);
+  assert.equal(reportMovement(db,report,2),null);
+  const noParty={...move,party_id:null,party_code:null};
+  const intake={...report,rows:[[...report.rows[0].slice(0,4),""]],movement_ids:["B"]};
+  assert.equal(reportMovement({...db,moves:[noParty]},intake,0).party,null);
+  console.log("PASS movement report resolves exact posting, warehouse, party code and KST second");
+}
 {
   const defaults={remember:false,scope:"all",rowLimit:2000};
   assert.deepEqual(movementPreferences(null),defaults);

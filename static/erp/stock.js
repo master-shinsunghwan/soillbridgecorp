@@ -92,6 +92,26 @@ export function movementPreferences(saved){
   const rowLimit=Number.isInteger(count)&&count>=10&&count<=2000?count:2000;
   return {remember,scope,rowLimit};
 }
+// The report can extend beyond the latest 500 movements. Never substitute
+// another posting, even if the date, code and amount all happen to match.
+export function reportMovement(db,report,index){
+  const {headers,rows,movement_ids:ids}=report;
+  const id=ids?.[index],row=rows?.[index];
+  if(!id||!row||!Array.isArray(ids)||ids.length!==rows.length||ids.indexOf(id)!==ids.lastIndexOf(id))return null;
+  const matches=db.moves.filter(m=>m.action_id===id);
+  if(matches.length!==1)return null;
+  const move=matches[0],stock=db.stock.find(s=>s.id===move.stock_id);
+  const field=name=>row[headers.indexOf(name)];
+  const instant=Date.parse(move.created_at);
+  if(!stock||!Number.isFinite(instant)||!move.delta||
+      stock.code!==field("품목코드")||stock.warehouse!==field("창고")||move.delta!==field("실물 증감")||
+      (move.party_code||"")!==field("거래처코드"))return null;
+  const time=new Date(instant+9*3600000).toISOString().slice(0,19).replace("T"," ");
+  if(time!==field("일시 (한국)"))return null;
+  const party=move.party_id&&move.party_code&&db.parties.find(p=>p.id===move.party_id&&p.code===move.party_code);
+  return {id,stock,party:party||null,time};
+}
+
 export function movementScope(query,key,value){
   if(!["code","party"].includes(key)||!value)return null;
   return {...query,scope:"all",warehouse:"",code:"",party:"",note:"",[key]:value};
