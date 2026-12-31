@@ -10163,10 +10163,11 @@ export function quickQuantityEdit(f,index,terms,privateBasis){
 export function canUndoQuickQuantity(f,index,edit){
   if(!edit||index!==edit.index||edit.scope!==taxScope(f)||edit.price!==f.price.value||
       edit.date!==f.date.value)return false;
-  if(edit.tax===f.tax.value)return true;
+  const tax=edit.reviewedTax??edit.tax;
+  if(tax===f.tax.value)return true;
   // The first quantity keystroke may have restored the unadjusted tax.
-  const prior=edit.terms.roundingBasis;
-  return !!prior&&prior.tax===edit.tax&&String(prior.change.tax-prior.change.delta)===f.tax.value;
+  const prior=edit.reviewedTax===undefined?edit.terms.roundingBasis:edit.reviewedBasis;
+  return !!prior&&prior.tax===tax&&String(prior.change.tax-prior.change.delta)===f.tax.value;
 }
 
 // Only an explicit percentage calculation on the same line is reusable.
@@ -10182,6 +10183,15 @@ export function quickQuantityAmounts(f,basis){
 export function changedTaxBasis({taxBasis,qty,price,tax}){
   return !!taxBasis&&taxBasis.tax===tax&&(taxBasis.later===true||taxBasis.scopeChanged===true||
     taxBasis.qty!==qty||taxBasis.price!==price);
+}
+
+// A changed quantity invalidates a percentage calculation even when its old tax
+// happens to produce a multiple of ten. Typed, retained and back-calculated taxes
+// do not opt into the quick-entry percentage method.
+export function staleQuantityTax(row){
+  const basis=row.taxBasis;
+  return !!row.sku&&["round","truncate"].includes(basis?.calcMode)&&
+    basis.qty!==row.qty&&changedTaxBasis(row);
 }
 
 export function manualTaxReminder(row,db){
@@ -17621,8 +17631,8 @@ function previewManualLines(items,heading,caption,conflict,form,categories,catal
   const payment=single&&paymentMethod&&!paymentMethod.disabled?
     (paymentMethod.value!=="credit"&&planBook&&!planBook.disabled?planBook:paymentMethod):null;
   const proof=noProof?.disabled?null:noProof;
-  const check=previewReferenceCheck(items.map(({line,roundingIssue,adjustment,taxFree})=>
-    roundingIssue?{...line,tax:""}:{...line,adjustment,taxFree}),
+  const check=previewReferenceCheck(items.map(({line,roundingIssue,quantityTaxIssue,adjustment,taxFree})=>
+    roundingIssue||quantityTaxIssue?{...line,tax:""}:{...line,adjustment,taxFree}),
     form.querySelector("[data-slip-review]")?.value||"",form.querySelector("[data-vat-review]")?.value||"");
   const lookup=form.querySelector(".categoryLookup input");
   const pending=!!lookup?.value.trim();
@@ -17637,7 +17647,7 @@ function previewManualLines(items,heading,caption,conflict,form,categories,catal
   const quick=form.querySelector("[data-quick-item-keys]");
   const taxReview=quick&&trades.includes(kind)&&!form.elements.costType?.value&&form.elements.tax?.hasAttribute("data-round-trade");
   const rows=items.map(({line,code,name,unit,spec,qty,price,amount,tax:vat,taxFree,warning,stockLabel,stockWarning,projection,holdHint,recent,privateLabel,kitLines},i)=>{
-    const issue=manualLineIssue(line)||items[i].roundingIssue;
+    const issue=manualLineIssue(line)||items[i].roundingIssue||items[i].quantityTaxIssue;
     if(!issue){
       readyRows.push(items[i]);
       completed.push({sku_id:line.sku,quantity:line.qty,manual_stock_id:line.manualStock});
@@ -17651,7 +17661,7 @@ function previewManualLines(items,heading,caption,conflict,form,categories,catal
       ${manualMemoSummary(line)}
       <br>${detail}${taxFree?" · 면세 품목":""}${stockLabel?"<br>"+esc(stockLabel):""}
       ${taxReview?`<span data-tax-figures data-internal-note>${issue?"입력 중 · 검산 제외":quickTaxFigures(quickTaxReview([items[i]]))}</span>`:""}
-      ${items[i].adjustment?`<br><small data-line-adjustment data-internal-note>${highlightWon(esc(itemRoundingText(items[i].adjustment)))}</small>`:""}
+      ${!issue&&items[i].adjustment?`<br><small data-line-adjustment data-internal-note>${highlightWon(esc(itemRoundingText(items[i].adjustment)))}</small>`:""}
       ${check?.notes[i]?`<br><strong data-internal-note data-preview-supply style="color:var(--alert)">${esc(check.notes[i])}</strong>`:""}
       ${projection?`<br><small data-line-projection>${esc(projection)}</small>`:""}
       ${holdHint?`<br><small data-line-hold>${esc(holdHint)}</small>`:""}
@@ -17991,7 +18001,7 @@ function bindItemTax(form,note,taxFreeItems,verifyTax,currentIndex=()=>0,skuAt){
   return {updateItemTax,checkTaxItems,deferTaxReview,finishTaxReview};
 }
 
-function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,{inspectHistory,inspectPrices,linkData,linkedReturnNote,priceContext,entryOffers},focusSlipField,copyExtras,refreshInput,verifyPrice,verifyTax,finishAmount){
+function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,{inspectHistory,inspectPrices,linkData,linkedReturnNote,priceContext,entryOffers},focusSlipField,copyExtras,refreshInput,verifyPrice,verifyTax,finishAmount,preparePreview){
   const hasExemptTax=row=>taxFreeItems.has(row.sku)&&/^\d{1,12}$/.test(row.tax)&&Number(row.tax)>0;
   let catalog,lineSpecs;
   // The link lookup can refresh while a different line is being edited.
@@ -18463,6 +18473,8 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,{i
     optionalShortcut(close,"Alt+X","확인 후 닫기"):null;
   // The split option is hidden for one item and can retain an earlier unchecked state.
   const oneVoucher=()=>lines.length===1||single.checked;
+  const needsQuantityTax=row=>quickPartyKey&&!f.costType.value&&trades.includes(f.kind.value)&&staleQuantityTax(row);
+  const focusTaxReview=()=>(terms.reviewTax&&!terms.reviewTax.hidden?terms.reviewTax:f.tax).focus();
   function reviewItems(){
     catalog??=new Map(db.finance.products.map(p=>[p.id,p]));
     lineSpecs??=currentProductSpecs(db);
@@ -18483,6 +18495,9 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,{i
   }
   preview.onclick=()=>{
     if(save.disabled||preview.hidden||$("manualPreview")?.open||deferTaxReview(preview))return;
+    preparePreview(showPreview);
+  };
+  function showPreview(){
     $("manualPreview")?.remove();
     if(!canLeaveManualLine())return;
     lines[current]=read();
@@ -18495,6 +18510,7 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,{i
     }
     for(const item of items){
       const row=item.line,match=linkedMatch(row);
+      if(needsQuantityTax(row))item.quantityTaxIssue={message:"수량 변경 전 세액 · 확인 후 합산합니다."};
       if(f.manualStock&&row.sku){
         const stock=stockById.get(row.manualStock);
         if(row.manualStock){
@@ -18526,9 +18542,10 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,{i
         items[index].stockWarning?f.manualStock:null;
       if(lines.length>1)edit(index);
       else f.sku.focus();
+      if(!issue&&field===f.tax&&items[index].quantityTaxIssue)return focusTaxReview();
       if(field&&!field.disabled&&!field.readOnly)focusSlipField(field);
     });
-  };
+  }
   sort.onclick=()=>{
     if(save.disabled||lines.length<2||$("manualSort")?.open||deferTaxReview(sort))return;
     // A rapid reopen can precede the previous dialog's queued close event.
@@ -18872,12 +18889,20 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,{i
     return false;
   }
   function collect(data){
+    if(!review())return false;
+    const index=quickPartyKey?(lines.length===1?[read()]:lines).findIndex(needsQuantityTax):-1;
+    if(index>=0){
+      if(index!==current)edit(index);
+      reviewError=(index+1)+"번째 품목 · 수량 변경 전 세액입니다. 세액을 다시 계산하거나 확인 후 ‘현재 세액 유지’를 선택하세요.";
+      $("moneyError").textContent=reviewError;
+      focusTaxReview();
+      return false;
+    }
     if(lines.length===1){
       if(!note.disabled&&note.value.trim())data.itemNote=note.value.trim();
       collectStockMemos(form,data);
       return true;
     }
-    if(!review())return false;
     const [first,...extraItems]=lines.map(({warehouse,warehouseReset,memoLocked,autoMemo,descriptionBasis,itemMemoBasis,appliedTerms,pickedSku,supplyReview,taxBasis,roundingBasis,priceBasis,qtyBasis,...row})=>({
       ...row,qty:Number(row.qty),price:Number(row.price),tax:Number(row.tax)
     }));
@@ -23920,8 +23945,9 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         privateSelection={party,kind,...privateEntryOffers(historyDb,party,kind)};
       return privateSelection;
     }
+    let prepareQuantityPreview=open=>open();
     if($("addManualItem"))batch=manualItemEditor(form,products,payload,historyDb,terms,taxFreeItems,priceEntries,{inspectHistory,inspectPrices,linkData,linkedReturnNote,priceContext,entryOffers},focusSlipField,
-      multiCopy?statementCopy.slice(1):[],refreshInput,verifyPrice,verifyTax,finishAmount);
+      multiCopy?statementCopy.slice(1):[],refreshInput,verifyPrice,verifyTax,finishAmount,open=>prepareQuantityPreview(open));
     if(batch||singleReview||copying){
       // Single copies, including cash and charges, have no multi-line editor.
       checkDraftTerms=data=>batch?batch.draftTermsCheck(data,stockData):
@@ -24107,33 +24133,57 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         quickTaxError="";
       }
       qty.addEventListener("input",clearQuickTaxError);
-      const switchItemQuantity=async e=>{
+      // Reviewing a keypad quantity must use the same verified calculation as Enter.
+      // Keep the pre-edit snapshot so closing the preview still allows ÷ to undo.
+      async function applyQuantity(open){
+        if(writing||!qty.reportValidity())return;
+        const trip=returnSku;
+        const f=form.elements,basis=terms.taxBasis;
+        const result=op==="add"&&!copying&&!f.tax.disabled&&!f.tax.readOnly&&
+          !taxFreeItems.has(sku.value)&&quickQuantityAmounts(f,basis);
+        if(result){
+          if(result.error){
+            quickTaxError=result.error;
+            $("moneyError").textContent=quickTaxError;
+            return;
+          }
+          const index=batch?.currentIndex()??0,quantity=qty.value,id=sku.value;
+          if(!await verifyTax(qty,[{index,sku:id}])||document.activeElement!==qty||
+              returnSku!==trip||sku.value!==id||qty.value!==quantity||(batch?.currentIndex()??0)!==index||
+              terms.taxBasis!==basis||basis.scope!==taxScope(f)||f.tax.value!==basis.tax||
+              f.price.value!==basis.price)return;
+          f.tax.value=String(result.tax);
+          terms.taxBasis={...basis,qty:quantity,tax:f.tax.value,quickRecalculated:true};
+          terms.roundingBasis=lineRoundingBasis({party:f.party.value,kind:f.kind.value,sku:id,
+            qty:quantity,price:f.price.value,tax:f.tax.value},null,result.adjustment);
+          form.oninput();
+        }
+        if(!open)return focusSlipField(sku);
+        open();
+        const modal=$("manualPreview");
+        if(!modal?.open)return;
+        const reviewed=returnSku={...trip,reviewedTax:f.tax.value,reviewedBasis:terms.roundingBasis};
+        modal.addEventListener("close",()=>{
+          if(returnSku===reviewed&&document.activeElement!==qty)returnSku=null;
+        },{once:true});
+      }
+      const preview=$("previewManualItems");
+      if(quickDay&&preview){
+        // Mouse and touch clicks normally blur the quantity before click is dispatched.
+        preview.addEventListener("mousedown",event=>{
+          if(returnSku&&document.activeElement===qty&&event.button===0)event.preventDefault();
+        });
+        prepareQuantityPreview=open=>{
+          if(returnSku?.id!==sku.value||sku.disabled||document.activeElement!==qty)return open();
+          return applyQuantity(open);
+        };
+      }
+      const switchItemQuantity=e=>{
         if(!plainEntryKey(e,true))return;
         if(e.key==="Enter"&&e.target===qty&&returnSku?.id===sku.value&&!sku.disabled){
           e.preventDefault();
-          if(writing||e.repeat||!qty.reportValidity())return;
-          const f=form.elements,basis=terms.taxBasis;
-          const result=op==="add"&&!copying&&!f.tax.disabled&&!f.tax.readOnly&&
-            !taxFreeItems.has(sku.value)&&quickQuantityAmounts(f,basis);
-          if(result){
-            if(result.error){
-              quickTaxError=result.error;
-              $("moneyError").textContent=quickTaxError;
-              return;
-            }
-            const index=batch?.currentIndex()??0,quantity=qty.value,id=sku.value,trip=returnSku;
-            if(!await verifyTax(qty,[{index,sku:id}])||document.activeElement!==qty||
-                returnSku!==trip||sku.value!==id||qty.value!==quantity||(batch?.currentIndex()??0)!==index||
-                terms.taxBasis!==basis||basis.scope!==taxScope(f)||f.tax.value!==basis.tax||
-                f.price.value!==basis.price)return;
-            f.tax.value=String(result.tax);
-            terms.taxBasis={...basis,qty:quantity,tax:f.tax.value,quickRecalculated:true};
-            terms.roundingBasis=lineRoundingBasis({party:f.party.value,kind:f.kind.value,sku:id,
-              qty:quantity,price:f.price.value,tax:f.tax.value},null,result.adjustment);
-            form.oninput();
-          }
-          focusSlipField(sku);
-          return;
+          if(e.repeat)return;
+          return applyQuantity();
         }
         if(e.code!=="NumpadDivide")return;
         if(sku.disabled||qty.disabled||qty.readOnly||findItem.hidden||!sku.value)return;

@@ -3489,7 +3489,7 @@ import {voucherSettlementStep,returnCreditStep} from "../static/erp/ledger.js";
   console.log("PASS individual receipts and payments review the amount before saving");
   console.log("PASS voucher settlement walks payment fields to review without intercepting shortcuts");
 }
-import {quickQuantityEdit,canUndoQuickQuantity,quickQuantityAmounts,amountShortcut,changedTaxBasis,manualTaxBasis,enteredTaxBasis,reviewTaxDate,manualTaxReminder} from "../static/erp/ledger.js";
+import {quickQuantityEdit,canUndoQuickQuantity,quickQuantityAmounts,staleQuantityTax,amountShortcut,changedTaxBasis,manualTaxBasis,enteredTaxBasis,reviewTaxDate,manualTaxReminder} from "../static/erp/ledger.js";
 {
   const fields={date:"2026-12-30",party:"S",kind:"sale",sku:"PAN",costType:"",qty:"1",price:"2961",tax:"299"};
   const form=changes=>Object.fromEntries(Object.entries({...fields,...changes}).map(([k,value])=>[k,{value}]));
@@ -3507,6 +3507,13 @@ import {quickQuantityEdit,canUndoQuickQuantity,quickQuantityAmounts,amountShortc
   assert.equal(canUndoQuickQuantity(form(),1,edit),false);
   assert.equal(canUndoQuickQuantity(form(),2,null),false);
   assert.equal(canUndoQuickQuantity(form({tax:"296"}),2,quickQuantityEdit(form(),2,{})),false);
+  const reviewed={...edit,reviewedTax:"588",reviewedBasis:{tax:"588",change:{tax:588,delta:-4}}};
+  for(const tax of ["588","592"])assert.ok(canUndoQuickQuantity(form({qty:"3",tax}),2,reviewed));
+  for(const tax of ["589","296","299"])assert.equal(canUndoQuickQuantity(form({tax}),2,reviewed),false);
+  assert.equal(canUndoQuickQuantity(form({tax:"588",sku:"LID"}),2,reviewed),false);
+  assert.equal(canUndoQuickQuantity(form({tax:"588"}),1,reviewed),false);
+  assert.equal(canUndoQuickQuantity(form({tax:"296"}),2,{...edit,reviewedTax:"300"}),false);
+  console.log("PASS quick quantity undo after preview accepts only the reviewed row and its own pre-rounding tax");
   console.log("PASS F9 divide cancels only the original line quantity edit with its own VAT and terms");
 }
 {
@@ -3528,6 +3535,15 @@ import {quickQuantityEdit,canUndoQuickQuantity,quickQuantityAmounts,amountShortc
   assert.match(calc({price:"1"},{price:"1"}).error,/음수/);
   assert.ok(calc({qty:"99999999",price:"999999999999"},{price:"999999999999"}).error);
   console.log("PASS quick quantity edits preserve the selected VAT method and adjust only the current product tax");
+  const stale=(patch={},override={})=>staleQuantityTax({...fields,taxBasis:{...basis,...patch},...override});
+  assert.ok(stale());
+  assert.ok(stale({calcMode:"truncate"}));
+  assert.equal(stale({calcMode:undefined}),false);
+  assert.equal(stale({qty:"2"}),false);
+  assert.equal(stale({}, {sku:""}),false);
+  assert.equal(stale({}, {tax:"588"}),false);
+  assert.equal(staleQuantityTax(fields),false);
+  console.log("PASS quick save identifies stale calculated quantity taxes without reinterpreting entered taxes");
 }
 {
   const basis={qty:"4",price:"1800",tax:"720"};
