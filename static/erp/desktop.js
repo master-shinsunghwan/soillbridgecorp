@@ -2120,6 +2120,7 @@ export function itemReport(db,initial={}){
     <label>평균단가보고<select name="average"><option value="">표시 안 함</option><option value="yes">평균단가 표시</option></select></label>
     ${db.permissions.includes("erp_finance_view")?'<label>매출이익보고<select name="profit"><option value="">표시 안 함</option><option value="yes">발주모아 대조분 · 화면 전용</option></select></label>':""}
     <div><button type="button" data-today>오늘</button><button type="button" data-month>이번 달</button>
+      <button type="button" data-all-dates title="조회 가능한 전체 확정 품목 전표의 첫날부터 마지막 날까지">전체 기간</button>
       <button type="button" data-item-xlsx title="거래내역 엑셀" hidden disabled>엑셀</button>
       <button type="submit" class="primary">인쇄</button><button type="button" data-close>닫기</button></div>
     <small data-item-note role="status" hidden></small>
@@ -2128,8 +2129,25 @@ export function itemReport(db,initial={}){
   const print=modal.querySelector("[type=submit]");
   const month=today.slice(0,8)+"01";
   const excel=form.querySelector("[data-item-xlsx]"),note=form.querySelector("[data-item-note]");
-  f.from.value=initial.from||(initial.to&&initial.to<month?initial.to.slice(0,8)+"01":month);
-  f.to.value=initial.to||today;
+  // An open movement range must include historical slips, even across months.
+  let first="",last="";
+  for(const row of index){
+    if(!isItemSlip(row)||!row.effective_on)continue;
+    if(!first||row.effective_on<first)first=row.effective_on;
+    if(row.effective_on>last)last=row.effective_on;
+  }
+  const defaultFrom=initial.to&&initial.to<month?initial.to.slice(0,8)+"01":month;
+  if(initial.movement){
+    f.from.value=initial.from||(first&&(!initial.to||first<=initial.to)?first:initial.to||defaultFrom);
+    f.to.value=initial.to||(last&&(!initial.from||last>=initial.from)?last:initial.from||today);
+  }else{
+    f.from.value=initial.from||defaultFrom;
+    f.to.value=initial.to||today;
+  }
+  const allDates=form.querySelector("[data-all-dates]");
+  allDates.disabled=!first;
+  allDates.onclick=()=>{f.from.value=first;f.to.value=last;draw();};
+
   if(initial.party==="choose")f.party.add(new Option("거래처 코드 선택","choose"),0);
   if(initial.sku==="choose")f.sku.add(new Option("품목 코드 선택","choose"),0);
   f.party.value=initial.party||"";

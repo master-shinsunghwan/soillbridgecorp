@@ -3148,8 +3148,10 @@ document.addEventListener("click",e=>{
   if(d.tab)go(d.tab);
     if(d.itemReport!==undefined&&active==="moves"&&db.finance){
       const v=view();
-      itemReport(db,{from:v.from,to:v.to,daily:v.period==="0"||v.period==="1",
-        sku:v.exactStock?(db.finance.products.find(p=>p.code===stockById.get(v.exactStock)?.code)?.id||"choose"):"",
+      const code=stockById.get(v.exactStock)?.code;
+      const products=code?db.finance.products.filter(p=>p.code===code):[];
+      itemReport(db,{movement:true,from:v.from,to:v.to,daily:v.period==="0"||v.period==="1",
+        sku:v.exactStock?(products.length===1?products[0].id:"choose"):"",
         party:v.moveParty||""});
       return;
     }
