@@ -3646,6 +3646,15 @@ export function productPrintMatch(record,code,name){
   return norm(record.code).includes(norm(code))&&norm(record.name).includes(norm(name));
 }
 
+// Both bulk actions operate on the current preview, including its exclusion rule.
+export function setPrintSelection(records,selected,visible,include){
+  for(const row of records){
+    if(!visible(row))continue;
+    if(include)selected.add(row.id);
+    else selected.delete(row.id);
+  }
+}
+
 // The picker can narrow the current preview, never widen its print scope.
 export function productPrintSelection(rows,selected){
   const scope=new Set(rows.map(row=>row.id));
@@ -3701,7 +3710,7 @@ export function productPrint(db,records,view={},source=null,capacities=new Map()
       <label>품목코드 검색<input type="search" name="filterCode" autocomplete="off" placeholder="코드 일부"></label>
       <label>품목명 검색<input type="search" name="filterName" autocomplete="off" placeholder="품목명 일부"></label>
       <button type="button" data-clear-search>코드·품목명 초기화</button>
-      <label class="excludeReport"><input name="excludeReport" type="checkbox" checked>보고서 미출력 품목 제외</label>
+      <label class="excludeReport"><input name="excludeReport" type="checkbox" checked>보고서 미출력 품목 제외</label><small data-print-exclusions role="status" hidden></small>
     </div><div class="buttons"><button type="button" data-pick-items>품목 선택</button>
       <button type="button" data-all>전체 선택</button><button type="button" data-none>전체 해제</button>
       <button type="button" data-pick-cancel>선택 취소</button><button type="button" data-pick-apply class="primary">선택 적용</button>
@@ -3774,6 +3783,8 @@ export function productPrint(db,records,view={},source=null,capacities=new Map()
     for(const p of db.finance.products)prices.set(key+":"+p.code,recent.get(p.id));
   }
   function summary(){
+    const exclusions=form.querySelector("[data-print-exclusions]");
+    exclusions.hidden=true;
     if(picker){
       body.querySelector("h3").textContent="인쇄할 품목 선택";
       body.querySelector("p").textContent=`현재 대상 ${picker.size}건 · 검색 결과 ${records.filter(visible).length}건 · 총 선택 ${picker.checked.size}건`;
@@ -3784,7 +3795,14 @@ export function productPrint(db,records,view={},source=null,capacities=new Map()
     const chosen=records.filter(r=>visible(r)&&selected.has(r.id));
     const count=chosen.length;
     const hasKits=chosen.some(r=>capacities.has(r.id));
-    const excluded=records.filter(r=>inScope(r)&&hiddenCodes.has(r.code)).length;
+    const omitted=records.filter(r=>inScope(r)&&hiddenCodes.has(r.code));
+    const excluded=omitted.length;
+    if(excluded){
+      const retained=omitted.filter(row=>selected.has(row.id)).length;
+      exclusions.textContent=f.excludeReport.checked?"제외 "+excluded+"건 · 해제 시 "+retained+"건 선택 복원":
+        "미출력 지정 "+excluded+"건 중 "+retained+"건 출력";
+      exclusions.hidden=false;
+    }
     body.querySelector("p").textContent="조회 시각 "+db.asOf.slice(0,16).replace("T"," ")+" · "+count+"개 품목·창고"+
       (f.filterCode.value.trim()||f.filterName.value.trim()?" · 검색 결과 중 선택한 행만 출력":"")+
       (category?" · 품목분류 "+category:"")+
@@ -3808,7 +3826,7 @@ export function productPrint(db,records,view={},source=null,capacities=new Map()
     f.column.value=inventory?"stock":customColumn;
     const detail=!picker&&(inventory||f.format.value==="detail"),key=picker?"stock":f.column.value;
     syncPrices(key);
-    const scope=f.filterCode.value.trim()||f.filterName.value.trim()?"검색분":picker?"대상":f.printItemType.value?"구분":"전체";
+    const scope=f.filterCode.value.trim()||f.filterName.value.trim()?"검색분":picker?"대상":f.printItemType.value?"구분":f.excludeReport.checked&&hiddenCodes.size?"표시분":"전체";
     form.querySelector("[data-all]").textContent=scope+" 선택";
     form.querySelector("[data-none]").textContent=scope+" 해제";
     modal.classList.toggle("landscape",f.orientation.value==="landscape");
@@ -3908,8 +3926,8 @@ export function productPrint(db,records,view={},source=null,capacities=new Map()
     view.productPrintOptions={title:f.title.value.trim()||"품목 현황",column:scoped?"empty":f.column.value};
     window.print();
   };
-  form.querySelector("[data-all]").onclick=()=>{records.filter(visible).forEach(r=>checked().add(r.id));draw();};
-  form.querySelector("[data-none]").onclick=()=>{records.filter(picker?visible:inScope).forEach(r=>checked().delete(r.id));draw();};
+  form.querySelector("[data-all]").onclick=()=>{setPrintSelection(records,checked(),visible,true);draw();};
+  form.querySelector("[data-none]").onclick=()=>{setPrintSelection(records,checked(),visible,false);draw();};
   pick.onclick=()=>{
     picker=productPrintSelection(records.filter(visible),selected);
     picker.previous=[f.filterCode.value,f.filterName.value];

@@ -1040,7 +1040,7 @@ import {emptyProductHistory,emptySelectedHistory,selectedKitHint} from "../stati
   assert.equal(emptyProductHistory(db,[],"Z"),"");
   console.log("PASS empty product history distinguishes kits and filtered results");
 }
-import {bulkSupplyReview,bulkItemError,bulkItemCaption,bulkSlipLines,productPrintSelection,pickerPrintRows,productTypeMatch,productPrintPrices,printPriceHistory} from "../static/erp/desktop.js";
+import {bulkSupplyReview,bulkItemError,bulkItemCaption,bulkSlipLines,productPrintSelection,setPrintSelection,pickerPrintRows,productTypeMatch,productPrintPrices,printPriceHistory} from "../static/erp/desktop.js";
 {
   const entries=new Map([["A",{qty:"3",price:"2961",itemNote:"private text"}],
     ["B",{qty:"2",price:"1501",reference:{price:70000}}]]);
@@ -1167,6 +1167,12 @@ import {bulkSupplyReview,bulkItemError,bulkItemCaption,bulkSlipLines,productPrin
   assert.deepEqual(pickerPrintRows(rows,[]),[]);
   console.log("PASS voucher print scope uses matching codes once across all warehouses");
   const selected=new Set([7,9,10]);
+  const preview=new Set([7,8,9]);
+  const visible=r=>r.id===8;
+  setPrintSelection(rows,preview,visible,false);
+  assert.deepEqual([...preview],[7,9]);
+  setPrintSelection(rows,preview,visible,true);
+  assert.deepEqual([...preview],[7,9,8]);
   const picker=productPrintSelection(rows,selected);
   assert.equal(picker.size,3);
   assert.deepEqual([...picker.checked],[7,9]);
