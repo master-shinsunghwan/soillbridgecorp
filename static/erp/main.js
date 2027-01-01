@@ -2704,6 +2704,12 @@ function openPickerItem(code,complete){
     return `<label>${label}<input name="${key}" data-picker-term type="number" inputmode="numeric"
       step="1" min="${quantity?1:0}" max="${quantity?99999999:999999999999}" placeholder="선택" enterkeyhint="next"></label>`;
   }).join(""));
+  for(const [key] of terms){
+    const field=fields.namedItem(key);
+    field.addEventListener("mouseup",event=>{
+      if(event.button===0&&field.value!==""&&document.activeElement===field)field.select();
+    });
+  }
   $("fields").insertAdjacentHTML("beforeend","<p>단가와 수량은 품목대장 기준입니다. 거래처 전용단가는 변경하지 않습니다.</p>");
   $("fields").insertAdjacentHTML("beforeend","<p>저장하면 품목대장에 바로 등록됩니다. 입력 중인 거래는 저장되지 않습니다.</p>");
   fields.code.value=code;

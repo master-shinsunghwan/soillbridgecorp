@@ -10353,6 +10353,19 @@ import {voucherProducts,privateStockTotals,privateItemOrder,privateItemSort,priv
   assert.equal(info().hasAvailable,true);
   assert.match(info().inventory[0],/세트 본품.*구성 가능 3세트/);
   assert.doesNotMatch(info().inventory[0],/판매가능 0개/);
+  Object.assign(pan,{name:"팬",unit:"개"});
+  Object.assign(lid,{name:"뚜껑",unit:"장"});
+  assert.match(info().inventory[0],/1세트 구성 P 팬 3개 \+ L 뚜껑 1장/);
+  assert.doesNotMatch(info("purchase").inventory[0],/1세트 구성/);
+  const extra=["A","B"].map(code=>({...pan,id:code,code,name:code+"부속"}));
+  const large={...db,stock:[...db.stock,...extra],componentRecipes:{kit:{parts:[
+    ...parts,...extra.map(row=>({stock:row.id,qty:1}))
+  ]}}};
+  const overview=voucherProducts(large,"sale","")[0][3].inventory[0];
+  assert.match(overview,/A부속 1개 외 1종/);
+  assert.doesNotMatch(overview,/B부속/);
+  assert.match(voucherProducts(large,"sale","","k")[0][3].inventory[0],/B부속 1개/);
+  assert.deepEqual(voucherProducts({...large,permissions:[]},"sale","","k")[0][3].inventory,[]);
   assert.doesNotMatch(info("purchase").inventory[0],/구성 가능/);
   pan.available=5;
   assert.match(info().inventory[0],/구성 가능 1세트/);
@@ -10366,6 +10379,7 @@ import {voucherProducts,privateStockTotals,privateItemOrder,privateItemSort,priv
     db.componentRecipes.kit.parts=invalid;
     assert.equal(info().hasAvailable,false);
     assert.match(info().inventory[0],/구성 가능 수량 확인 필요/);
+    assert.doesNotMatch(info().inventory[0],/1세트 구성/);
   }
   db.componentRecipes.kit.parts=parts;
   pan.warehouse="다른 창고";

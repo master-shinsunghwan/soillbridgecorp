@@ -7198,13 +7198,22 @@ export function currentSlipSpecs(db,raw=currentProductSpecs(db)){
 // Use the same per-warehouse recipe and snapshot in the general and private pickers.
 function saleKitLookup(db){
   let byStockId;
-  return stock=>{
+  return (stock,previewLimit=0)=>{
     const recipe=db.componentRecipes?.[stock.id];
     if(!recipe||Array.isArray(recipe.parts)&&!recipe.parts.length)return null;
     byStockId??=new Map(db.stock.map(row=>[row.id,row]));
     const review=validManualParts(byStockId,db.componentRecipes,stock,recipe.parts)
       ?manualKitAvailability(byStockId,recipe.parts,"1"):null;
-    return {capacity:review?.capacity??null,
+    let preview="";
+    if(review&&previewLimit>0){
+      const list=recipe.parts.slice(0,previewLimit).map(part=>{
+        const row=byStockId.get(part.stock);
+        return [row.code,row.name,money(part.qty)+(row.unit||"")].filter(Boolean).join(" ");
+      });
+      const more=recipe.parts.length-list.length;
+      preview=" · 1세트 구성 "+list.join(" + ")+(more?" 외 "+money(more)+"종":"");
+    }
+    return {capacity:review?.capacity??null,preview,
       text:review?"구성 가능 "+money(review.capacity)+"세트":"구성 가능 수량 확인 필요"};
   };
 }
@@ -7245,11 +7254,11 @@ export function voucherProducts(db,kind,partyId,selectedId=null){
     let hasAvailable=false;
     const inventory=locations?.map(s=>{
       // A kit is reserved by its components, even if the parent has an old balance.
-      const kit=kind==="sale"&&kitFor(s);
+      const kit=kind==="sale"&&kitFor(s,selectedId?Infinity:3);
       let availability;
       if(kit){
         if(kit.capacity>0n)hasAvailable=true;
-        availability="세트 본품 · "+kit.text;
+        availability="세트 본품 · "+kit.text+kit.preview;
       }else{
         if(s.available>0)hasAvailable=true;
         availability="판매가능 "+money(s.available)+unit;
@@ -8339,7 +8348,7 @@ export function privateStockTotals(db,side){
   }
   for(const [code,rows] of locations){
     const actual=rows.reduce((sum,row)=>sum+BigInt(row.actual),0n);
-    const kits=side==="sale"?rows.map(kitFor):[];
+    const kits=side==="sale"?rows.map(row=>kitFor(row)):[];
     if(!kits.some(Boolean)){
       totals.set(code,[actual,rows.reduce((sum,row)=>sum+BigInt(row.available),0n)]);
       continue;
