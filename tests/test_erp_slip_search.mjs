@@ -667,7 +667,7 @@ import {returnPickerReview,recoveryRegistration,shipmentRegistration,shipmentDat
   assert.equal(review(day,null,keep,[{...reversal,state:"discarded"}])(linked),"");
   console.log("PASS return picker reviews initial dates by source, recovery and closed trade period");
 }
-import {draftReturnReview,saleLookupAvailable,parentSaleBalance,linkedLedgerReturns,linkedReturnRoom,purchaseNet,saleLookupOrder,saleLookupDates,saleLookupMatcher,saleLookupQuery,saleOrderPeriod,saleOrderBounds,saleMovementDay,saleOrderIdentityMatcher,saleLookupTotals,saleReturnableUnits,saleReturnableText} from "../static/erp/ledger.js";
+import {draftReturnReview,saleLookupAvailable,parentSaleBalance,linkedLedgerReturns,linkedReturnRoom,purchaseNet,saleLookupOrder,saleLookupDates,saleLookupMatcher,saleLookupQuery,saleOrderPeriod,saleOrderBounds,saleMovementDay,orderDetailIndex,saleOrderIdentityMatcher,saleLookupTotals,saleReturnableUnits,saleReturnableText} from "../static/erp/ledger.js";
 {
   const sale={id:"s",kind:"sale",state:"posted",party_id:"A",sku_id:"SKU",quantity:10,gross:11000,balju_order:"O",balju_line:"L"};
   const ret={id:"r",target_id:"s",kind:"sale_return",state:"posted",party_id:"A",sku_id:"SKU",quantity:2,gross:2200};
@@ -860,6 +860,11 @@ import {draftReturnReview,saleLookupAvailable,parentSaleBalance,linkedLedgerRetu
 {
   const linked={balju_order:"B1",line_ref:"ROW-1"};
   const part={...linked,component_id:"kit",component_line:"ROW-1",line_ref:"internal"};
+  const groupItems=["B1","B10","B1"," ","B1"].map((balju_order,i)=>({order:{balju_order,party_id:i===4?"other":"seller",id:i}}));
+  const groups=orderDetailIndex(groupItems,"seller");
+  assert.deepEqual([...groups.keys()],["B1","B10"]);
+  assert.deepEqual(groups.get("B1"),[groupItems[0],groupItems[2]]);
+  assert.equal(orderDetailIndex(groupItems,"").size,0);
   const matches=saleOrderIdentityMatcher({baljuOrder:" B1 ",baljuLine:" ROW-1 "});
   assert.ok(matches(linked)&&matches(part));
   // The first kit reservation keeps the original line. Later parts use internal suffixes.
