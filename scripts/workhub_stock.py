@@ -790,7 +790,9 @@ def order_history(db, data, *, finance=False):
     events, physical, assigned = [], {}, {}
     labels = {"reserve": "예약", "ship": "출고 확정", "cancel": "예약 취소", "return": "반품 입고"}
     moves = db.execute("""SELECT a.created_at,a.operation,m.action_id,m.reservation_id,m.quantity,m.delta,
-                m.hold_id,coalesce(parent.payload->>'shipBy',a.payload->>'shipBy','') AS initial_due
+                m.hold_id,coalesce(parent.payload->>'shipBy',a.payload->>'shipBy','') AS initial_due,
+                coalesce(parent.created_at,a.created_at) AS reserved_at,coalesce(parent.actor,a.actor) AS reserved_by,
+                coalesce(parent.payload,a.payload)->>'orderMemo' <> '' AS initial_memo
         FROM erp.stock_move m JOIN erp.action a ON a.id=m.action_id
         LEFT JOIN erp.action parent ON parent.id=%s AND parent.operation='reserve_components'
         WHERE m.reservation_id=ANY(%s::uuid[]) AND a.operation IN ('reserve','ship','cancel','return')
@@ -808,6 +810,19 @@ def order_history(db, data, *, finance=False):
         events.append(event)
         if op in ("ship","return"):
             physical[m["action_id"]] = event
+    # One shared event stream per kit. Never include the memo text in printable history.
+    original = next((m for m in moves if m["operation"]=="reserve"),None)
+    has_memo = bool(original and original["initial_memo"])
+    if has_memo:
+        events.append(dict(at=original["reserved_at"],kind="memo",label="수주 비고 등록",
+                           detail=f"처리자 #{original['reserved_by']}"))
+    for change in db.execute("""SELECT created_at,actor,payload->>'orderMemo' <> '' AS present
+        FROM erp.action WHERE operation='order_memo' AND payload->>'anchor'=%s
+        ORDER BY created_at,id""", (str(anchor),)):
+        action = "삭제" if not change["present"] else "수정" if has_memo else "등록"
+        events.append(dict(at=change["created_at"],kind="memo",label="수주 비고 "+action,
+                           detail=f"처리자 #{change['actor']}"))
+        has_memo = change["present"]
     for change in db.execute("""SELECT created_at,payload->>'shipBy' AS due FROM erp.action
         WHERE operation='order_due' AND payload->>'anchor'=%s ORDER BY created_at,id""", (str(anchor),)):
         events.append(dict(at=change["created_at"],kind="due",label="출고요망일 변경",

@@ -1452,6 +1452,7 @@ function orderHistory(row){
   modal.innerHTML=`<h2>주문 처리 이력</h2><div class="buttons">
     <label>처리 구분<select name="kind"><option value="">전체 이력</option>
       <option value="reserve">예약</option><option value="due">출고요망일 변경</option>
+      <option value="memo">수주 비고 이력</option>
       <option value="ship">출고 확정</option><option value="cancel">예약 취소</option><option value="return">반품 입고</option>
     </select></label>
     <label>결과 검색<input type="search" name="query" placeholder="품목 · 날짜 · 처리 내용"></label>
@@ -1510,7 +1511,7 @@ function orderHistory(row){
       const financeOption=kind.querySelector('[value="ledger"]');
       if(data.finance&&!financeOption)kind.add(new Option("전표 처리","ledger"));
       if(!data.finance&&financeOption){kind.value="";financeOption.remove();}
-      query.placeholder=data.finance?"품목 · 날짜 · 전표번호":"품목 · 날짜 · 처리 내용";
+      query.placeholder=data.finance?"품목 · 날짜 · 전표번호 · 처리자":"품목 · 날짜 · 처리 내용 · 처리자";
       report=data;
       find("[data-order]").textContent=[data.line,data.party+" ("+data.partyCode+")",data.warehouse,
         data.parent&&data.parent+" · 전체 구성품","출고요망일 "+(data.shipBy||"미지정")].filter(Boolean).join("　/　");
@@ -1519,7 +1520,7 @@ function orderHistory(row){
         return match?label+" "+when(match.at).slice(0,10):"";
       };
       find("[data-dates]").textContent=[last("reserve","예약"),last("ship","최근 출고"),last("cancel","최근 예약 취소"),
-        last("return","최근 회수"),last("ledger","최근 전표 처리")].filter(Boolean).join("　·　");
+        last("return","최근 회수"),last("memo","최근 수주 비고 처리"),last("ledger","최근 전표 처리")].filter(Boolean).join("　·　");
       render();
     }catch(err){status.textContent=err.message;}
     finally{again.disabled=false;}

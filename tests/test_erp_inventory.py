@@ -723,6 +723,12 @@ class Inventory(unittest.TestCase):
         self.assertNotIn("내부전용",str(list(load_workbook(BytesIO(body)).active.values)))
         self.write("order_memo",clear=True,**clear)
         self.assertEqual(current()["order_memo"],"")
+        with erp.connect() as db:
+            timeline = workhub_stock.order_history(db,dict(order=order))
+        changes = [e for e in timeline["events"] if e["kind"]=="memo"]
+        self.assertEqual([e["label"] for e in changes],["수주 비고 등록","수주 비고 수정","수주 비고 삭제"])
+        self.assertTrue(all(e["at"] and e["detail"]=="처리자 #1" for e in changes))
+        self.assertNotIn("내부전용",str(timeline))
         self.quantity(100,0,2,98)
         self.write("ship",order=order,stock=self.stock,qty=2)
         with self.assertRaisesRegex(erp.Invalid,"미출고"):
@@ -875,6 +881,11 @@ class Inventory(unittest.TestCase):
             self.assertEqual(timeline["parent"],"K")
             self.assertEqual(sorted(e["quantity"] for e in timeline["events"] if e["kind"]=="reserve"),[8,12])
             self.assertEqual([e["detail"] for e in timeline["events"] if e["kind"]=="due"],["2027-01-14"])
+            changes = [e for e in timeline["events"] if e["kind"]=="memo"]
+            self.assertEqual([e["label"] for e in changes],["수주 비고 등록","수주 비고 수정"])
+            sibling = workhub_stock.order_history(db,dict(order=str(rows()[self.stock]["id"])))
+            self.assertEqual(changes,[e for e in sibling["events"] if e["kind"]=="memo"])
+            self.assertNotIn("공통 수정",str(timeline))
         def data(action,qty=1):
             return dict(action=action,group=group,qty=qty,version=rows()[other]["component_version"],
                         confirmed=True,note="실물 확인")
