@@ -266,7 +266,14 @@ export function pricePartyMatch(rows,side){
   return {party:"",issue:matches.length>1?"동명 거래처 코드 확인":"거래처 확인 필요"};
 }
 
-export function baljuUI(getDb,openDraft,api,refresh,showDrafts){
+export function fileHistoryRows(rows,row,side,sku,party){
+  if(!row.uid||!row.order||!sku||!party||!["sale","purchase"].includes(side))return [];
+  return rows.filter(e=>e.id&&e.reference&&e.kind===side&&e.balju_line===row.uid&&e.balju_order===row.order&&
+    e.sku_id===sku&&e.party_id===party&&!e.cost_type&&
+    (e.state==="draft"&&!e.reversal_id||e.state==="posted"));
+}
+
+export function baljuUI(getDb,openDraft,api,refresh,showDrafts,showHistory){
   const dialog=el("baljuDialog"), files=el("baljuFiles"), picker=el("baljuPicker");
   const out=el("baljuResult"), note=el("baljuStatus"), party=el("baljuParty");
   let reports=[],generation=0;
@@ -385,6 +392,7 @@ export function baljuUI(getDb,openDraft,api,refresh,showDrafts){
     const prices=group(reports.filter(f=>f.type==="prices").flatMap(f=>f.items),r=>r.uid);
     const skus=group(db.finance.products,p=>identity(p.code));
     const names=group(db.parties,p=>identity(p.name));
+    const byLine=group(db.finance.entries.filter(e=>e.balju_line),e=>e.kind+":"+e.balju_line);
     const existing=group(db.finance.entries.filter(e=>e.balju_line&&!e.reversal_id&&e.state!=="discarded"),e=>e.kind+":"+e.balju_line);
     const available=group(db.finance.entries.filter(e=>e.state==="posted"&&!e.balju_line&&!e.balju_link&&!e.reversal_id&&e.sku_id),
       e=>e.kind+":"+e.sku_id);
@@ -406,6 +414,27 @@ export function baljuUI(getDb,openDraft,api,refresh,showDrafts){
         const key=identity(company);
         const mapping=pricePartyMatch(key?names.get(key)||[]:[],side);
         const old=existing.get(side+":"+r.uid);
+        function withHistory(content){
+          if(!showHistory||checks.length||!r[side].ok||!mapping.party||!db.permissions.includes("erp_finance_view"))return content;
+          const rows=fileHistoryRows(byLine.get(side+":"+r.uid)||[],r,side,sku.id,mapping.party);
+          if(!rows.length)return content;
+          const cell=document.createElement("div");
+          cell.append(content);
+          const detail=add(cell,"details","");
+          const canceled=rows.filter(e=>e.reversal_id).length;
+          add(detail,"summary","전표 이력 "+rows.length+"건"+(canceled?" · 취소 "+canceled+"건":""));
+          const actions=add(detail,"div","");
+          actions.className="baljuActions";
+          for(const entry of rows){
+            const state=entry.reversal_id?"취소":entry.state==="draft"?"초안":"확정";
+            const label=[state,entry.party_code,entry.reference,entry.trade_date].filter(Boolean).join(" · ");
+            const button=add(actions,"button",label);
+            button.type="button";
+            button.setAttribute("aria-haspopup","dialog");
+            button.onclick=()=>showHistory(db,entry.id);
+          }
+          return cell;
+        }
         if(old){
           const refs=old.map(e=>e.reference).join(", ");
           const issue=productIssue||existingPriceIssue(old,r,side,sku.id,mapping.party||null)||mapping.issue;
@@ -416,17 +445,17 @@ export function baljuUI(getDb,openDraft,api,refresh,showDrafts){
           }
           const caption=(old[0].state==="draft"?"초안 ":"확정 ")+refs;
           const before=old.length===1&&bookingReviewAmount(old[0]);
-          if(!before||before===old[0].gross)return caption;
+          if(!before||before===old[0].gross)return withHistory(caption);
           const cell=document.createElement("span"),delta=old[0].gross-before;
           cell.textContent=caption;
           add(cell,"br","");
           add(cell,"small","검토 "+fmt(before)+"원 → ERP "+fmt(old[0].gross)+
             "원 · 반올림 세액 "+(delta>0?"+":"")+fmt(delta)+"원");
-          return cell;
+          return withHistory(cell);
         }
         if(!r[side].ok){warnings.push(title[side]+" 단가·수량 확인");return "단가·수량 확인";}
         if(mapping.issue)warnings.push(title[side]+" "+mapping.issue);
-        if(!canWrite||checks.length)return "—";
+        if(!canWrite||checks.length)return withHistory("—");
         const source={row:r,side,sku,company,party:mapping.party,
           date:order?.shipped||order?.ordered||""};
         const controls=document.createElement("div");
@@ -435,7 +464,7 @@ export function baljuUI(getDb,openDraft,api,refresh,showDrafts){
         if(options?.some(e=>!source.party||source.party===e.party_id))
           add(controls,"button","기존 연결").onclick=()=>linkDialog(source,options);
         add(controls,"button",title[side]+" 초안").onclick=()=>openDraft(source);
-        return controls;
+        return withHistory(controls);
       };
       const purchase=action("purchase"),sale=action("sale");
       const summary=checks.length?checks:[order?"주문번호·품목·수량 일치":"주문 파일 없음"];

@@ -1,4 +1,4 @@
-import {audit,existingPriceIssue,linkLineReview,linkComparison,linkSelectionError,fileLedgerReady,pricePartyMatch} from "../static/erp/balju.js";
+import {audit,fileHistoryRows,existingPriceIssue,linkLineReview,linkComparison,linkSelectionError,fileLedgerReady,pricePartyMatch} from "../static/erp/balju.js";
 import assert from "node:assert/strict";
 import {orderRowSearch,transferRowSearch} from "../static/erp/stock.js";
 {
@@ -608,6 +608,14 @@ console.log("PASS linked splits, unrelated rows, fees, shipping refunds and corr
     const first={...entry,kind:side,state:"posted",sku_id:"PAN",balju_link:"same",quantity:1,
       price:2961,tax:299,gross:3260,reviewed_amount:3257};
     const line={order:"o",qty:2,[side]:{amount:6514}};
+    const mapped={...first,id:"a",reference:"R",balju_line:"U"};
+    const findHistory=(changes={},party="p")=>fileHistoryRows([{...mapped,...changes}],{...line,uid:"U"},side,"PAN",party);
+    assert.equal(findHistory().length,1);
+    assert.equal(findHistory({reversal_id:"cancel"}).length,1);
+    assert.equal(findHistory({state:"draft"}).length,1);
+    for(const changes of [{kind:"sale_return"},{balju_line:"U1"},{balju_order:"other"},{sku_id:"KIT"},
+        {party_id:"other"},{state:"discarded"},{cost_type:"shipping"}])assert.equal(findHistory(changes).length,0);
+    assert.equal(findHistory({},"").length,0);
     const check=(diff,amount=6514,party="p")=>existingPriceIssue([first,{...first,id:"f2",...diff}],
       {...line,[side]:{amount}},side,"PAN",party);
     assert.equal(check({}),"");

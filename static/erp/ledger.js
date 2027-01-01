@@ -15614,6 +15614,10 @@ export function historyLineContext(finance,id,result,html=false){
     }else parts.push(won(gross));
   }
   if(order)parts.push(html?esc(order):order);
+  if(html&&order&&!isReturn&&trades.includes(line.kind)){
+    const adjustment=bookingAdjustment(line,true);
+    if(adjustment)parts.push(adjustment);
+  }
   if(linked&&line.quick_entry&&source.reversal_id)parts.push(originCancellation(source));
   return parts.join(" · ");
 }
@@ -20534,7 +20538,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
   const balju=baljuUI(()=>db,source=>open("add",null,source),api,refresh,batch=>{
     Object.assign(view,{drafts:true,id:null,scope:"",query:batch.slice(0,12),from:"",to:"",scroll:0,filters:{}});
     start(db,mode,view);
-  });
+  },(snapshot,id)=>showEntryHistory(snapshot,api,id));
   const bank=bankUI(()=>db,api,refresh,scope=>{
     Object.assign(view,{scope,drafts:true,id:null,query:"",from:"",to:"",scroll:0,filters:{}});
     start(db,mode,view);
