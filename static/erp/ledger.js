@@ -24115,6 +24115,21 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     if(source)checkTotal=bindSourceTotal(form,source,taxFreeItems.has(source.sku.id));
     $("moneyError").textContent="";
     const findItem=$("findItem");
+    let privateSearch=null,privateScope=null;
+    const privateFirst=totalDeal&&$("pickPrivate")?document.createElement("button"):null;
+    if(privateFirst){
+      privateFirst.type="button";
+      privateFirst.id="privateFirst";
+      privateFirst.hidden=true;
+      privateFirst.title="이 거래처에서 품목 칸에 직접 입력하면 전용품목부터 찾습니다. F2는 전체 품목 찾기입니다.";
+      privateFirst.onclick=()=>{
+        const enable=privateFirst.getAttribute("aria-pressed")!=="true";
+        privateFirst.setAttribute("aria-pressed",String(enable));
+        privateFirst.textContent=enable?"전용 우선 켬":"전용 우선 끔";
+        form.elements.sku.focus();
+      };
+      $("pickPrivate").after(privateFirst);
+    }
     function historyMismatch(party,sku,kind){
       return historyDb!==db&&sku&&(party?!tradeLinkSnapshotMatches(db,historyDb,party,sku,kind):
         !!priceProductError(db,historyDb,sku))?"거래처·품목 정보가 변경되었습니다. 장부를 다시 조회하세요.":"";
@@ -24273,7 +24288,8 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         if(query===undefined||sku.disabled||findItem.hidden||findItem.disabled)return;
         e.preventDefault();
         if(e.repeat||writing||!dialog.open||form.inert||document.querySelector("dialog[open]:not(#moneyDialog)"))return;
-        findCatalog(query);
+        if(privateSearch&&privateFirst?.getAttribute("aria-pressed")==="true")privateSearch(query);
+        else findCatalog(query);
       });
       // Keypad edits in quick entry and combined inventory trades return to the SKU.
       // Normal quantity entry still advances to the price.
@@ -25169,7 +25185,18 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         const picker=$("pickPrivate");
         if(picker){
           picker.hidden=!choices||!choices.offers.size||form.elements.sku.disabled;
-          picker.onclick=()=>privateItemBook(stockData||db,{scope:scope.party_id,side:scope.kind,sku:scope.sku_id,showAll:findCatalog,verifyPrice},api,refresh,applyQuote);
+          const search=(code,sku)=>privateItemBook(stockData||db,{scope:scope.party_id,side:scope.kind,sku,code,showAll:findCatalog,verifyPrice},api,refresh,applyQuote);
+          picker.onclick=()=>search("",scope.sku_id);
+          if(privateFirst){
+            privateFirst.hidden=picker.hidden;
+            const key=picker.hidden?null:JSON.stringify([scope.party_id,scope.kind]);
+            if(key!==privateScope){
+              privateScope=key;
+              privateFirst.setAttribute("aria-pressed","false");
+              privateFirst.textContent="전용 우선 끔";
+            }
+            privateSearch=key?query=>search(query,null):null;
+          }
         }
         const quote=choices&&choices.offers.get(scope.sku_id);
         if(!quote||quote.id!==payload.privateBasis||quote.quantity!==Number(number("qty"))||
