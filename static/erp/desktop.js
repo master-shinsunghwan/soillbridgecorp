@@ -895,10 +895,16 @@ export function returnProgress(row,used,unit="",entries=null){
   const side=row.kind==="sale"?"반입":"반출";
   const amount=n=>fmt(n)+esc(unit);
   if(left<0||posted<0)return '<div data-return-progress class="dayNoteHit priceNote">반품 수량 확인 필요</div>';
+  // Use the recorded tax after line rounding, including draft allocations.
+  const hasTax=row.tax!=null;
+  const vat=row.tax-used.tax;
+  if(hasTax&&(![row.tax,used.tax,vat].every(n=>Number.isSafeInteger(n)&&n>=0)||(!left&&vat)))
+    return '<div data-return-progress class="dayNoteHit priceNote">반품 세액 확인 필요</div>';
   return `<div data-return-progress class="dayNoteHit priceNote">선택 행 · 원수량 ${amount(row.quantity)} · ${side} 확정 ${amount(posted)}`+
     (used.pending?` · 초안 ${amount(used.pending)} 제외`:"")+
     ` · 원전표 잔여 ${amount(left)}`+
     (left===0?(used.pending?" · 초안 처리 대기":" · 전량 "+side+" 완료"):"")+
+    (hasTax?" · 잔여 세액 "+fmt(vat)+"원":"")+
     (row.movement_id?" · 회수 수량 별도 확인":"")+"</div>";
 }
 

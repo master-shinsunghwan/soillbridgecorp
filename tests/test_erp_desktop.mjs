@@ -149,6 +149,12 @@ import {checkedJournalTotals} from "../static/erp/desktop.js";
   for(const edit of [{factor:-1},{reversal_id:"void"},{kind:"receipt"},{state:"draft"}])
     assert.equal(returnProgress({...row,...edit},used),"");
   assert.equal(returnProgress(row,undefined),"");
+  const taxed={...row,quantity:6,tax:588};
+  assert.match(returnProgress(taxed,used),/원전표 잔여 2 · 잔여 세액 188원/);
+  assert.match(returnProgress({...taxed,kind:"purchase",tax:400},used),/잔여 세액 0원/);
+  for(const tax of [399,400.2,-1])assert.match(returnProgress({...taxed,tax},used),/세액 확인 필요/);
+  assert.match(returnProgress({...row,tax:401},used),/세액 확인 필요/);
+  assert.doesNotMatch(returnProgress({...row,tax:401},used),/전량|초안 처리 대기/);
   for(const [side,cost_type,label] of [["sale","fee","수수료"],["purchase","shipping","택배비"]]){
     const base={...row,party_id:"p",kind:side,reference:"fee",cost_type,quantity:1,price:2961,tax:296,gross:3257};
     const back={...base,id:"ret",kind:side+"_return",cost_type:null,target_id:"s",reference:"credit"};
