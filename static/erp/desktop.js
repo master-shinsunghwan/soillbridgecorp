@@ -4698,6 +4698,7 @@ export function journalPrint(db,rows,current,{cash=false,cashPeriod=null,cashSea
       ${cash?"":'<option value="sku">품목코드순</option>'}
       ${cash||!db.itemProfiles?"":'<option value="category">품목분류순</option><option value="brand">브랜드순</option><option value="itemType">품목구분순</option>'}</select></label>
     <label>인쇄 양식<select name="layout"><option value="list">한장에 모아서</option><option value="single">한장에 하나씩</option>
+      ${cash?'<option value="cashSimple">입출금 장부 · 간단히</option>':""}
       ${canCompact?`<option value="compact">${compactTitle} · 간단히</option>`:""}
       ${cash?"":`<option value="items">${itemTitle}</option>`}</select></label>
     ${canCompact?`<label hidden>전체 장부 잔액 기준일<select name="balanceDate">
@@ -4754,6 +4755,12 @@ export function journalPrint(db,rows,current,{cash=false,cashPeriod=null,cashSea
       sheets.textContent=cashIssue+" 새로고침 후 장부 인쇄를 다시 여세요.";
       return;
     }
+    const simpleCash=cash&&q.layout==="cashSimple";
+    if(cash){
+      f.detail.parentElement.hidden=simpleCash;
+      // Use the same columns for preview and Excel, keeping the user's detailed layout setting.
+      if(simpleCash)delete q.detail;
+    }
     const items=!cash&&q.layout==="items";
     const compact=canCompact&&q.layout==="compact";
     if(canCompact){
@@ -4791,7 +4798,7 @@ export function journalPrint(db,rows,current,{cash=false,cashPeriod=null,cashSea
     }
     let periodNote="";
     if(periodLabel){
-      if(q.scope!=="all"||q.kind||q.layout!=="list"||data.length!==rows.length){
+      if(q.scope!=="all"||q.kind||(q.layout!=="list"&&!simpleCash)||data.length!==rows.length){
         periodLabel.querySelector("select").value="";
         periodLabel.remove();
       }else{
@@ -4876,7 +4883,7 @@ export function journalPrint(db,rows,current,{cash=false,cashPeriod=null,cashSea
           (note?`<tr class="printNote"><td colspan="${headers.length}">${note}</td></tr>`:"")+"</tbody>";
       }).join("");
       const credits=q.total&&!cash?journalCreditTotals(part.map(row=>row.entry)):"";
-      return `<section><h2>${title} · ${q.scope==="current"||q.layout==="single"?"전표":"거래내역서"}</h2>
+      return `<section><h2>${title} · ${q.scope==="current"||q.layout==="single"?"전표":"거래내역서"}${simpleCash?" · 간단히":""}</h2>
         <p>${scope}　${journalPrintCount(part)}${position} · 원</p>
         <div><table><thead><tr>${headers.map(h=>"<th>"+h+"</th>").join("")}</tr></thead>${body}</table></div>
         ${q.total?`<p class="printSum">${cash?"입금":"입고입금"} ${amountHTML(plus,true)}　${cash?"출금":"출고출금"} ${amountHTML(minus,true)}${cash?"　증감 "+amountHTML(plus-minus,true):credits?"　"+highlightWon(esc(credits)):""}</p>`:""}
