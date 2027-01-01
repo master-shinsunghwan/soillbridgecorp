@@ -304,7 +304,7 @@ function navigate(tab,task,value,factor=1,ledgerStockId=null){
   }
   if(tab==="moves"&&["transfers","losses","allMoves"].includes(task))return go(tab,"",task);
   if(task==="date"){
-    setPeriod(state,value);
+    setPeriod(state,value,tab==="journal"?db.asOf.slice(0,10):undefined);
     state.warehouse="";state.exactStock=null;state.moveParty="";
   }
   if(tab==="moves"&&(task==="moveParty"||task==="moveSku")){
@@ -886,7 +886,7 @@ function draw(){
   }
   const {fieldSelect,measureSelect,measure}=prepareMovementFields(v);
   if(v.category&&v.category!=="none"&&!categories.has(Number(v.category)))v.category="";
-  if(active==="journal"&&v.period===undefined)setPeriod(v,"0");
+  if(active==="journal"&&v.period===undefined)setPeriod(v,"0",db.asOf.slice(0,10));
   $("finance").hidden=!inFinance();
   $("stockSignals").hidden=!(active==="stock"||active==="holds");
   if(!$("stockSignals").hidden)signals(db,v.signal,lastStockCheck);

@@ -828,6 +828,11 @@ const state={query:"지난 검색",filters:{1:"test"}};
 setPeriod(state,"0");
 assert.match(state.from,/^\d{4}-\d{2}-\d{2}$/);
 assert.equal(state.from,state.to);
-setPeriod(state,"2");
+for(const period of ["0","1"]){
+  setPeriod(state,period,"2026-12-23");
+  assert.deepEqual([state.period,state.from,state.to],[period,"2026-12-23","2026-12-23"]);
+}
+console.log("PASS journal today and single-day filters use the snapshot date");
+setPeriod(state,"2","2026-12-23");
 assert.deepEqual([state.from,state.to,state.query,state.filters],["","","",{}]);
 console.log("PASS journal directions, reversals, column filters, escaping and periods");

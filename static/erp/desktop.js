@@ -830,8 +830,7 @@ export function bindColumns(container,state,draw){
   });
 }
 
-export function setPeriod(state,period){
-  const today=dateKst();
+export function setPeriod(state,period,today=dateKst()){
   Object.assign(state,{period,from:period==="2"?"":today,to:period==="2"?"":today,scroll:0,query:"",filters:{}});
 }
 // null means the party list must withhold balances, including apparent zeroes.
@@ -5156,7 +5155,7 @@ export function journalDateTarget(source,current,from,to){
   return first;
 }
 
-export function findJournalDate(v,source,apply,scope=""){
+export function findJournalDate(v,source,apply,scope="",today){
   const listId=scope?"finList":"dayList";
   // An empty filtered ledger may still remember a previous ID.
   const current=$(listId)?.querySelector("tr.selected,.cards .active")?journalDateRow(source,v):null;
@@ -5166,7 +5165,7 @@ export function findJournalDate(v,source,apply,scope=""){
   if(!scope&&(v.query||Object.values(v.filters||{}).some(Boolean)))message+=" · 조회하면 검색 조건을 초기화합니다.";
   openDateSearch(v,counts,current?.effective_on,message,count=>
     status+" "+fmt(count.vouchers)+"건"+(count.lines!==count.vouchers?" · 상세 "+fmt(count.lines)+"행":""),
-    status+" 거래가 없습니다.",selectDate);
+    status+" 거래가 없습니다.",selectDate,today);
   function selectDate(from,to,period){
     const selected=journalDateTarget(source,current,from,to);
     Object.assign(v,{from,to,scroll:0,query:"",filters:{},id:selected?.id??null,factor:selected?.factor});
@@ -5191,9 +5190,9 @@ export function findMovementDate(v,counts,anchor,scope,apply){
     count=>"수불 "+fmt(count)+"건","해당 조건의 수불내역이 없습니다.",apply);
 }
 
-function openDateSearch(v,counts,selectedDate,message,formatCount,empty,apply){
+function openDateSearch(v,counts,selectedDate,message,formatCount,empty,apply,today=dateKst()){
   if(document.querySelector("dialog[open]"))return;
-  const modal=document.createElement("dialog"),today=dateKst();
+  const modal=document.createElement("dialog");
   modal.className="ledgerPicker";
   modal.id="dayPicker";
   modal.setAttribute("aria-label","자료일자 찾기");
@@ -7477,7 +7476,8 @@ export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,
   const detailKey="erp.journal.detail."+db.actor;
   let detailOpen=true;
   try{detailOpen=localStorage.getItem(detailKey)!=="closed";}catch{}
-  if(v.period===undefined||(v.period==="0"&&v.from!==dateKst()))setPeriod(v,"0");
+  const journalToday=db.asOf.slice(0,10);
+  if(v.period===undefined||(v.period==="0"&&(v.from!==journalToday||v.to!==journalToday)))setPeriod(v,"0",journalToday);
   const products=new Map(db.finance.products.map(r=>[r.id,r]));
   const currentSpecs=currentProductSpecs(db);
   const moves=new Map((db.fulfilment||[]).map(m=>[m.action_id,m]));
@@ -8191,7 +8191,7 @@ export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,
     e.preventDefault();
     focusDayRow(index);
   };
-  $("dayPick").onclick=()=>findJournalDate(v,source,()=>navigate("journal"));
+  $("dayPick").onclick=()=>findJournalDate(v,source,()=>navigate("journal"),"",journalToday);
   $("dayPick").oncontextmenu=event=>{
     const party=$("dayItems").querySelector("[data-party-info]");
     if(!party)return;

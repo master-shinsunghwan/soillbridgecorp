@@ -532,7 +532,7 @@ class SlipKeyboardTests(unittest.TestCase):
         popup.locator("[type=submit]").click()
         expect(page.locator("#dayPick")).to_be_focused()
         page.evaluate("window.savedNow=Date.now; Date.now=()=>Date.parse('2026-12-31T15:00:00Z')")
-        for preset, expected in (("yesterday", "2026-12-31"), ("tomorrow", "2027-01-02"), ("today", "2027-01-01")):
+        for preset, expected in (("yesterday", "2026-12-22"), ("tomorrow", "2026-12-24"), ("today", "2026-12-23")):
             page.locator("#dayPick").click()
             popup.locator(f'[data-period="{preset}"]').click()
             expect(page.locator("#dayFrom")).to_have_value(expected)
