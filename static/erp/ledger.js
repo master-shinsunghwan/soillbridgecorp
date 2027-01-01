@@ -7,7 +7,7 @@ import {normalizePriceRate,returnAllocations,returnProgress,slipSearch,currentPr
 import {columns,compare,renderComparison} from "./reconcile.js";
 import {batchLimitAlert,bindSearchInput,bindLookupSteps,journalRowStep,journalMenuKey,lookupOrder,bindLineVisibility,mirrorSlipDisplay,tradeTarget,returnSource,returnReferenceLookup,allocationLabel} from "./desktop.js";
 import {downloadStockSheet as downloadSheet,orderMatches,orderStatus,orderStateMarkup,orderReturnLimit,saleOrderRows,saleOrderSearchFields,movementMeasure} from "./stock.js";
-import {internalSearchValues,journalEntryIndex,activityDateIssue,showJournalRetry,tradeDirection,bindTradeNumbers,tradeNumber,tradeNumberKey,bindColumns,columnRow,matchesColumns,itemReport,journalPrint,manualPrintRows,statementVoucherRows,periodCashReport,findJournalDate,findLedgerRow,ledgerMatcher,searchMode,inOutStatus,bookLabel,categoryKind,categoryLabel,voucherCategories,voucherLabels,chooseCategories,reportCategoryFilter,slipLineTable,slipQuantities,bindSlipDisplay,markOutsideLine,appliedPrivateName,priorityText,proofText,internalMarks,slipMemoCell,showSlipMemo,voucherDetails,selectedReturn,voucherNumber,printedVoucherNumber,plannedTrade,voucherListRows,rowLines,matchingSlipLine,rowContains,listMemo} from "./desktop.js";
+import {internalSearchValues,journalEntryIndex,activityDateIssue,ledgerReportIssue,showJournalRetry,tradeDirection,bindTradeNumbers,tradeNumber,tradeNumberKey,bindColumns,columnRow,matchesColumns,itemReport,journalPrint,manualPrintRows,statementVoucherRows,periodCashReport,findJournalDate,findLedgerRow,ledgerMatcher,searchMode,inOutStatus,bookLabel,categoryKind,categoryLabel,voucherCategories,voucherLabels,chooseCategories,reportCategoryFilter,slipLineTable,slipQuantities,bindSlipDisplay,markOutsideLine,appliedPrivateName,priorityText,proofText,internalMarks,slipMemoCell,showSlipMemo,voucherDetails,selectedReturn,voucherNumber,printedVoucherNumber,plannedTrade,voucherListRows,rowLines,matchingSlipLine,rowContains,listMemo} from "./desktop.js";
 import {activeClosingPeriods,validClosingPeriods,openClosing} from "./closing.js";
 import {statement,statementStatusLookup,statementRegister,journalStatementRows,journalStatements,journalArchive,showTradePeriod} from "./reports.js";
 import {profitReport} from "./profit.js";
@@ -12360,6 +12360,8 @@ function balancePreview(db,records,cashView,view,api){
   modal.id="tradePreview";
   modal.className="ioReport bookSummary";
   modal.setAttribute("aria-label",cashView?"입출금 장부 잔액":"거래처 현황 인쇄");
+  const issue=cashView?ledgerReportIssue(db.finance):
+    activityDateIssue(db.finance.activity,journalEntryIndex(db.finance));
   const today=kstDate(),list=cashView?db.finance.books:db.parties;
   const choices=list.map(p=>[p.id,cashView?bookLabel(p):partyLabel(p)]);
   modal.innerHTML=`<form class="buttons">
@@ -12551,11 +12553,12 @@ function balancePreview(db,records,cashView,view,api){
     print.disabled=true;
     if(!labelMode||(!batch&&selection?.[0].id!==f.scope.value)){selection=null;addresses=null;}
     if(labelMode)return labels(wide,custom,envelope);
-    if(!directory&&!f.day.validity.valid){
+    if(!directory&&(issue||!f.day.validity.valid)){
       reportTargets=[];
       resetExtras();
       f.balanceExtra.disabled=true;
-      body.textContent="오늘까지의 기준일을 선택하세요.";return;
+      body.textContent=issue?issue+" 새로고침 후 잔액표를 다시 여세요.":"오늘까지의 기준일을 선택하세요.";
+      return;
     }
     const {columns,rows,totals,rowTargets,directoryParties}=bookReportRows({books:db.finance.books,parties:db.parties,records},{
       mode:f.mode.value,scope:f.scope.value,day:f.day.value,side:f.side?.value,nonzero:f.filter.value==="nonzero",

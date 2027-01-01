@@ -13371,6 +13371,13 @@ import {filterRecentPrices,recentVoucherLabel,recentSupplyPreview,recentBookKey,
   assert.deepEqual(report("cash",{day:"2026-01-03",selected:new Set(["z"])}).totals,[100n,0n,0n,100n]);
   assert.deepEqual(report("directory",{query:"동명"}).directoryParties.map(p=>p.id),["a","b"]);
   assert.deepEqual(report("directory",{side:"sale",order:"desc"}).directoryParties.map(p=>p.id),["c","a"]);
+  {
+    const book={id:"test",name:"모의 장부",opening_date:"2026-12-21",opening:50000};
+    const events=[{book_id:book.id,effective_on:"2026-12-22",cash:250},
+      {book_id:book.id,effective_on:"2026-12-23",cash:-250}];
+    const balance=day=>bookReportRows({books:[book],records:events},{mode:"cash",day}).rows[0]?.at(-1);
+    assert.deepEqual([20,21,22,23].map(day=>balance("2026-12-"+day)),[undefined,50000n,50250n,50000n]);
+  }
   assert.deepEqual(report("cash").rows,[["금고","2026-01-01",9007199254740993n,40n,0n,9007199254741033n]]);
   books[0].profile={book_no:307,manager:"비공개",note:"참고사항"};
   assert.equal(report("cash").rows[0][0],"금고 · 307");
