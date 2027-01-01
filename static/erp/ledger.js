@@ -2810,7 +2810,7 @@ export function voucherSchedules(lines,planByEntry,previous){
 
 // Walk backwards from today's confirmed balance, undoing whole days together.
 // Drafts reduce the current free amount but have no historical posting date.
-export function settlementDateLimit(row,entries){
+export function settlementDateReview(row,entries){
   const changes=new Map();
   const add=(day,value)=>changes.set(day,(changes.get(day)||0n)+value);
   for(const e of entries){
@@ -2821,14 +2821,26 @@ export function settlementDateLimit(row,entries){
   }
   const days=[...changes.keys()].sort().reverse();
   return day=>{
-    let limit=BigInt(row.free),balance=BigInt(row.remaining);
+    let limit=BigInt(row.free),balance=BigInt(row.remaining),reversalDay="";
     if(day&&day>=row.trade_date)for(const date of days){
       if(date<=day)break;
       balance+=changes.get(date);
-      if(balance<limit)limit=balance;
+      if(balance<limit){
+        limit=balance;
+        reversalDay=date;
+      }
     }
-    return limit<0n?0n:limit;
+    return {limit:limit<0n?0n:limit,reversalDay};
   };
+}
+
+export function settlementDateLimit(row,entries){
+  const review=settlementDateReview(row,entries);
+  return day=>review(day).limit;
+}
+
+function settlementLimitReason(day){
+  return day?" · "+day+" 취소일 전 미결 잔액으로 한도 제한":"";
 }
 
 // Reconstruct confirmed daily balances separately from reservations. A draft
@@ -21397,8 +21409,8 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     const identity=r=>[r.party_code,r.party,recentVoucherLabel(r),freight.has(r.id)?"":products.get(r.sku_id)||r.memo,
       currentSpecs.get(r.sku_id),lookupOrder(r)||chargeName(r),shipmentLabel(r)].filter(Boolean).join(" · ");
     const summary=r=>["미결 "+money(r.remaining)+"원",r.draft>0n&&"초안 "+money(r.draft)+"원 제외",
-      limits.get(r.id)<r.free&&day+" 기준",kinds[kind]+" 가능 "+money(limits.get(r.id))+"원",
-      limits.get(r.id)===0n&&"거래일 확인 필요"].filter(Boolean).join(" · ");
+      limits.get(r.id).limit<r.free&&day+" 기준",kinds[kind]+" 가능 "+money(limits.get(r.id).limit)+"원",
+      limits.get(r.id).limit===0n&&"거래일 확인 필요"].filter(Boolean).join(" · ");
     const allocations=new Map();
     for(const entry of db.finance.entries){
       if(!entry.target_id)continue;
@@ -21408,8 +21420,9 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     const scheduleFor=r=>originalSchedule(r,plans.get(r.id),r.draft);
     const candidates=rows.map(r=>{
       const linked=allocations.get(r.id)||[];
-      const limit=settlementDateLimit(r,linked)(day);
-      limits.set(r.id,limit);
+      const review=settlementDateReview(r,linked)(day);
+      const {limit}=review;
+      limits.set(r.id,review);
       const label=(limit===0n?"거래일 확인 · ":"")+r.trade_date+" · "+identity(r)+" · "+summary(r);
       const basis=settlementBreakdown(r,linked);
       const amounts={합계:r.gross,미결:r.remaining,초안:r.draft??0n,가능:limit};
@@ -21434,7 +21447,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       if(current){
         const basis=document.createElement("strong");
         basis.className="originalAmounts";
-        basis.innerHTML=originalMoneyHTML(settlementBasis(current,allocations.get(current.id)||[]));
+        basis.innerHTML=originalMoneyHTML(settlementBasis(current,allocations.get(current.id)||[])+settlementLimitReason(limits.get(current.id).reversalDay));
         info.append(basis);
         const schedule=scheduleFor(current).schedule;
         if(schedule){
@@ -23350,7 +23363,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       noteSlot.insertAdjacentHTML("afterend",originalNotes(row));
       if(expanded)form.querySelector("[data-original-notes]")?.setAttribute("open","");
     }
-    let settlementBlock="",settlementPlan,settlementHistory,limitForDay,draftsExpanded=false;
+    let settlementBlock="",settlementPlan,settlementHistory,reviewForDay,draftsExpanded=false;
     function clearSettlementHistory(){
       const drafts=form.querySelector("[data-settlement-drafts]");
       if(drafts)draftsExpanded=drafts.open;
@@ -23360,7 +23373,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     function setSettlementHistory(finance){
       // A payment and its later reversal can leave today's balance unchanged.
       settlementHistory=finance.entries.filter(e=>e.target_id===r.id);
-      limitForDay=settlementDateLimit(r,settlementHistory);
+      reviewForDay=settlementDateReview(r,settlementHistory);
       settlementPlan=finance.plans?.find(p=>p.entry_id===r.id);
       // The same total may now come from different drafts or a payment in place of a return.
       form.querySelector("[data-settlement-available]").insertAdjacentHTML("beforebegin",
@@ -23610,7 +23623,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       const f=form.elements;
       payload.quickAvailable=Number(r.free);
       setSettlementHistory(db.finance);
-      const initialLimit=limitForDay(f.date.value);
+      const initialLimit=reviewForDay(f.date.value).limit;
       f.price.value=initialLimit?String(initialLimit):"";
       const hint=document.createElement("p");
       hint.className="priceNote";
@@ -23628,14 +23641,15 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         (f.book.closest(".entryBook")||f.book.closest("label")).after(comparison);
       }
       const available=form.querySelector("[data-settlement-available]");
-      const selectedLimit=()=>!settlementBlock&&f.date.value&&f.date.validity.valid?limitForDay(f.date.value):null;
+      const selectedReview=()=>!settlementBlock&&f.date.value&&f.date.validity.valid?
+        reviewForDay(f.date.value):{limit:null,reversalDay:""};
       const preview=limit=>settlementInputPreview(r,settlementPlan,f.price.value,limit);
       syncSettlement=()=>{
-        const limit=selectedLimit();
+        const {limit,reversalDay}=selectedReview();
         if(limit===null)f.price.removeAttribute("max");
         else f.price.max=String(limit);
         available.hidden=!!settlementBlock||limit===null;
-        available.innerHTML=available.hidden?"":originalMoneyHTML(availableSettlement(initial,limit,r.draft));
+        available.innerHTML=available.hidden?"":originalMoneyHTML(availableSettlement(initial,limit,r.draft)+settlementLimitReason(reversalDay));
         if(comparison){
           comparison.hidden=!!settlementBlock;
           const same=f.book.value===r.payment_plan.book;
@@ -23655,7 +23669,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         apply.disabled=!suggested||String(suggested)===f.price.value;
       };
       apply.onclick=()=>{
-        const {suggested}=preview(selectedLimit());
+        const {suggested}=preview(selectedReview().limit);
         if(writing||settlementBlock||!suggested||f.price.disabled)return;
         f.price.value=String(suggested);
         f.price.dispatchEvent(new Event("input",{bubbles:true}));

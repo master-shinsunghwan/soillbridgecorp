@@ -3384,7 +3384,7 @@ import {tradeAllocationCheck} from "../static/erp/ledger.js";
   }
   console.log("PASS return amount checks separate dated balances, reserved drafts and already paid credit");
 }
-import {settlementDateLimit} from "../static/erp/ledger.js";
+import {settlementDateLimit,settlementDateReview} from "../static/erp/ledger.js";
 {
   const source={id:"A",trade_date:"2026-12-01",remaining:550,free:450};
   const payment={target_id:"A",trade_date:"2026-12-10",reversed_on:"2026-12-20",gross:900,state:"posted"};
@@ -3395,6 +3395,11 @@ import {settlementDateLimit} from "../static/erp/ledger.js";
   assert.equal(limit("2026-12-20"),450n);
   assert.equal(settlementDateLimit(source,[{...payment,trade_date:payment.reversed_on}])("2026-12-01"),450n);
   assert.equal(settlementDateLimit(source,[payment])("2026-12-01"),0n);
+  const review=settlementDateReview(source,[payment,refund,{...payment,state:"draft"},{...payment,target_id:"B"}]);
+  assert.deepEqual(review("2026-12-19"),{limit:200n,reversalDay:"2026-12-20"});
+  assert.deepEqual(review("2026-12-20"),{limit:450n,reversalDay:""});
+  assert.deepEqual(settlementDateReview(source,[{...payment,trade_date:payment.reversed_on}])("2026-12-01"),
+    {limit:450n,reversalDay:""});
   console.log("PASS backdated allocations respect intermediate end-of-day balances");
 }
 import {settlementPickerStatus} from "../static/erp/ledger.js";
