@@ -3438,7 +3438,27 @@ import {voucherSettlementDate} from "../static/erp/ledger.js";
   assert.equal(voucherSettlementDate(lines,[{...row,state:"discarded"},{...row,target_id:"z"}]).min,"2026-12-01");
   console.log("PASS full settlement date includes latest linked reversal on fully paid lines");
 }
-import {voucherScheduleText,voucherSchedules,voucherAppliedDetails,voucherDraftSummary,voucherSettlementBlock,settlementSourceBlock,settlementBooksMatch,cashBalanceSnapshot,copyPaymentSnapshot,reviewedCashRows} from "../static/erp/ledger.js";
+import {voucherScheduleText,voucherSchedules,voucherAppliedDetails,voucherDraftSummary,voucherSettlementBlock,settlementSourceBlock,settlementBooksMatch,cashBalanceSnapshot,copyPaymentSnapshot,allocationDecisionResult,reviewedCashRows} from "../static/erp/ledger.js";
+{
+  const sources=["a","b"].map(id=>({id,kind:"sale",party_id:"S",state:"posted",reference:id,gross:300,remaining:300}));
+  const rows=sources.map((s,i)=>({id:"r"+i,target_id:s.id,target:s.reference,party_id:"S",book_id:"B",
+    receipt_group:"G",kind:"receipt",state:"draft",gross:i?100:200}));
+  const posted=rows.map((row,i)=>({...row,state:"posted",decision_id:i?"request":"other",reviewer:1}));
+  const data={group:"G",entry:"r0",actor:1,op:"post",request:"request"};
+  const run=(parts,targets=sources,input=data,prior=rows)=>allocationDecisionResult(
+    {actor:1,finance:{entries:[...parts,...targets]}},input,{saved:true},[...prior,...sources]).ok;
+  assert.equal(run(posted.slice().reverse()),true);
+  assert.equal(run(posted.slice(1)),false);
+  assert.equal(run(posted,sources.slice(1)),false);
+  for(const change of [{state:"draft"},{reviewer:2},{receipt_group:null},{gross:101},{target_id:"a"},
+      {decision_id:"other"},{decision_id:"unexpected"},{reversal_id:"reversed"}])
+    assert.equal(run([posted[0],{...posted[1],...change}]),false);
+  const undo={...data,op:"reverse",request:"undo",date:"2026-12-30",reason:"오입력"};
+  const reversed=posted.map((row,i)=>({...row,reversal_id:i?"child":"undo",reversed_by:1,reversed_on:undo.date,reason:undo.reason}));
+  assert.equal(run(reversed,sources,undo,posted),true);
+  assert.equal(run([reversed[0],posted[1]],sources,undo,posted),false);
+  console.log("PASS grouped receipts require the complete allocation and decision set even when bank rows reorder");
+}
 {
   const b={id:"b",name:"현금",balance:"0",opening_date:"2026-01-01"};
   const plan={...b,id:"p",name:"예금"};

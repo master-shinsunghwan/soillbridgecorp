@@ -2649,6 +2649,36 @@ export function reviewedCashRows(rows,latest,op){
   return current;
 }
 
+// A bank receipt is processed in target order, a voucher in serial order.
+// Match each allocation by ID, never by its position in the returned ledger.
+export function allocationDecisionResult(snapshot,data,result,prior){
+  const unknown={ok:false,message:"수금·지급 배정 대조 미완료 · 다시 처리하지 말고 장부에서 전체 배정과 원전표를 확인하세요."};
+  const field=data.group?"receipt_group":"settlement_group",group=data.group||data.settlementGroup;
+  const entries=snapshot?.finance?.entries,reverse=data.op==="reverse";
+  if(!group||!data.request||!data.actor||snapshot?.actor!==data.actor||(!reverse&&data.op!=="post")||
+      !uniqueEntryIds(entries)||!uniqueEntryIds(prior)||!result)return unknown;
+  const before=prior.filter(e=>e[field]===group),after=entries.filter(e=>e[field]===group);
+  if(!before.some(e=>e.id===data.entry)||before.length!==after.length||
+      (data.settlementGroup&&!manualCountMatches(result,before.length)))return unknown;
+  const index=new Map(entries.map(e=>[e.id,e])),originals=new Map(prior.map(e=>[e.id,e]));
+  const decisions=new Set();
+  for(const old of before){
+    const row=index.get(old.id),target=index.get(old.target_id);
+    if(old.state!==(reverse?"posted":"draft")||old.reversal_id||row?.state!=="posted"||
+        !sameCashFields(old,row)||!sameSlipContent(old,row)||!sameVoucherSource(originals.get(old.target_id),target)||
+        row.target!==target.reference||target.party_id!==row.party_id||!Number.isSafeInteger(target.remaining)||
+        target.remaining<0||target.remaining>target.gross)return unknown;
+    const action=reverse?row.reversal_id:row.decision_id;
+    if(!action||decisions.has(action))return unknown;
+    decisions.add(action);
+    if(reverse){
+      if(!old.decision_id||row.decision_id!==old.decision_id||row.reversed_by!==data.actor||
+          row.reversed_on!==data.date||row.reason!==data.reason?.trim())return unknown;
+    }else if(row.reviewer!==data.actor||row.reversal_id)return unknown;
+  }
+  return decisions.has(data.request)?{ok:true}:unknown;
+}
+
 // A credit decision links the return, its original trade, and either a cash
 // book or a subsequent trade. Refresh these together without replacing the form.
 export function reviewedCreditPreview(row,op,before,after,previous,latest){
@@ -26596,7 +26626,8 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     const singleDraft=data.op==="draft"&&(!!data.copyOrigin||
       trades.includes(data.kind)&&!manualBatch&&!data.statementSources&&!data.movement&&!data.target&&
       !data.baljuLine&&!data.baljuOrder&&!data.bookingBatch&&!data.bankRef);
-    const verifyResult=singleDraft||fastDraft||quickCash||linkedDraft||manualBatch||manualDecision;
+    const allocations=(data.group||data.settlementGroup)&&["post","reverse"].includes(data.op)&&db.finance.entries;
+    const verifyResult=allocations||singleDraft||fastDraft||quickCash||linkedDraft||manualBatch||manualDecision;
     let acknowledgement;
     let previousLedger=null;
     if(!view.journalEntry&&area.getClientRects().length){
@@ -26674,7 +26705,8 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         await manualDiscardRegister(api,data,reviewed):null;
       const pending=manualDecision?"처리 응답 수신 · 재처리 전 장부를 확인하세요.":"저장 응답 수신 · 재입력 전 장부를 확인하세요.";
       const refreshed=verifyResult?await refresh(pending,"snapshot",snapshot=>{
-        receipt=singleDraft?singleDraftResult(snapshot,data):
+        receipt=allocations?allocationDecisionResult(snapshot,data,acknowledgement,allocations):
+          singleDraft?singleDraftResult(snapshot,data):
           fastDraft||quickCash?cashEntryResult(snapshot,data,fastDraft):
           manualDecision?manualDecisionResult(snapshot,data,acknowledgement,reviewed,register):
           manualBatch?manualDraftResult(snapshot,data,acknowledgement):
