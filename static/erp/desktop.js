@@ -563,6 +563,14 @@ export function movementItemsDialog(data,v,navigate){
       `<button data-pick="${esc(row.id)}" title="${esc(row.title)}" ${row.id===v.exactStock?'aria-current="true"':""}>${esc(row.text)}</button>`
     ).join("")||"<p>일치하는 품목이 없습니다.</p>";
     list.scrollTop=0;
+    if(modal.open)revealCurrent();
+  }
+  function revealCurrent(){
+    if(search.value.trim())return;
+    const current=list.querySelector("[aria-current]");
+    if(!current)return;
+    const offset=current.getBoundingClientRect().top-list.getBoundingClientRect().top-list.clientTop;
+    list.scrollTop+=offset-Math.max(0,(list.clientHeight-current.offsetHeight)/2);
   }
   function pick(id){
     v.moveLabel=select.value;
@@ -589,7 +597,10 @@ export function movementItemsDialog(data,v,navigate){
     render();
     const hits=list.querySelectorAll("button");
     if(hits.length===1)pick(hits[0].dataset.pick);
-    else hits[0]?.focus();
+    else{
+      const current=search.value.trim()?null:list.querySelector("[aria-current]");
+      (current||hits[0])?.focus();
+    }
   });
   modal.querySelector("[data-all]").onclick=()=>pick("");
   modal.querySelector("[data-close-items]").onclick=()=>modal.close();
@@ -598,6 +609,7 @@ export function movementItemsDialog(data,v,navigate){
   document.body.append(modal);
   modal.showModal();
   search.focus();
+  revealCurrent();
 }
 
 export function tree(data,mode,v,labels,warehouses,types=[],navigate){

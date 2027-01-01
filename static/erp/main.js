@@ -219,7 +219,10 @@ function navigate(tab,task,value,factor=1,ledgerStockId=null){
     const stock=stockById.get(task==="moveSku"?value:keep?state.exactStock:null);
     if(task==="moveSku"&&value&&!stock)return;
     if(!keep)setPeriod(state,"2");
-    Object.assign(state,{transfers:false,losses:false,filters:{},id:null,scroll:0,printSelection:null,
+    // Re-selecting the same warehouse SKU must not jump to a newer return for the same order.
+    const sameStock=keep&&task==="moveSku"&&stock&&stock.id===state.exactStock;
+    Object.assign(state,{transfers:false,losses:false,filters:{},id:sameStock?state.id:null,
+      scroll:sameStock?state.scroll:0,printSelection:null,
       moveParty:task==="moveParty"?value:keep?state.moveParty:"",
       exactStock:stock?.id||null,warehouse:stock?.warehouse||"",
       query:stock?.code||(task==="moveParty"?db.parties.find(p=>p.id===value)?.code||"":"")});
