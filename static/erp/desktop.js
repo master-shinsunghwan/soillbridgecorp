@@ -1965,6 +1965,7 @@ export function findSlips(index,query,specs){
     (!clean(query.internalNote)||internalSearchValues(r).some(value=>has(value,query.internalNote)))&&
     categoryMatch(r)&&
     has([r.party,r.party_code,r.book].join(" "),query.book)&&
+    (query.pickedSku==null||r.sku_id===query.pickedSku)&&
     (!query.code||clean(r.code)===clean(query.code))&&
     (!query.product||tradeSearchNames(r.product,r.creditCharge||r.originInfo?.charge).some(name=>has(name,query.product))));
   // Activity arrives newest first, including the posting sequence within each day.
@@ -2343,6 +2344,7 @@ export function slipPrintConditions(query,orderLabel){
   const filtered=["book","ref","memo","account","internalNote","category","categoryKind","amount","product","code"]
     .some(key=>query[key]?.trim());
   const scope=[period,direction,kinds[query.kind],orderLabel,filtered?"추가 검색 조건 적용":""].filter(Boolean);
+  if(query.pickedSku!=null)scope.push("선택 품목만");
   if(query.voucherParty?.side==="sale")scope.push("현재 매출처");
   else if(query.voucherParty?.side==="purchase")scope.push("현재 매입처");
   else if(query.partyScope==="")scope.push("전체 거래처");
@@ -2899,6 +2901,7 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
     try{if(db.actor)localStorage.setItem(itemKey,JSON.stringify(savedItem));}catch{}
   }
   let shown=[];
+  let pickedProduct=null;
   function chooseProduct(origin){
     const {code,product,currentSpec}=fields;
     const field=origin||(currentSpec?.value.trim()?currentSpec:product.value.trim()?product:code);
@@ -2907,11 +2910,12 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
     const products=db.finance.products;
     const options=slipProductChoices(products,specs);
     const matches=key?products.filter(p=>p.code.trim().toLowerCase()===key):[];
-    const selected=matches.length===1?matches[0].id:null;
+    const selected=matches.find(p=>p.id===pickedProduct?.id)?.id??(matches.length===1?matches[0].id:null);
     const initialQuery=field===code&&selected?"":typed;
     findLedgerRow(options,selected,"sku",db.actor,id=>{
       const product=products.find(p=>p.id===id);
       if(!product||!modal.open)return;
+      pickedProduct=product;
       fields.code.value=product.code;
       fields.product.value="";
       if(fields.currentSpec)fields.currentSpec.value="";
@@ -2964,6 +2968,7 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
     const previous=tradeBasis&&fields.partyScope.value==="previous"?tradeBasis:null;
     if(tradeBasis&&followCutoff)fields.to.value=previous?.through||"";
     const q=Object.fromEntries(new FormData(form));
+    if(pickedProduct&&q.code===pickedProduct.code)q.pickedSku=pickedProduct.id;
     if(productHistory)q.productHistory=true;
     if(pickerHistory)q.pickerHistory=true;
     const directionHint=pickerHistory&&q.direction?
@@ -3040,7 +3045,7 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
         (periodOnly?"기간 전체 (날짜만 적용)":"검색 결과 전체")+" · 집계 대상 "+fmt(statsView.vouchers)+"건 · 상세 "+fmt(statsView.count)+"행";
     }
     const refLabel=slipReferenceLabel(q);
-    const refHint=refLabel?" · "+refLabel+(q.refMode==="contains"?"":" (대소문자 구분)"):"";
+    const refHint=(q.pickedSku!=null?" · 선택 품목만 · "+pickedProduct.name:"")+(refLabel?" · "+refLabel+(q.refMode==="contains"?"":" (대소문자 구분)"):"");
     const accountHint=q.linkedAccount?" · 연결 계정 "+linkedAccounts.options.get(q.linkedAccount)+" · 금액은 전표 행 합계":"";
     if(!found.length){
       if(moves&&!stats.hidden)printScope.textContent+=" · 검색 전표 0건";
@@ -3275,6 +3280,7 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
     refreshLimit();
   };
   form.onreset=()=>setTimeout(()=>{
+    pickedProduct=null;
     followCutoff=true;
     displayOrders.clear();
     limitMode();
@@ -3361,6 +3367,7 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
     find.title="품목코드·품목명·현재 규격 칸에서 F2";
     find.setAttribute("aria-keyshortcuts","F2");
     for(const field of [fields.code,fields.product,fields.currentSpec].filter(Boolean)){
+      field.addEventListener("input",()=>{pickedProduct=null;});
       field.addEventListener("keydown",e=>{
         if(mode!=="item"||e.key!=="F2"||!plainTradeKey(e))return;
         e.preventDefault();

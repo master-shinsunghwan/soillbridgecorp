@@ -13715,6 +13715,12 @@ import {returnHistoryRecovery} from "../static/erp/ledger.js";
 assert.equal(data.length,3);
 assert.equal(findSlips(data,{ref:"test",amount:"11,000",book:"S-01",memo:"주문",product:"팬",code:"a-01",account:"매출"})[0].id,"s");
 assert.equal(findSlips(data,{code:"A-0"}).length,0);
+{
+  const sameCode=[1,2].map(sku_id=>({...data[0],sku_id,code:"PAN"}));
+  assert.equal(findSlips(sameCode,{code:"pan"}).length,2);
+  assert.deepEqual(findSlips(sameCode,{code:"PAN",pickedSku:2}),[sameCode[1]]);
+  assert.deepEqual(findSlips(sameCode,{code:"PAN",pickedSku:3}),[]);
+}
 assert.equal(findSlips(data,{direction:"out"}).length,1);
 assert.deepEqual(findSlips(data,{direction:"in",from:"2026-12-22",order:"first"}).map(r=>r.amount),[-2200,2200]);
 assert.equal(findSlips(data,{kind:"sale_return",to:"2026-12-22"}).length,1);
