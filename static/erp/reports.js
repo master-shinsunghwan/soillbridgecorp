@@ -717,6 +717,16 @@ export function statementOrderRefCount(documents){
   return documents.reduce((count,{rows})=>count+rows.filter(row=>/^BM-S-.+/i.test(row[1])).length,0);
 }
 
+// Use the same signed statement cells as the print preview, never catalog prices.
+export function statementOrderLines(row,{code,hideQuantity,amounts}){
+  const [date,reference,kind,item,quantity,price,supply,tax,gross]=row;
+  const lines=[[code||date,reference,kind].join(" · "),
+    (item||"")+(hideQuantity||quantity==null?"":"　수량 "+fmt(quantity))];
+  if(amounts)lines.push((price==null?"":"단가 "+fmt(price)+"원 · ")+
+    "공급가액 "+fmt(supply)+"원 · 세액 "+fmt(tax)+"원 · 합계 "+fmt(gross)+"원");
+  return lines;
+}
+
 function printStatement(documents,options={},actor,asOf){
   if(document.getElementById("statementPrint"))return;
   const defaultDay=documents[0]?.period?.byTrade?"거래처별 마지막 거래일":documents[0]?.period?"거래처별 마지막 매출일":"매출일";
@@ -837,8 +847,8 @@ function printStatement(documents,options={},actor,asOf){
       id:"statementOrder",title:target.selectedOptions[0].textContent+" · 거래명세표 순서 변경",
       note:"이번 거래명세서에만 적용합니다. 보관본과 다른 양식의 순서는 유지됩니다.",
       reference:r=>r[1],
-      describe:r=>[[r[0],r[1],r[2]].join(" · "),(r[3]||"")+(r[4]==null?"":"　수량 "+fmt(r[4])),
-        ...(showAmounts.checked?[(r[5]==null?"":"단가 "+fmt(r[5])+"원 · ")+"공급가액 "+fmt(r[6])+"원 · 세액 "+fmt(r[7])+"원"]:[])]
+      describe:r=>statementOrderLines(r,{hideQuantity:hideQuantity.checked,amounts:showAmounts.checked,
+        code:!printItemCode.disabled&&printItemCode.value==="code"?codes.get(r):null})
     });
   };
   reset.onclick=()=>{ordered.delete(sortable[target.selectedIndex]?.rows);draw();};

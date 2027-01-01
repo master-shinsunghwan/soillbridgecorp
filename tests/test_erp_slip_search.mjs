@@ -9878,6 +9878,19 @@ import {statementMemoCount,statementOrderRefCount,statementOptions,statementStat
   }
   console.log("PASS sales statement sort keys, numeric reference and amount sorting with missing values last");
 }
+import {statementOrderLines} from "../static/erp/reports.js";
+{
+  const row=["2026-12-23","R-1","반품","팬 · 개",-1,11000,-11000,-1100,-12100];
+  assert.deepEqual(statementOrderLines(row,{code:"PAN",hideQuantity:true,amounts:false}),["PAN · R-1 · 반품","팬 · 개"]);
+  const detail=statementOrderLines(row,{amounts:true});
+  assert.match(detail[0],/^2026-12-23/);
+  assert.match(detail[1],/수량 -1/);
+  assert.equal(detail[2],"단가 11,000원 · 공급가액 -11,000원 · 세액 -1,100원 · 합계 -12,100원");
+  const fee=statementOrderLines(["D","F","택배비 감액","운임",null,null,-3257,0,-3257],{amounts:true});
+  assert.doesNotMatch(fee.join(" "),/수량|단가/);
+  assert.match(fee[2],/세액 0원 · 합계 -3,257원/);
+  console.log("PASS statement ordering respects code, quantity and amount choices on returns and freight");
+}
 import {statementPrintOptions,journalArchive,journalBalances} from "../static/erp/reports.js";
 {
   assert.deepEqual(statementPrintOptions(null),{copies:"buyer",amounts:true,total:true});
