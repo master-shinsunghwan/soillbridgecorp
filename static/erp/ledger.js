@@ -20390,6 +20390,14 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       syncRepeatButtons(repeat,save);
     }
   }
+  function journalEntryReady(data){
+    if(!data.finance||!data.permissions.includes("erp_finance_write")||document.querySelector("dialog[open]"))return false;
+    if(!writing)return true;
+    const notice=$("notice");
+    notice.classList.remove("success");
+    notice.textContent="이전 전표 처리 결과를 확인 중입니다. 완료 후 다음 거래를 다시 선택하세요.";
+    return false;
+  }
   let db, mode, view, entries, statementStatus, all, rows, selected, writing, books, payload, products, skuCodes, batch, dueEditor;
   let currentSpecs,searchSpecs;
   let taxFreeItems;
@@ -20494,7 +20502,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
   // Journal entry starts with a blank scope. A previous ledger filter must not
   // select a party or hide valid originals. Only a saved draft opens that ledger.
   function openJournal(data,kind,id,journal){
-    if(!data.finance||!data.permissions.includes("erp_finance_write")||writing||document.querySelector("dialog[open]"))return;
+    if(!journalEntryReady(data))return;
     if(kind==="book"&&(id||data.finance.books.length))return;
     const copy=kind==="copySlip",cash=kind==="expense"||kind==="income"||kind==="book";
     const settlement=kind==="receipt"||kind==="payment";
@@ -20516,7 +20524,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
   }
 
   function openJournalMovement(data,row,sale){
-    if(!data.finance||!data.permissions.includes("erp_finance_write")||writing||document.querySelector("dialog[open]"))return;
+    if(!journalEntryReady(data))return;
     if(sale?row.status!=="return"||!row.recover.includes(sale):row.status!=="sale")return;
     prepareLedger(data,"ledger",{journalEntry:true,scope:"",query:"",warehouse:"",scroll:0});
     selected=sale||null;
