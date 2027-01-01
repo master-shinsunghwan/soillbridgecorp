@@ -6437,8 +6437,7 @@ export function copySourceError(fresh,db,original,cash,byId=null){
   if(!row)return "원전표를 찾지 못했습니다. 장부를 다시 조회하세요.";
   const reason=copyBlockReason(row,cash);
   if(reason)return reason+" · 이 원전표는 사용할 수 없습니다.";
-  if(["kind","party_id","book_id","sku_id","cost_type","quantity","price","tax","memo","reference",
-      "trade_date","manual_group","voucher_ref","voucher_line","voucher_count","party_code","party","gross"]
+  if(!sameSlipContent(original,row)||["book_id","party_code","party","proof_basis"]
     .some(key=>row[key]!==original[key]))return "원전표 내용이 변경되었습니다. 장부를 다시 조회하세요.";
   if(cash){
     const previous=uniqueRowsById(db.finance.books).get(row.book_id);
@@ -19397,12 +19396,14 @@ export function repeatedCashDraft(entry,fields){
 }
 
 // Posting drops editable category versions, but keeps the saved labels and annotations.
-function samePreviousSlip(before,after){
+function sameSlipContent(before,after){
   if(!sameVoucherFields(before,after)||["author","memo","no_proof","slip_priority","slip_note","item_note",
       "copy_origin_id","manual_group","voucher_count"].some(key=>before[key]!==after[key]))return false;
   const a=voucherCategories(before),b=voucherCategories(after);
-  return Array.isArray(a)&&Array.isArray(b)&&a.length===b.length&&a.every((label,i)=>
-    label?.category&&label.category===b[i]?.category&&label.kind===b[i].kind&&label.name===b[i].name);
+  const same=(x,y)=>x?.category&&x.category===y?.category&&x.kind===y.kind&&x.name===y.name;
+  if(!Array.isArray(a)||!Array.isArray(b)||a.length!==b.length)return false;
+  if(!a.length)return !before.slip_category&&!after.slip_category;
+  return !!same(before.slip_category,a[0])&&!!same(after.slip_category,b[0])&&a.every((label,i)=>same(label,b[i]));
 }
 
 // A missing row is different from an incomplete or ambiguous balance response.
@@ -19412,7 +19413,7 @@ export function refreshedCashDraft(previous,entries){
   const matches=entries.filter(row=>row?.id===previous.id);
   if(!matches.length)return null;
   const [row]=matches;
-  if(matches.length!==1||!sameCashFields(previous,row)||!samePreviousSlip(previous,row)||
+  if(matches.length!==1||!sameCashFields(previous,row)||!sameSlipContent(previous,row)||
       !(row.state==="posted"||row.state==="draft"&&!row.reversal_id))return {state:"unknown"};
   return row;
 }
@@ -19462,7 +19463,7 @@ export function previousTradeState(previous,entries){
   const lines=head.manual_group||head.voucher_ref?voucherDetails(entries,current)?.lines:[current];
   if(lines?.length!==previous.length||lines.some((row,i)=>{
     const old=previous[i];
-    return !samePreviousSlip(old,row);
+    return !sameSlipContent(old,row);
   }))return "unknown";
   if(current.state==="posted")return current.reversal_id?"reversed":"posted";
   return current.state==="draft"&&!current.reversal_id?"draft":"unknown";

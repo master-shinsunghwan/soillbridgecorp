@@ -13880,6 +13880,15 @@ import {copyBlockReason,copiedChargeSummary,copySourceError,copiedCashLabel,jour
     assert.match(checkCopy(latest({books:[a,{...b,name:"변경"}]})),/초안의 입출금/);
     assert.match(checkCopy(latest({books:[b]})),/입출금 장부/);
     assert.match(checkCopy(latest({entries:[{...entry,bank_ref:"linked"}]})),/통장 거래/);
+    for(const change of [{no_proof:true},{slip_priority:"important"},{slip_note:"정정"},{author:4},
+        {slip_category:{category:"1",kind:"income",name:"변경"}}])
+      assert.match(checkCopy(latest({entries:[{...entry,...change}]})),/원전표 내용/);
+    const categories=[{category:"a",kind:"income",name:"주말"},{category:"b",kind:"income",name:"본사"}];
+    const source={...entry,slip_category:categories[0],slip_categories:categories};
+    const verify=prepareDraftTermsCheck(latest({entries:[source]}),data,null);
+    assert.equal(verify(latest({entries:[structuredClone(source)]})),"");
+    assert.match(verify(latest({entries:[{...source,slip_category:categories[1]}]})),/원전표 내용/);
+    assert.match(verify(latest({entries:[{...source,slip_categories:[categories[0],{...categories[1],name:"지사"}]}]})),/원전표 내용/);
     assert.match(checkCopy(latest({entries:[entry,entry]})),/전표 식별자/);
     assert.match(checkCopy({...ledger,actor:2}),/사용자/);
     const saved={...entry,id:data.request,kind:data.kind,book_id:data.book,price:999,gross:999,author:1,
