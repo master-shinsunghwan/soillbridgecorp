@@ -418,7 +418,17 @@ class SlipKeyboardTests(unittest.TestCase):
         expect(earlier).to_be_disabled()
         end.fill("9999-12-31")
         expect(later).to_be_disabled()
-        start.fill("2026-12-23")
+        for field in (start, end):
+            field.evaluate("""input => {
+                input.value = "10000-01-01";
+                input.dispatchEvent(new Event("input", {bubbles:true}));
+            }""")
+            expect(popup.locator("[data-adjacent]")).to_have_count(0)
+            popup.locator("[type=submit]").click()
+            expect(field).to_be_focused()
+            expect(field).to_have_attribute("aria-invalid", "true")
+            field.fill("2026-12-23")
+            expect(field).not_to_have_attribute("aria-invalid", "true")
         end.fill("2026-12-22")
         expect(earlier).to_be_disabled()
         expect(later).to_be_disabled()
@@ -456,6 +466,18 @@ class SlipKeyboardTests(unittest.TestCase):
             expect(popup.locator("[data-date]")).to_be_focused()
             page.keyboard.press("Enter")
             expect(page.locator("#finList " + selector)).to_be_focused()
+            page.evaluate("""async () => {
+                const {findMovementDate} = await import("/desktop.js");
+                window.movementDates = null;
+                findMovementDate({}, new Map(), null, "수불", (...dates) => window.movementDates = dates);
+            }""")
+            start.evaluate("""input => { input.value = "10000-01-01"; }""")
+            popup.locator("[type=submit]").click()
+            expect(start).to_be_focused()
+            self.assertIsNone(page.evaluate("window.movementDates"))
+            start.fill("2026-12-23")
+            popup.locator("[type=submit]").click()
+            self.assertEqual(page.evaluate("window.movementDates"), ["2026-12-23", "", "2"])
 
 
 if __name__ == "__main__":

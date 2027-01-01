@@ -5081,7 +5081,7 @@ function openDateSearch(v,counts,selectedDate,message,formatCount,empty,apply){
   modal.className="ledgerPicker";
   modal.id="dayPicker";
   modal.setAttribute("aria-label","자료일자 찾기");
-  modal.innerHTML=`<h2>자료일자 찾기</h2><form>
+  modal.innerHTML=`<h2>자료일자 찾기</h2><form novalidate>
     <div class="pickerFields">
       <label>시작일<input name="start" type="date"></label><label>종료일<input name="end" type="date"></label>
     </div>
@@ -5107,6 +5107,10 @@ function openDateSearch(v,counts,selectedDate,message,formatCount,empty,apply){
     list.before(links);
     const updateLinks=()=>{
       links.replaceChildren();
+      if(slipPeriodError(f.start,f.end)){
+        links.hidden=true;
+        return;
+      }
       const dates=adjacentTradeDates(counts.keys(),f.start.value,f.end.value);
       for(const [direction,label] of [["previous","이전 거래일"],["next","다음 거래일"]]){
         if(!dates[direction])continue;
@@ -5165,18 +5169,12 @@ function openDateSearch(v,counts,selectedDate,message,formatCount,empty,apply){
   form.addEventListener("input",updateShifts);
   updateShifts();
   form.addEventListener("input",()=>{
-    if(f.end.hasAttribute("aria-invalid")){
-      f.end.removeAttribute("aria-invalid");
+    for(const input of [f.start,f.end])if(input.hasAttribute("aria-invalid")){
+      input.removeAttribute("aria-invalid");
       hint.textContent=instruction;
     }
   });
   function choose(from,to,period){
-    if(from&&to&&from>to){
-      hint.textContent="종료일이 시작일보다 빠릅니다.";
-      f.end.setAttribute("aria-invalid","true");
-      f.end.focus();
-      return;
-    }
     modal.close();
     apply(from,to,period);
   }
@@ -5202,7 +5200,18 @@ function openDateSearch(v,counts,selectedDate,message,formatCount,empty,apply){
       choose(end.slice(0,8)+"01",end,"2");
     }
   };
-  form.onsubmit=e=>{e.preventDefault();choose(f.start.value,f.end.value,f.start.value&&f.start.value===f.end.value?"1":"2");};
+  form.onsubmit=e=>{
+    e.preventDefault();
+    const error=slipPeriodError(f.start,f.end);
+    if(error){
+      const input=error.field==="from"?f.start:f.end;
+      hint.textContent=error.message;
+      input.setAttribute("aria-invalid","true");
+      input.focus();
+      return;
+    }
+    choose(f.start.value,f.end.value,f.start.value&&f.start.value===f.end.value?"1":"2");
+  };
   modal.onclose=()=>modal.remove();
   document.body.append(modal);
   modal.showModal();
@@ -7985,7 +7994,7 @@ export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,
     // Native date controls fire change while stepping a segment with arrows.
     // Replacing the toolbar here loses that segment and interrupts keyboard input.
     const input=e.target;
-    if(input.validity.badInput)return;
+    if(input.validity.badInput||input.value&&input.value.length!==10)return;
     const before=journalCheckScope(v);
     if(input===$("dayFrom")){
       v.from=input.value;
