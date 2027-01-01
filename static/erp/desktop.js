@@ -2090,6 +2090,11 @@ function signedItem(r){
   const sign=tradeDirection(r);
   return {quantity:sign*BigInt(r.quantity),...signedAmounts(r,sign)};
 }
+export function itemHistoryNet(row){
+  if(!isItemSlip(row))return "";
+  const {quantity,net,tax}=signedItem(row);
+  return "순수량 "+esc(fmt(quantity)+(row.unit||""))+"<br>공급가액 "+amountHTML(net,true)+"<br>세액 "+amountHTML(tax,true);
+}
 export function itemSlipTotals(rows){
   const bucket=()=>({count:0,quantities:new Map(),net:0n,tax:0n,gross:0n});
   const groups=new Map(itemKinds.map(kind=>[kind,bucket()]));
@@ -2802,6 +2807,7 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
     modal.querySelector("[data-opening-info]")?.remove();
     if(printScope)printScope.textContent="";
     out.replaceChildren();shown=[];print.disabled=true;
+    if(lineAmounts)lineAmounts.disabled=true;
     highlight(null);
     stats.hidden=true;stats.replaceChildren();
   }
@@ -2913,6 +2919,32 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
   // Only windows with a visible opt-in may restore a direction. Keep a picker
   // preference out of price checks, returns and the independent product ledger.
   const historyFilters=productHistory||pickerHistory;
+  const lineAmounts=historyFilters?document.createElement("button"):null;
+  function showLineAmounts(){
+    if(!lineAmounts)return;
+    const enabled=lineAmounts.getAttribute("aria-pressed")==="true";
+    if(!enabled)for(const cell of out.querySelectorAll("[data-line-net]"))cell.remove();
+    if(!enabled)return;
+    for(const tr of out.querySelectorAll("tr[data-hit]")){
+      const info=itemHistoryNet(shown[Number(tr.dataset.hit)]);
+      if(info)tr.querySelector('td[data-label="금액"]').insertAdjacentHTML("beforeend",'<span data-line-net><br>'+info+'</span>');
+    }
+  }
+  if(lineAmounts){
+    lineAmounts.type="button";
+    lineAmounts.dataset.lineAmounts="";
+    lineAmounts.textContent="행별 검산";
+    lineAmounts.title="원수량은 유지하고 반품·취소를 반영한 순수량과 공급가액·세액을 화면과 내부 인쇄에 표시합니다.";
+    lineAmounts.disabled=true;
+    lineAmounts.setAttribute("aria-pressed","false");
+    lineAmounts.onclick=()=>{
+      const enabled=lineAmounts.getAttribute("aria-pressed")!=="true";
+      lineAmounts.setAttribute("aria-pressed",String(enabled));
+      lineAmounts.textContent=enabled?"검산 숨기기":"행별 검산";
+      showLineAmounts();
+    };
+    print.before(lineAmounts);
+  }
   if(historyFilters){
     fields.order.querySelector('[value="note"]').textContent="참고사항 오름순";
     fields.order.querySelector('[value="noteDesc"]').textContent="참고사항 내림순";
@@ -3270,6 +3302,10 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
       }
     }
     out.scrollTop=out.scrollLeft=0;print.disabled=false;
+    if(lineAmounts){
+      lineAmounts.disabled=!shown.length;
+      showLineAmounts();
+    }
     highlight(out.querySelector("[data-hit]"));
     return found;
   }
