@@ -1,6 +1,6 @@
 import {planEditor} from "./receivables.js";
 import * as lucide from "/lucide/dist/esm/lucide.js";
-import {orderInputLimit,checkedInventoryHolds,ledgerUI,setParentVouchers,ledgerEntryShortcut,copySelectedSlips,journalCopyBook,partyInfo,showEntryHistory,discardedPreview,movementTradeDefaults,movementStatementLookup,movementCopySource,movementCopyError,slipMemos,privateSlipAction,warehouseKitCapacity,voucherStockLabels} from "./ledger.js";
+import {orderInputLimit,checkedInventoryHolds,ledgerUI,setParentVouchers,ledgerEntryShortcut,copySelectedSlips,journalCopyBook,balanceCheck,partyInfo,showEntryHistory,discardedPreview,movementTradeDefaults,movementStatementLookup,movementCopySource,movementCopyError,slipMemos,privateSlipAction,warehouseKitCapacity,voucherStockLabels} from "./ledger.js";
 import {alignLedgerSelection,menus,tree,daybook,journalActionKey,focusJournalTree,setPeriod,bindSearchInput,bindColumns,columnRow,matchesColumns,slipSearch,productPrint,productTypeMatch,itemReport,checkedPartyBalances,productAliasIndex,productAliases,productBrandMatch,productCatalogMatch,openBookFavorites,ledgerMatcher,bindLookupSteps} from "./desktop.js";
 import {bindShippingDay,readInitialCategory,componentPreview,componentFulfilment,orderVouchers,voucherReview,journalVoucherReview,sortVoucherReview,voucherAmounts,shippingState,orderMatches,orderCategoryNames,orderRowSearch,transferRowSearch,orderStatus,orderStateMarkup,orderReturnLimit,reviewedOrderReturn,sortOrderRows,copyOrder,
   movementPostingTone,movementPreferences,movementScope,reportMovement,movementPrintRows,movementFields,movementField,movementSortFields,movementSort,isMovementPrice,movementMeasure} from "./stock.js";
@@ -914,7 +914,7 @@ function draw(){
       statements:(data,rows)=>journalStatements(data,rows,api),history:entry=>showEntryHistory(db,api,entry),
       enterTrade:(kind,id)=>ledger.openJournal(db,kind,id,v),
       openPlan:entry=>planEditor(db,entry,api,refresh),
-      journalCopyBook,compareStatements:(data,filters)=>compareStatements(data,filters,api),sourceStock:voucherStockLabels(db),
+      journalCopyBook,checkBalance:(cash,id)=>balanceCheck(db,api,cash,id),compareStatements:(data,filters)=>compareStatements(data,filters,api),sourceStock:voucherStockLabels(db),
       privateItem:row=>privateSlipAction(db,row,api,refresh),
       reviewMoves:db.permissions.includes("erp_view")&&db.permissions.includes("erp_finance_view")&&
         db.orders&&db.fulfilment?()=>reviewOrderVouchers(v):null,

@@ -9814,7 +9814,7 @@ export function verifyBalances(db,cash,scope=""){
   return Array.from(groups.values());
 }
 
-function balanceCheck(db,api,cash,scope){
+export function balanceCheck(db,api,cash,scope){
   if(document.querySelector("dialog[open]"))return;
   const modal=document.createElement("dialog");
   modal.id="balanceCheck";

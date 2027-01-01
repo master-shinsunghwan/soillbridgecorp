@@ -7499,7 +7499,7 @@ export function journalEntryIndex({entries,activity}){
   return posted.size||reversed.size?null:index;
 }
 
-export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,statementStatus,openArchive,readParty,history,openPlan,enterTrade,openMemos,reviewMoves,privateItem,journalCopyBook,compareStatements,sourceStock}={}){
+export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,statementStatus,openArchive,readParty,history,openPlan,enterTrade,openMemos,reviewMoves,privateItem,journalCopyBook,checkBalance,compareStatements,sourceStock}={}){
   const area=$("daybook");
   const previousTop=ledgerSelectionTop($("dayList"));
   let previousChecks=journalChecks.get($("dayList"));
@@ -7798,7 +7798,7 @@ export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,
     };
     // Reuse only actions enabled for this row. Batch buttons use a separate
     // checked set and must never apply to a right-clicked line by accident.
-    for(const id of ["sourceEntry","dayCashEntry","dayTradeTarget","dayReturnSource","dayCounterpart","dayHistory","dayItemHistory","dayPlan","dayCopyCurrent","dayReturn","daySettle","dayReceipt","daySingle","daySettlementPrint","dayManualItems","dayCheckJournal","dayMode"]){
+    for(const id of ["sourceEntry","dayCashEntry","dayPartyBalance","dayCashBalance","dayTradeTarget","dayReturnSource","dayCounterpart","dayHistory","dayItemHistory","dayPlan","dayCopyCurrent","dayReturn","daySettle","dayReceipt","daySingle","daySettlementPrint","dayManualItems","dayCheckJournal","dayMode"]){
       const target=$(id);
       if(!target||target.disabled||target.hidden)continue;
       const action=add(target.textContent,()=>{
@@ -7930,6 +7930,8 @@ export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,
       ${allocations.length?'<button id="daySettlementPrint">결제 전체 출력 ('+allocations.length+'건)</button>':""}
       ${manual.length?'<button id="dayManualItems">'+(voucher?"전표 전체 출력":"함께 입력한 품목 "+manual.length+"건")+'</button>':""}
       ${r?`<button id="sourceEntry">${bothBooks||target?"거래처원장":"원전표 보기"}</button>`:""}
+      ${checkBalance&&r?.party_id?'<button type="button" id="dayPartyBalance" aria-haspopup="dialog">거래처 잔액 계산</button>':""}
+      ${checkBalance&&r?.book_id?'<button type="button" id="dayCashBalance" aria-haspopup="dialog">입출금 잔액 계산</button>':""}
       ${bothBooks?`<button type="button" id="dayCashEntry" title="${esc(r.book||"입출금 장부")}에서 선택 전표 보기">입출금 장부</button>`:""}
       ${counterpart>=0?`<button type="button" id="dayCounterpart">${r.factor<0?"취소된 원전표 보기":"취소행 보기"}</button>`:""}
       ${origin?`<button type="button" id="dayReturnSource">${esc(origin.label)}</button>`:""}
@@ -8062,6 +8064,8 @@ export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,
       active?.focus({preventScroll:true});
     };
     if(r)$("sourceEntry").onclick=()=>openLedgerRow(r.party_id?"ledger":"cash",r.id,r.factor);
+    if(checkBalance&&r?.party_id)$("dayPartyBalance").onclick=()=>checkBalance(false,r.party_id);
+    if(checkBalance&&r?.book_id)$("dayCashBalance").onclick=()=>checkBalance(true,r.book_id);
     if(bothBooks)$("dayCashEntry").onclick=()=>openLedgerRow("cash",r.id,r.factor);
     if(target)$("dayTradeTarget").onclick=()=>openLedgerRow("ledger",target.id,1);
     if(counterpart>=0)$("dayCounterpart").onclick=()=>{
