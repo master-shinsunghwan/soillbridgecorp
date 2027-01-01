@@ -858,10 +858,17 @@ export function partyBalances(finance,index){
 // Draft returns consume room on the original trade, never physical stock.
 export function returnAllocations(entries){
   const byOriginal=new Map();
-  for(const e of entries){
+  let sources=entries instanceof Map?entries:null;
+  for(const e of sources?.values()??entries){
     if(e.reversal_id||!e.target_id||!["draft","posted"].includes(e.state)||
         !["sale_return","purchase_return"].includes(e.kind))continue;
     const totals=byOriginal.get(e.target_id)||{quantity:0,pending:0,tax:0,pendingTax:0};
+    // Keep the allocation reserved even when its order identity needs review.
+    if(e.balju_order||e.balju_line){
+      if(!sources&&Array.isArray(entries))sources=new Map(entries.map(row=>[row.id,row]));
+      const original=sources?.get(e.target_id);
+      if(original?.sku_id&&!linkedReturnLine(e,original))totals.orderWarning="반품 원주문 연결 확인 필요";
+    }
     totals.quantity+=e.quantity;
     totals.tax+=e.tax;
     if(e.state==="draft"){
@@ -890,6 +897,7 @@ export function returnProgress(row,used,unit="",entries=null){
   if(!row||row.state!=="posted"||row.reversal_id||row.factor===-1||
     !["sale","purchase"].includes(row.kind)||!used)return "";
   if(row.cost_type)return chargeProgress(row,used,entries);
+  if(used.orderWarning)return '<div data-return-progress class="dayNoteHit baljuWarning">'+esc(used.orderWarning)+'</div>';
   if(!used.quantity)return "";
   const left=row.quantity-used.quantity,posted=used.quantity-used.pending;
   const side=row.kind==="sale"?"반입":"반출";
@@ -7445,7 +7453,7 @@ export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,
     row.creditCharge=linkedCreditCharge(row,entries,freight,returnReference);
     return row;
   }).reverse();
-  const returns=returnAllocations(entries.values());
+  const returns=returnAllocations(entries);
   const grouped=voucherListRows(source);
 
   const tradeHeaders=["일자","장부명","구분","계정과목","적요","비고","입고입금액","출고출금액","전표번호"];

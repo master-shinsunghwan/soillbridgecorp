@@ -149,6 +149,20 @@ import {checkedJournalTotals} from "../static/erp/desktop.js";
   for(const edit of [{factor:-1},{reversal_id:"void"},{kind:"receipt"},{state:"draft"}])
     assert.equal(returnProgress({...row,...edit},used),"");
   assert.equal(returnProgress(row,undefined),"");
+  const original={...row,party_id:"p",sku_id:"a",tax:400,reference:"SALE",balju_order:"O",balju_line:"1"};
+  const linked={...ret,id:"r",party_id:"p",sku_id:"a",balju_order:"O",balju_line:"1"};
+  for(const edit of [{balju_line:"10"},{balju_order:"O2",state:"draft"}]){
+    const conflict={...linked,...edit};
+    for(const rows of [[conflict,original],new Map([["s",original],["r",conflict]])]){
+      const allocation=returnAllocations(rows).get("s");
+      assert.equal(allocation.quantity,2);
+      assert.equal(allocation.tax,200);
+      assert.match(returnProgress(original,allocation),/원주문 연결 확인 필요/);
+      assert.doesNotMatch(returnProgress(original,allocation),/잔여/);
+    }
+    const ok=returnAllocations([original,linked,{...conflict,reversal_id:"void"}]).get("s");
+    assert.match(returnProgress(original,ok),/잔여 2 · 잔여 세액 200원/);
+  }
   const taxed={...row,quantity:6,tax:588};
   assert.match(returnProgress(taxed,used),/원전표 잔여 2 · 잔여 세액 188원/);
   assert.match(returnProgress({...taxed,kind:"purchase",tax:400},used),/잔여 세액 0원/);

@@ -1388,6 +1388,7 @@ function formatReturnImpact(kind,gross,tax,undo,quantity,unit,format){
 
 // This is the unallocated portion of the original line, independent of cash settlements.
 function returnBalance(original,used){
+  if(used?.orderWarning)return;
   const left=original.quantity-(used?.quantity||0);
   const tax=original.tax-(used?.tax||0);
   if(!Number.isSafeInteger(left)||left<0||tax<0)return;
@@ -1401,6 +1402,7 @@ function returnTaxSplit(used,separator){
 }
 
 export function returnBalanceText(original,used,includeUnused=false){
+  if(used?.orderWarning)return used.orderWarning;
   if(!used?.quantity&&(!includeUnused||original.cost_type))return "";
   const balance=returnBalance(original,used);
   if(!balance?.left)return "";
@@ -1585,7 +1587,7 @@ export function hasReturnSource(data,kind,scope){
   const rows=data.finance.entries,used=returnAllocations(rows);
   let recoveries;
   return rows.some(r=>returnSourceMatches(r,kind,scope,data.fulfilment)&&!invalidBooking(r)&&
-    r.quantity>(used.get(r.id)?.quantity||0)&&
+    !used.get(r.id)?.orderWarning&&r.quantity>(used.get(r.id)?.quantity||0)&&
     (!r.movement_id||(recoveries??=pickerRecoveries(data)).available(r.movement_id)>0));
 }
 
@@ -3048,6 +3050,7 @@ export function returnReselectNotice(original,previousRoom,entries,previousRecov
   const current=entries.find(e=>e.id===original.id);
   if(!sameVoucherSource(original,current))return "이전 원전표가 변경되었거나 취소되었습니다.";
   const allocated=returnAllocations(entries).get(current.id);
+  if(allocated?.orderWarning)return allocated.orderWarning;
   const left=current.quantity-(allocated?.quantity||0);
   if(current.cost_type){
     if(left===previousRoom)return "";
@@ -20559,7 +20562,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
   const returnRoom=r=>r.quantity-(returned.get(r.id)?.quantity||0);
   const pendingLabel=r=>!r.cost_type&&returned.get(r.id)?.pending?"초안 "+money(returned.get(r.id).pending)+" 제외":"";
   const modeName=r=>r.return_mode==="refund"?(r.kind==="sale_return"?"환불 출금":"환불 입금"):"다음 거래 차감";
-  const hasRoom=r=>trades.includes(r.kind)&&r.state==="posted"&&!r.reversal_id&&returnRoom(r)>0;
+  const hasRoom=r=>trades.includes(r.kind)&&r.state==="posted"&&!r.reversal_id&&!returned.get(r.id)?.orderWarning&&returnRoom(r)>0;
   const eligible=r=>hasRoom(r)&&!invalidBooking(r)&&(!r.movement_id||recovery().available(r.movement_id)>0);
   let plans,pendingByTarget;
   function settlementBalanceLine(row,op){
@@ -20588,7 +20591,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     creditBalances=returnCreditBalances(entries);
     plans=new Map((db.finance.plans||[]).map(p=>[p.entry_id,p]));
     pendingByTarget=draftAllocations(entries.values());
-    returned=returnAllocations(entries.values());
+    returned=returnAllocations(entries);
     recoveryData=null;
     products=new Map(db.finance.products.map(p=>[p.id,p.code+" · "+p.name+" ("+p.unit+")"]));
     skuCodes=new Map(db.finance.products.map(p=>[p.id,p.code]));
@@ -21755,7 +21758,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
   function chooseOriginal(kind,quickDay,restore,quickPicker){
     // Keep exhausted originals searchable for explanations only, never as selectable rows.
     const originals=db.finance.entries.filter(r=>matchesReturnSource(r,kind));
-    const blocked=r=>invalidBooking(r)?bookingMismatch:r.cost_type?chargeReturnBlock(r,returned.get(r.id)):
+    const blocked=r=>returned.get(r.id)?.orderWarning?returned.get(r.id).orderWarning:invalidBooking(r)?bookingMismatch:r.cost_type?chargeReturnBlock(r,returned.get(r.id)):
       returnRoom(r)>0?(r.movement_id?recovery().unavailableReason(r.movement_id):""):
       returnRoom(r)<0?"반품 수량 확인 필요":returned.get(r.id)?.pending?"반품 초안 포함 잔여 없음":"전량 반품 완료";
     if(!originals.some(eligible)){
@@ -21769,7 +21772,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       return [lookupOrder(e)||chargeName(e),shipmentLabel(e),
         returnWarehouseHint(e,warehouses.get(e.manual_stock_id))||stockSource(e)].filter(Boolean).join(" · ");
     };
-    const room=e=>e.cost_type?chargeReturnBlock(e,returned.get(e.id))||"감액 가능액 "+money(e.gross)+"원":
+    const room=e=>returned.get(e.id)?.orderWarning?returned.get(e.id).orderWarning:e.cost_type?chargeReturnBlock(e,returned.get(e.id))||"감액 가능액 "+money(e.gross)+"원":
       e.movement_id?"원전표 잔여 "+money(returnRoom(e))+" · 회수분 중 반입 가능 "+
       money(Math.min(returnRoom(e),recovery().available(e.movement_id))):"잔여 "+money(returnRoom(e));
     const returns=originalReturns(entries);
@@ -21783,7 +21786,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       const left=returnRoom(e);
       const pending=returned.get(e.id)?.pending||0;
       const quantities={원공급가:e.gross-e.tax,원세액:e.tax,원합계:e.gross};
-      if(!e.cost_type)Object.assign(quantities,{원수량:e.quantity,확정:e.quantity-left-pending,초안:pending,
+      if(!e.cost_type&&!returned.get(e.id)?.orderWarning)Object.assign(quantities,{원수량:e.quantity,확정:e.quantity-left-pending,초안:pending,
         원단가:e.price,잔여:left,가능:e.movement_id?Math.min(left,recovery().available(e.movement_id)):left});
       // The original line balance excludes pending returns, not payments or recovery limits.
       if(balance)Object.assign(quantities,{잔여공급가:balance.supply,잔여세액:balance.tax,잔여합계:balance.total});
@@ -21817,7 +21820,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         amounts.className="originalAmounts";
         amounts.innerHTML=originalMoneyHTML(returnOriginalAmounts(current));
         info.append(amounts);
-        if(current.movement_id){
+        if(current.movement_id&&!returned.get(current.id)?.orderWarning){
           const choices=recovery().choices(current.movement_id);
           const selected=initialRecoveryFor(choices,current.id,restore?.preferredRecovery);
           const unit=db.finance.products.find(p=>p.id===current.sku_id)?.unit||"";
@@ -23310,6 +23313,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       m.action_id,(i+1)+". "+m.moved_on+" · "+m.line_ref+" · 잔여 "+m.free+
         (recoveries.length>1?" · 등록 "+historyTime(m.created_at):"")
     ]),selected);
+    if(op==="credit"&&returned.get(r.id)?.orderWarning)return missingSource(returned.get(r.id).orderWarning);
     if(op==="credit"&&returnRoom(r)<=0)return missingSource(chargeReturn?"이미 감액 초안 또는 확정 내역이 있습니다.":
       "반품 초안과 확정 내역을 제외하면 남은 수량이 없습니다.");
     if(op==="credit"&&r.movement_id){
@@ -24233,6 +24237,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
             returnPlans=fresh.finance.plans;
             const allocations=returnAllocations(fresh.finance.entries);
             used=allocations.get(r.id);
+            if(used?.orderWarning)throw Error(used.orderWarning);
             const rows=fresh.finance.entries;
             returnPending=draftAllocations(rows).get(r.id);
             const pending=returnDraftHint(r,rows,returnPending);

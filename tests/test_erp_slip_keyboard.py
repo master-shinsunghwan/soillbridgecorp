@@ -266,7 +266,10 @@ class SlipKeyboardTests(unittest.TestCase):
             page.evaluate("delete window.print")
             limit.fill("11")
             count.select_option("100")
-            page.keyboard.press("Escape")
+            # select_option can leave focus on the now disabled custom field.
+            expect(limit).to_be_disabled()
+            expect(rows).to_have_count(12)
+            count.press("Escape")
             expect(page.locator("#slipSearch")).to_have_count(0)
             page.evaluate("search(false, 'PAN')")
             expect(count).to_have_value("100")
