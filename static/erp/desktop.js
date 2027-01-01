@@ -3054,6 +3054,8 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
       if(tradeBasis?.notice)summary.textContent="기존 조회 결과 · "+summary.textContent+" · "+tradeBasis.notice;
       showReturnScope();
       print.disabled=stats.hidden;
+      if(submit&&(mode==="item"||itemHistory))focusSlipCount();
+      else if(submit&&mode==="trade"&&document.activeElement===form.querySelector("[type=submit]"))fields.ref.focus();
       return;
     }
     shown=slipResultWindow(found,q);
@@ -3146,6 +3148,9 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
     out.scrollTop=out.scrollLeft=0;print.disabled=false;
     highlight(out.querySelector("[data-hit]"));
     return found;
+  }
+  function focusSlipCount(){
+    (fields.limit.disabled?fields.count:fields.limit).focus();
   }
   function focusHit(hit){
     if(!hit)return;
@@ -3321,8 +3326,8 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
     if(!hit)return;
     if(e.key==="Tab"&&(tabbed||itemHistory)){
       e.preventDefault();
-      const count=fields.limit.disabled?fields.count:fields.limit;
-      (itemHistory||mode==="item"?count:selectSlip).focus();
+      if(itemHistory||mode==="item")focusSlipCount();
+      else selectSlip.focus();
       return;
     }
     if(e.key==="Enter"&&!pickerItem){
