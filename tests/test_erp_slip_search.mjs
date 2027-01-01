@@ -77,7 +77,7 @@ import {historyStockDetails,journalEntryIndex,checkedPartyBalances,ledgerSelecti
   console.log("PASS journal and ledger keep visible selection offsets across sticky headers and mobile cards");
 }
 import {dueDraftKey,dueLineDetails,voucherStockLabels} from "../static/erp/ledger.js";
-import {matchesPartyProfile,partyProfileBalance,partyPrivateSummary,statementCopySource,statementCopyError,copyTradeParties,manualLinkSummary,usedReferences,referenceConflict,referenceDirection,voucherBookPreview,voucherDecisionPreview} from "../static/erp/ledger.js";
+import {matchesPartyProfile,partyProfileBalance,partyPrivateSummary,statementCopySource,statementCopyError,copyTradeParties,manualLinkSummary,fileDraftNumber,usedReferences,referenceConflict,referenceDirection,voucherBookPreview,voucherDecisionPreview} from "../static/erp/ledger.js";
 {
   const row={party_id:"A",side:"sale",active:true};
   const finance={privateBooks:[{party_id:"A",side:"purchase",enabled:false}],
@@ -133,6 +133,14 @@ import {matchesPartyProfile,partyProfileBalance,partyPrivateSummary,statementCop
     {reference:"Batch",state:"discarded"},
     {reference:"Cash-10",state:"discarded"}
   ]);
+  const fileSource={side:"purchase",row:{order:"SO",uid:"U"},party:"P",sku:{id:"SKU"}};
+  const priorFile={state:"posted",reference:"BM-P-U",balju_line:"U",balju_order:"SO",kind:"purchase",
+    party_id:"P",sku_id:"SKU",reversal_id:"cancel"};
+  assert.equal(fileDraftNumber([priorFile],fileSource),"BM-P-U-R2");
+  assert.equal(fileDraftNumber([priorFile,{reference:"bm-p-u-r2",state:"posted"}],fileSource),"BM-P-U-R3");
+  for(const change of [{reversal_id:null},{party_id:"X"},{sku_id:"other"},{balju_order:"other"},{balju_line:"other"},
+      {kind:"sale"},{balju_link:"link"},{state:"discarded"}])
+    assert.equal(fileDraftNumber([{...priorFile,...change}],fileSource),"BM-P-U");
   assert.equal(referenceConflict(used," batch ",1),"");
   assert.equal(referenceConflict(used," bAtCh ",2),"bAtCh-02");
   assert.equal(referenceConflict(used," cash-1 ",1),"cash-1");

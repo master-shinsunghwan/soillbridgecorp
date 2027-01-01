@@ -19853,6 +19853,31 @@ export function usedReferences(entries){
   return used;
 }
 
+function fileBaseNumber(side,uid){
+  return Array.from((side==="sale"?"BM-S-":"BM-P-")+uid).slice(0,64).join("");
+}
+
+// Only suggest a replacement number when this exact mapped file line was reversed.
+// Unrelated collisions still go through the ordinary reference warning.
+export function fileDraftNumber(entries,{side,row,party,sku}){
+  const original=fileBaseNumber(side,row.uid);
+  const base=Array.from(original);
+  const rows=Array.from(entries);
+  const collision=rows.filter(e=>e.state!=="discarded"&&e.reference?.toLowerCase()===original.toLowerCase());
+  const prior=collision[0];
+  if(!party||!row.uid||!row.order||!sku?.id||collision.length!==1||prior.state!=="posted"||
+      !prior.reversal_id||prior.balju_link||prior.kind!==side||prior.sku_id!==sku.id||
+      prior.party_id!==party||prior.balju_line!==row.uid||prior.balju_order!==row.order||
+      rows.some(e=>e.kind===side&&e.balju_line===row.uid&&!e.reversal_id&&e.state!=="discarded"))return original;
+  const used=usedReferences(rows);
+  for(let n=2;n<=used.size+2;n++){
+    const suffix="-R"+n;
+    const value=base.slice(0,64-suffix.length).join("")+suffix;
+    if(!used.has(value.toLowerCase()))return value;
+  }
+  return original;
+}
+
 function bindReferenceCheck(input,entries,automatic=false){
   const conflict=document.createElement("small");
   conflict.id="manualReferenceConflict";
@@ -24323,11 +24348,13 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       f.date.value=date;
       f.price.value=row[side].price;
       f.tax.value="";
-      f.reference.value=("BM-"+(side==="sale"?"S-":"P-")+row.uid).slice(0,64);
+      f.reference.value=fileDraftNumber(priceEntries.values(),source);
       f.memo.value=(row.order+" · "+sku.name).slice(0,160);
       const warning=document.createElement("p");
       warning.className="baljuWarning";
       warning.textContent=(company||"거래처 선택 필요")+" · 거래일과 세금 포함 여부를 확인하세요. 기존 출고 전표와 중복되지 않도록 확인하세요.";
+      if(f.reference.value!==fileBaseNumber(side,row.uid))
+        warning.append(" 취소된 전표번호를 보존하고 새 번호를 제안했습니다. 재등록 사유와 주문행을 확인하세요.");
       $("moneyFields").prepend(warning);
     }
     if(shipment){

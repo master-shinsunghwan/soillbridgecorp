@@ -414,7 +414,15 @@ export function baljuUI(getDb,openDraft,api,refresh,showDrafts){
             const codes=[...new Set(old.map(e=>e.party_code).filter(Boolean))];
             return [issue||"원본 확인 필요",...codes,refs].join(" · ");
           }
-          return (old[0].state==="draft"?"초안 ":"확정 ")+refs;
+          const caption=(old[0].state==="draft"?"초안 ":"확정 ")+refs;
+          const before=old.length===1&&bookingReviewAmount(old[0]);
+          if(!before||before===old[0].gross)return caption;
+          const cell=document.createElement("span"),delta=old[0].gross-before;
+          cell.textContent=caption;
+          add(cell,"br","");
+          add(cell,"small","검토 "+fmt(before)+"원 → ERP "+fmt(old[0].gross)+
+            "원 · 반올림 세액 "+(delta>0?"+":"")+fmt(delta)+"원");
+          return cell;
         }
         if(!r[side].ok){warnings.push(title[side]+" 단가·수량 확인");return "단가·수량 확인";}
         if(mapping.issue)warnings.push(title[side]+" "+mapping.issue);
