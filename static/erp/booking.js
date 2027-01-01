@@ -136,6 +136,7 @@ function dailyReview(db,rows,groups,host,chosen,canWrite,update,scope){
     }
     const total=draftCount(chosen,edits);
     $("batchSummary").textContent="주문 "+count+"건 · 확인 필요 "+waiting+"건 · 선택 "+edits.length+"건"+
+      (count<cards.length?" · 필터 제외 "+(cards.length-count)+"건":"")+
       (!count&&cards.length?" · 해당 조건에 주문이 없습니다. 출고일과 업체를 선택하세요.":"")+
       (total>100?" · 배송비 포함 100건 이내로 줄이세요.":"");
     update();
@@ -326,7 +327,7 @@ export function bookingReview(db,files,refresh,showDrafts,daily=false){
         rows=result.rows;
         if(daily){
           edits=dailyReview(db,rows,result.dispatch,dispatch,chosen,canWrite,totals,scope);
-          message(canWrite?"저장 전 수정할 수 있습니다. 다시 대조하거나 출고 기준을 변경하면 수정값이 초기화됩니다.":"조회 전용입니다.");
+          message(canWrite?"화면에 표시된 선택 주문만 합산하고 저장합니다. 다시 대조하거나 출고 기준을 바꾸면 수정값과 합포 확인이 초기화됩니다.":"조회 전용입니다.");
         }else{
           paint();
           message(canWrite?"최근 단가는 같은 거래처·품목·방향의 직전 확정 전표 기준입니다. 발주모아 초안으로 등록한 건은 반올림 전 검토 금액을 사용합니다. 필터 변경 시 선택이 해제됩니다.":"조회 전용입니다.");

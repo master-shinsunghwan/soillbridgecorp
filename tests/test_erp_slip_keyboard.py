@@ -480,5 +480,88 @@ class SlipKeyboardTests(unittest.TestCase):
             self.assertEqual(page.evaluate("window.movementDates"), ["2026-12-23", "", "2"])
 
 
+    def test_dispatch_filter_keeps_hidden_orders_out_of_submission(self):
+        from playwright.sync_api import Error, expect, sync_playwright
+
+        html = (ERP.parents[1] / "scripts/erp/index.html").read_text(encoding="utf-8")
+        begin = html.index('<dialog id="batchDialog"')
+        dialog = html[begin:html.index("</dialog>", begin) + len("</dialog>")]
+
+        def serve(route):
+            url = route.request.url
+            if url == "https://erp.test/":
+                return route.fulfill(content_type="text/html", body=dialog)
+            for name in ("booking.js", "amounts.js"):
+                if url == "https://erp.test/" + name:
+                    return route.fulfill(path=ERP / name, content_type="text/javascript")
+            route.abort()
+
+        with sync_playwright() as p:
+            try:
+                browser = p.chromium.launch(executable_path=os.environ.get("WORKHUB_TEST_BROWSER"))
+            except Error:
+                self.skipTest("Install a Playwright Chromium browser to run UI checks")
+            for width in (1280, 320):
+                page = browser.new_page(viewport={"width": width, "height": 740})
+                page.route("**/*", serve)
+                page.goto("https://erp.test/")
+                page.evaluate("""async () => {
+                    const {bookingReview}=await import("/booking.js");
+                    Date.now=()=>Date.parse("2027-01-02T00:00:00Z");
+                    const rows=[],dispatch=[];
+                    for(const [order,party,day,combined] of [
+                      ["A","P1","2027-01-02",true],["B","P2","2027-01-02",false],
+                      ["C","P1","2027-01-01",false]]){
+                      const lines=[];
+                      for(let i=0;i<(combined?2:1);i++){
+                        lines.push(rows.length);
+                        for(const kind of ["purchase","sale"])
+                          rows.push({order,kind,party,name:party,shipped:day,date:day,uid:order+i,
+                            code:"PAN",product:"팬",qty:1,unit:1100,price:1000});
+                      }
+                      dispatch.push({lines,combined,issues:[],own:false,fee:3257,
+                        lineFees:lines.map(()=>3257),blocked:lines.map(()=>false)});
+                    }
+                    window.fetch=async (url,{headers})=>{
+                      if(headers["X-Workhub-Books"]==="apply"){
+                        window.submission=headers;
+                        return Response.json({count:4,batch:"test"});
+                      }
+                      return Response.json({rows,dispatch,version:"test"});
+                    };
+                    bookingReview({actor:1,permissions:["erp_finance_write"]},[new Blob(["test"])],
+                      async()=>true,()=>{},true);
+                }""")
+                filters = page.locator("#dispatchReview select")
+                date, party = filters.nth(0), filters.nth(1)
+                summary = page.locator("#batchSummary")
+                approve = page.get_by_label("합포 · 주문 전체 택배비 확인")
+                expect(summary).to_contain_text("선택 1건")
+                approve.check()
+                expect(summary).to_contain_text("선택 2건")
+                date.select_option("")
+                expect(summary).to_contain_text("선택 3건")
+                party.select_option("sale:P1")
+                expect(summary).to_contain_text("선택 2건")
+                page.locator("#batchReview").click()
+                expect(party).to_have_value("sale:P1")
+                expect(date).to_have_value("")
+                expect(approve).not_to_be_checked()
+                approve.check()
+                date.select_option("2027-01-01")
+                expect(summary).to_contain_text("선택 1건")
+                expect(summary).to_contain_text("필터 제외 2건")
+                party.select_option("sale:P2")
+                expect(summary).to_contain_text("필터 제외 3건")
+                expect(page.locator("#batchSave")).to_be_disabled()
+                party.select_option("sale:P1")
+                expect(page.locator("#batchAmounts")).to_contain_text("매입 4,357원 · 매출 4,357원")
+                page.locator("#batchSave").click()
+                headers = page.evaluate("window.submission")
+                self.assertEqual(headers["X-Workhub-Rows"], "[6,7]")
+                self.assertEqual(headers["X-Workhub-Dispatch"], "[[6,3257,false,[[1,1100,1100]],false]]")
+                page.close()
+
+
 if __name__ == "__main__":
     unittest.main()
