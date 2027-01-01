@@ -17653,14 +17653,16 @@ export function adjustedLineTaxes(supplies,entered,mode){
   return {tax,difference:entered-tax};
 }
 
-export function manualOrderRows(lines,catalog,taxFreeItems=new Set(),specs){
+export function manualOrderRows(lines,catalog,taxFreeItems=new Set(),specs,needsReview){
   const number=(raw,zero=false)=>/^\d{1,12}$/.test(raw)&&(zero||Number(raw)>0)?BigInt(raw):null;
   return lines.map(line=>{
     const product=catalog.get(line.sku),taxFree=taxFreeItems.has(line.sku);
-    const qty=line.qty?.length>8?null:number(line.qty),price=number(line.price),tax=number(line.tax,true);
+    // Keep the original line for editing, but never sort by an unconfirmed tax.
+    const quantityTaxIssue=needsReview?.(line)?{message:staleTaxLabel(line)+" · 확인 후 합산합니다."}:null;
+    const qty=line.qty?.length>8?null:number(line.qty),price=number(line.price),tax=quantityTaxIssue?null:number(line.tax,true);
     const amount=qty===null||price===null?null:qty*price;
     const label=taxFree?(tax>0n?"면세 품목 · 세액 확인":"면세 품목"):"";
-    return {line,code:product?.code,name:product?.name,unit:product?.unit,spec:product&&specs?.get(line.sku),qty,price,amount,tax,taxFree,label,
+    return {line,quantityTaxIssue,code:product?.code,name:product?.name,unit:product?.unit,spec:product&&specs?.get(line.sku),qty,price,amount,tax,taxFree,label,
       qtyReminder:quantityUnitReminder(line.qtyBasis,product?.unit,line.qty),
       note:[line.itemNote?.trim(),label,line.memo.trim()].filter(Boolean).join(" · ")};
   });
@@ -19187,11 +19189,11 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,{i
     lineSpecs??=currentProductSpecs(db);
     const projections=manualStockProjections(lines,f.kind.value,oneVoucher(),catalog,stockById,db.componentRecipes);
     const holds=manualLineHoldHints(lines,f.kind.value,f.party.value,catalog,stockById,db.componentRecipes,db.holds);
-    const items=manualOrderRows(lines,catalog,taxFreeItems,lineSpecs);
+    const items=manualOrderRows(lines,catalog,taxFreeItems,lineSpecs,needsQuantityTax);
     for(const item of items){
       item.roundingIssue=tradeRoundingIssue(item.line,tradeExempt());
       // The adjustment follows the item through sorting, never its list position.
-      if(!item.roundingIssue)item.adjustment=manualLineAdjustment(item.line,f.party.value,f.kind.value,tradeExempt());
+      if(!item.roundingIssue&&!item.quantityTaxIssue)item.adjustment=manualLineAdjustment(item.line,f.party.value,f.kind.value,tradeExempt());
       item.recent=recentFor(item.line);
       item.privateLabel=privateFor(item.line);
       item.projection=projections.get(item.line);
@@ -19217,7 +19219,7 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,{i
     }
     for(const item of items){
       const row=item.line,match=linkedMatch(row);
-      if(needsQuantityTax(row))item.quantityTaxIssue={message:staleMessage(row)+" · 확인 후 합산합니다."};
+
       if(f.manualStock&&row.sku){
         const stock=stockById.get(row.manualStock);
         if(row.manualStock){
@@ -19264,7 +19266,7 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,{i
     // Keep the warning on the displayed item, outside the saved line and sort keys.
     for(const item of items){
       item.priceReminder=reviewPrice(item.line)?priceReminder(item.line):"";
-      item.taxReminder=item.roundingIssue?.message||taxReminder(item.line);
+      item.taxReminder=item.quantityTaxIssue?.message||item.roundingIssue?.message||taxReminder(item.line);
       const match=linkedMatch(item.line);
       item.unchecked=match===null;
       if(match)item.conflict=match.label;

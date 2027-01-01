@@ -2127,6 +2127,13 @@ import {reviewedTradeRow,manualResetSummary,manualReviewCounts,manualReviewIndic
   assert.equal(reviewedTradeRow(stale,new Set(),staleQuantityTax).pendingTaxBasis,"수량 변경 전 세액");
   const repriced={...stale,qty:"1",price:"2962"};
   assert.equal(reviewedTradeRow(repriced,new Set(),row=>staleQuantityTax(row,true)).pendingTaxBasis,"단가 변경 전 세액");
+  const pendingRows=manualOrderRows([stale,item,repriced],product,new Set(),null,row=>staleQuantityTax(row,true));
+  assert.deepEqual(pendingRows.map(r=>r.tax),[null,296n,null]);
+  assert.match(pendingRows[0].quantityTaxIssue.message,/수량 변경/);
+  assert.match(pendingRows[2].quantityTaxIssue.message,/단가 변경/);
+  for(const desc of [false,true])assert.deepEqual(sortManualOrder(pendingRows,"tax",desc).map(r=>r.line),[item,stale,repriced]);
+  assert.equal(stale.tax,"296");
+  console.log("PASS tax sorting keeps pending recalculations last without changing draft lines");
   assert.equal(reviewedTradeRow(item,new Set(),staleQuantityTax).pendingTaxBasis,undefined);
   assert.equal(reviewedTradeRow(item,new Set(),staleQuantityTax).tax,"299");
   assert.match(manualResetSummary([item,stale],1,product,new Set(),staleQuantityTax),/1건만 합산 3,260원/);
