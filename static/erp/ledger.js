@@ -19598,21 +19598,25 @@ export function lockDraftEditor(fields,save,more){
   };
 }
 
-// A single copy can change amount, party or book. Compare the saved draft to
-// the submitted fields, retaining only the selected original's identity.
-export function singleCopyResult(snapshot,data){
-  const unknown={ok:false,message:"복사 초안 대조 미완료 · 다시 입력하지 말고 장부에서 전표번호와 복사 원본을 확인하세요."};
+// Check the submitted fields after server-side normalization, before allowing the next entry.
+export function singleDraftResult(snapshot,data){
+  const origin=data.copyOrigin||data.favoriteOrigin||null;
+  const unknown={ok:false,message:origin?
+    "복사 초안 대조 미완료 · 다시 입력하지 말고 장부에서 전표번호와 복사 원본을 확인하세요.":
+    "매입·매출 초안 대조 미완료 · 다시 입력하지 말고 장부에서 전표번호와 금액을 확인하세요."};
   const entries=snapshot?.finance?.entries,trade=trades.includes(data.kind);
-  if(!data.request||!data.copyOrigin||data.copyOrigin===data.request||!data.actor||snapshot?.actor!==data.actor||
+  if(!data.request||origin===data.request||(!trade&&!data.copyOrigin)||!data.actor||snapshot?.actor!==data.actor||
       !uniqueEntryIds(entries)||(!trade&&!["income","expense"].includes(data.kind)))return unknown;
   const row=entries.find(e=>e.id===data.request);
   const quantity=trade?data.qty:1,tax=trade?data.tax:0;
-  if(!row||row.state!=="draft"||row.author!==data.actor||row.copy_origin_id!==data.copyOrigin||
+  if(!row||row.state!=="draft"||row.author!==data.actor||(row.copy_origin_id??null)!==origin||
       row.trade_date!==data.date||row.kind!==data.kind||row.memo!==data.memo?.trim()||
       (data.autoReference?!/^SB-\d{8,}$/.test(row.reference):!data.reference?.trim()||row.reference!==data.reference.trim())||
       row.quantity!==quantity||row.price!==data.price||row.tax!==tax||row.gross!==quantity*data.price+tax||
       row.movement_id||row.balju_link||row.balju_line||row.balju_order||row.booking_batch||row.bank_ref||
-      row.manual_group||row.target_id||row.reversal_id||row.quick_entry||
+      row.manual_group||row.target_id||row.reversal_id||!!row.quick_entry!==!!data.quickEntry||
+      !!row.quick_favorite!==!!data.favoriteOrigin||(row.item_note??"")!==(data.itemNote??"")||
+      (row.quick_editable&&(row.proof_basis??null)!==(data.proofBasis??null))||
       (row.manual_stock_id||"")!==(data.manualStock||"")||(row.cost_type||"")!==(data.costType||"")||
       (row.no_proof??null)!==(data.noProof??null)||(row.slip_priority??null)!==(data.slipPriority??null)||
       (row.slip_note??"").trim()!==(data.slipNote??"").trim()||
@@ -26589,8 +26593,10 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     const reviewed=manualDecision&&manualReviews.get(payload);
     const fastDraft=data.op==="draft"&&repeat?.hasAttribute("data-fast-repeat");
     const quickCash=data.op==="draft"&&data.quickEntry&&!fastDraft&&["income","expense"].includes(data.kind);
-    const singleCopy=data.op==="draft"&&!!data.copyOrigin;
-    const verifyResult=singleCopy||fastDraft||quickCash||linkedDraft||manualBatch||manualDecision;
+    const singleDraft=data.op==="draft"&&(!!data.copyOrigin||
+      trades.includes(data.kind)&&!manualBatch&&!data.statementSources&&!data.movement&&!data.target&&
+      !data.baljuLine&&!data.baljuOrder&&!data.bookingBatch&&!data.bankRef);
+    const verifyResult=singleDraft||fastDraft||quickCash||linkedDraft||manualBatch||manualDecision;
     let acknowledgement;
     let previousLedger=null;
     if(!view.journalEntry&&area.getClientRects().length){
@@ -26668,7 +26674,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         await manualDiscardRegister(api,data,reviewed):null;
       const pending=manualDecision?"처리 응답 수신 · 재처리 전 장부를 확인하세요.":"저장 응답 수신 · 재입력 전 장부를 확인하세요.";
       const refreshed=verifyResult?await refresh(pending,"snapshot",snapshot=>{
-        receipt=singleCopy?singleCopyResult(snapshot,data):
+        receipt=singleDraft?singleDraftResult(snapshot,data):
           fastDraft||quickCash?cashEntryResult(snapshot,data,fastDraft):
           manualDecision?manualDecisionResult(snapshot,data,acknowledgement,reviewed,register):
           manualBatch?manualDraftResult(snapshot,data,acknowledgement):

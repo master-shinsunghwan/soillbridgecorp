@@ -5994,14 +5994,24 @@ import {repeatedCashWarning,repeatedCategoryChange} from "../static/erp/ledger.j
   assert.equal(repeatedCategoryChange({slip_category:memo},active,[]),"대표 거래범주 변경 · 직전 적요범주 · 배송 → 현재 미지정");
   console.log("PASS repeated voucher compares category identities across versions and keeps secondary order irrelevant");
 }
-import {closedDateChoice,copiedTradeDateChoice,rejectedTradeDay,tradeDateReview,reversalArchiveReview,lockDraftEditor,singleCopyResult,fastDraftResult,cashEntryResult,nextDraftFocus,previousDraftReview,repeatedCashDraft,repeatedTradeLines,entryHistoryTable,manualLineIssue,dueAmountReview} from "../static/erp/ledger.js";
+import {closedDateChoice,copiedTradeDateChoice,rejectedTradeDay,tradeDateReview,reversalArchiveReview,lockDraftEditor,singleDraftResult,fastDraftResult,cashEntryResult,nextDraftFocus,previousDraftReview,repeatedCashDraft,repeatedTradeLines,entryHistoryTable,manualLineIssue,dueAmountReview} from "../static/erp/ledger.js";
 {
   const data={actor:3,request:"new",copyOrigin:"original",kind:"purchase",party:"A",sku:"pan",
     qty:1,price:2961,tax:299,date:"2026-12-29",reference:" COPY ",memo:" 수정 ",manualStock:"stock",noProof:false};
   const row={id:"new",author:3,copy_origin_id:"original",state:"draft",kind:data.kind,party_id:"A",sku_id:"pan",
     trade_date:data.date,quantity:1,price:2961,tax:299,gross:3260,reference:"COPY",memo:"수정",manual_stock_id:"stock",no_proof:false};
-  const check=(changes={},input={},actor=3)=>singleCopyResult({actor,finance:{entries:[{...row,...changes}]}},{...data,...input}).ok;
+  const check=(changes={},input={},actor=3)=>singleDraftResult({actor,finance:{entries:[{...row,...changes}]}},{...data,...input}).ok;
   assert.equal(check(),true);
+  const manual={copyOrigin:null,itemNote:"규격",quickEntry:true,proofBasis:false};
+  const line={copy_origin_id:null,item_note:"규격",quick_entry:true,quick_editable:true,proof_basis:false};
+  assert.equal(check(line,manual),true);
+  for(const change of [{copy_origin_id:"old"},{item_note:"다른 규격"},{proof_basis:true},{quick_entry:false},
+      {quantity:2},{party_id:"other"},{tax:296,gross:3257},{balju_line:"L1"}])
+    assert.equal(check({...line,...change},manual),false);
+  assert.equal(check({...line,quick_favorite:true,copy_origin_id:"old"},{...manual,favoriteOrigin:"old"}),true);
+  assert.equal(check({...line,cost_type:"shipping",sku_id:null,manual_stock_id:null,tax:296,gross:3257},
+    {...manual,costType:"shipping",sku:"",manualStock:"",tax:296}),true);
+  console.log("PASS manual trade results keep the rounded tax, chosen party and item details separate from shipping");
   assert.equal(check({}, {},4),false);
   assert.equal(check({reference:"SB-00000008"},{reference:"",autoReference:true}),true);
   for(const bad of [{state:"posted"},{copy_origin_id:null},{author:4},{trade_date:"2026-12-28"},{party_id:"B"},
