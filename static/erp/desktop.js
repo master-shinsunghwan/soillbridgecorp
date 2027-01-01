@@ -2899,17 +2899,25 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
     try{if(db.actor)localStorage.setItem(itemKey,JSON.stringify(savedItem));}catch{}
   }
   let shown=[];
-  function chooseProduct(){
+  function chooseProduct(origin){
+    const {code,product,currentSpec}=fields;
+    const field=origin||(currentSpec?.value.trim()?currentSpec:product.value.trim()?product:code);
+    const typed=field.value.trim();
+    const key=code.value.trim().toLowerCase();
     const products=db.finance.products;
     const options=slipProductChoices(products,specs);
-    findLedgerRow(options,products.find(p=>p.code===fields.code.value)?.id,"sku",db.actor,id=>{
+    const matches=key?products.filter(p=>p.code.trim().toLowerCase()===key):[];
+    const selected=matches.length===1?matches[0].id:null;
+    const initialQuery=field===code&&selected?"":typed;
+    findLedgerRow(options,selected,"sku",db.actor,id=>{
       const product=products.find(p=>p.id===id);
       if(!product||!modal.open)return;
       fields.code.value=product.code;
       fields.product.value="";
       if(fields.currentSpec)fields.currentSpec.value="";
       draw();
-    },null,fields.code,null,{initialQuery:fields.currentSpec?.value.trim()||""});
+      fields.code.focus();
+    },null,field,null,{initialQuery});
   }
   const generalDirections=[...fields.direction.options];
   function setMode(next){
@@ -3343,7 +3351,18 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
   modal.onclose=()=>modal.remove();
   if(tabbed){
     for(const button of form.querySelectorAll("[data-slip-mode]"))button.onclick=()=>setMode(button.dataset.slipMode);
-    form.querySelector("[data-find-sku]").onclick=chooseProduct;
+    const find=form.querySelector("[data-find-sku]");
+    find.onclick=()=>chooseProduct();
+    find.title="품목코드·품목명·현재 규격 칸에서 F2";
+    find.setAttribute("aria-keyshortcuts","F2");
+    for(const field of [fields.code,fields.product,fields.currentSpec].filter(Boolean)){
+      field.addEventListener("keydown",e=>{
+        if(mode!=="item"||e.key!=="F2"||!plainTradeKey(e))return;
+        e.preventDefault();
+        e.stopPropagation();
+        chooseProduct(field);
+      });
+    }
     setMode(mode);
   }else if(moves?.resume){
     const {query,open}=moves.resume;
