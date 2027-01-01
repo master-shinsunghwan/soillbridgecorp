@@ -17203,7 +17203,9 @@ export function manualKitRequirements(stocks,recipes,parents,qty,kind){
   return lines;
 }
 
-function warehouseOption(stock){
+export function warehouseOption(stock,kind){
+  if(kind==="sale_return")return stock.warehouse+" · 반품 입고";
+  if(kind==="purchase_return")return stock.warehouse+" · 반출용 판매가능 "+money(stock.available)+stock.unit;
   return stock.warehouse+" · 판매가능 "+money(stock.available)+stock.unit;
 }
 
@@ -25513,7 +25515,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
           const selected=connected||key.dataset.sku===sku?key.value:"";
           stockOptionsChanged=false;
           key.dataset.sku=sku;
-          key.innerHTML='<option value="">장부만 · 재고 미반영</option>'+opts(stocks.map(s=>[s.id,warehouseOption(s)]));
+          key.innerHTML='<option value="">장부만 · 재고 미반영</option>'+opts(stocks.map(s=>[s.id,warehouseOption(s,f.kind.value)]));
           if(selected)key.value=selected;
         }
         if(restoredLine)key.value=restoredLine.manualStock||"";
@@ -25825,12 +25827,12 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         // original line balance sets a validation error on the draft.
         const {suggested,draft,notice:stockNotice}=quantityOptions();
         const draftLimit=panel.querySelector("[data-return-draft-limit]");
-        draftLimit.hidden=!draft;
-        draftLimit.textContent=draft?"초안 한도 "+money(draft)+" 적용 및 세액 재계산":"";
-        limit.hidden=!suggested;
-        if(max)qty.setCustomValidity("반품 가능 수량 초과 · 최대 "+money(max));
-        const hint=$("returnQuantityHint");
         const unit=db.finance.products.find(p=>p.id===r.sku_id)?.unit||"";
+        draftLimit.hidden=!draft;
+        draftLimit.textContent=draft?"초안 한도 "+money(draft)+unit+" 적용 및 세액 재계산":"";
+        limit.hidden=!suggested;
+        if(max)qty.setCustomValidity("반품 가능 수량 초과 · 최대 "+money(max)+unit);
+        const hint=$("returnQuantityHint");
         const label=chargeReturn?"감액 건수 (고정)":exhausted?.label||returnQuantityLabel(returnWarning?"":qty.max,unit);
         if(qtyLabel.textContent!==label)qtyLabel.textContent=label;
         const excess=max?returnQuantityExcessText(qty.value,max,r.quantity-(used?.quantity||0),unit):"";
@@ -25844,7 +25846,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         const description=excess?"returnQuantityHint returnLineBalance":
           qty.validity.valid||returnWarning?"returnLineBalance":"gross returnLineBalance";
         qty.setAttribute("aria-describedby",description+(stockNotice?" returnWarehouseLimit":""));
-        limit.textContent=suggested?(suggested===max?"":"판매가능 기준 ")+"수량 "+money(suggested)+" 적용 및 세액 재계산":"";
+        limit.textContent=suggested?(suggested===max?"":"판매가능 기준 ")+"수량 "+money(suggested)+unit+" 적용 및 세액 재계산":"";
         const issue=warning?null:returnTaxIssue(r,used,qty.value,tax.value);
         if(issue){
           tax.setCustomValidity(issue.message);

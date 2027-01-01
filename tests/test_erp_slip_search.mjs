@@ -6917,6 +6917,13 @@ import {manualReturnTax,returnTaxHistory} from "../static/erp/ledger.js";
   assert.equal(returnTaxHistory(null,"1","100",100),"");
   console.log("PASS refreshed return tax distinguishes a retained entry from the new suggestion");
 }
+import {warehouseOption} from "../static/erp/ledger.js";
+{
+  const stock={warehouse:"본창고",available:87,unit:"세트"};
+  assert.equal(warehouseOption(stock,"sale_return"),"본창고 · 반품 입고");
+  assert.equal(warehouseOption(stock,"purchase_return"),"본창고 · 반출용 판매가능 87세트");
+  assert.equal(warehouseOption(stock,"sale"),"본창고 · 판매가능 87세트");
+}
 import {excessReturnLimit,returnQuantityExcessText,returnQuantityLabel,exhaustedReturnBalance} from "../static/erp/ledger.js";
 {
   const item={quantity:5,tax:7},used={quantity:2,tax:3,pending:2};
