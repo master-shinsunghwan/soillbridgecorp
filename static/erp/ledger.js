@@ -7287,6 +7287,13 @@ export function privateQuote(items,scope){
 
 // Compare two tax-exclusive prices at the entered quantity, never at the
 // private item's default quantity. This is informational, not a posting basis.
+export function shipmentPriceNote(quote,price,quantity){
+  if(!quote||quote.side!=="sale"||!quote.active||quote.suspended!==false||
+      !Number.isSafeInteger(quote.price)||quote.price<1||!Number.isSafeInteger(quantity)||quantity<1)return "";
+  const gap=privatePriceComparison(quote,price,quantity);
+  return "현재 전용단가 "+money(quote.price)+"원 · 출고 수량 기준 비교용"+(gap?" · "+gap.text:"");
+}
+
 export function privatePriceComparison(quote,price,qty){
   if(!Number.isSafeInteger(quote?.price)||quote.price<1||quote.price>999999999999||
       !/^\d{1,12}$/.test(price)||!Number(price))return null;
@@ -23249,7 +23256,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       [...choices].sort((a,b)=>tradeNumber(a)-tradeNumber(b)):[];
     const direct=manual&&(!connected||!r.movement_id&&!r.balju_line&&!r.balju_link);
     const needsBook=op==="settle"||op==="add"&&isCash();
-    const {historyDb,priceEntries,error:historyError}=tradeOpeningHistory(db,entries,!needsBook&&entrySnapshot);
+    const {historyDb,priceEntries,error:historyError}=tradeOpeningHistory(db,entries,!needsBook&&(shipmentSnapshot||entrySnapshot));
     if(historyError)return missingSource(historyError);
     // The order picker may have reloaded a reversal after the register opened.
     const saleDates=shipment&&shipmentRegistration(shipmentSnapshot||db,shipment.party_id,shipment);
@@ -25643,13 +25650,13 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         info.hidden=!values.get("sku");
         const scope={sku_id:values.get("sku"),kind:values.get("kind"),
           party_id:values.get("party"),trade_date:values.get("date")};
-        const invalidDay=!source&&!shipment&&!usablePriceDay(form.elements.date);
+        const invalidDay=shipment?!!saleDates.warning(scope.trade_date):!source&&!usablePriceDay(form.elements.date);
         const mismatch=historyMismatch(scope.party_id,scope.sku_id,scope.kind);
         const basis=invalidDay||mismatch||!scope.sku_id?null:latestPrice(priceEntries.values(),scope);
         info.className="priceNote";
         info.innerHTML=!scope.party_id?"거래처를 선택하세요.":
           invalidDay?"거래일을 확인한 뒤 이전 단가를 조회하세요.":
-          (source||shipment?"":esc(scope.trade_date)+" 기준 · ")+(basis?"이전 확정 거래　":"")+previousPriceHTML(basis,Number(number("price")));
+          (source?"":esc(scope.trade_date)+" 기준 · ")+(basis?"이전 확정 거래　":"")+previousPriceHTML(basis,Number(number("price")));
         const conflictData=scope.party_id&&(historyDb!==db||reloadLinks&&!reloadLinks.hidden)?linkData(scope.party_id,scope.sku_id):historyDb;
         const priceProgress=priceReturnFor(conflictData);
         const lineIssue=mismatch||priceIssue(basis);
@@ -25739,6 +25746,17 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
           if(movementEntry&&!f.qty.disabled&&!f.qty.readOnly)focusSlipField(f.qty);
           else f.tax.focus();
         };
+        if(shipment&&!invalidDay&&!issue&&scope.sku_id&&scope.party_id){
+          const candidates=entryOffers(scope.party_id,"sale");
+          const text=shipmentPriceNote(candidates.offers.get(scope.sku_id),values.get("price"),shipment.quantity);
+          if(text){
+            const note=document.createElement("div");
+            note.dataset.shipmentPrice="";
+            note.dataset.internalNote="";
+            note.innerHTML=highlightWon(esc(text));
+            info.append(note);
+          }
+        }
         const choices=!source&&!shipment&&entryOffers(scope.party_id,scope.kind);
         const blocked=choices&&scope.sku_id&&choices.issue(scope.sku_id);
         if(blocked){

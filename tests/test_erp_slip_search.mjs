@@ -1670,8 +1670,12 @@ import {needsSlipDateReview,needsSlipItemReview} from "../static/erp/ledger.js";
     }
   }
 }
-import {allocationDecisionText,allocationScopeText,allocationBreakdown,groupAmountTotal,manualLineAmounts,copyPriceNote,previousPriceHTML,recordedPriceBasis,previousTradeAmounts} from "../static/erp/ledger.js";
+import {allocationDecisionText,allocationScopeText,allocationBreakdown,groupAmountTotal,manualLineAmounts,shipmentPriceNote,copyPriceNote,previousPriceHTML,recordedPriceBasis,previousTradeAmounts} from "../static/erp/ledger.js";
 {
+  const shippingQuote={side:"sale",active:true,suspended:false,price:3100,quantity:8};
+  assert.match(shipmentPriceNote(shippingQuote,"2961",3),/3,100원.*단가 -139원.*공급가액 -417원/);
+  for(const patch of [{active:false},{side:"purchase"},{suspended:true},{price:0}])
+    assert.equal(shipmentPriceNote({...shippingQuote,...patch},"2961",3),"");
   const original={id:"src",state:"posted",party_id:"A",sku_id:"pan",kind:"sale",price:1200,quantity:2,gross:2640,tax:240};
   const copied={...original,id:"dst",state:"draft",copy_origin_id:"src",price:1000,quantity:1,gross:1100,tax:100};
   assert.match(copyPriceNote(copied,original),/1,200원 → 1,000원 · 단가 차이 -200원/);
