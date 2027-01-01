@@ -866,6 +866,13 @@ def order_slip(db, data):
     if data["op"] == "order_slip_xlsx":
         if not rows or data.get("revision") != revision:
             raise Invalid("수주서 내용이 변경되었습니다. 다시 조회하세요.")
+        if "rowOrder" in data:
+            positions = data["rowOrder"]
+            if (not isinstance(positions, list) or len(positions) != len(rows)
+                    or any(type(i) is not int for i in positions)
+                    or sorted(positions) != list(range(len(rows)))):
+                raise Invalid("수주서 출력 순서를 확인하세요.")
+            rows = [rows[i] for i in positions]
         return movement_sheet(title, headers, widths, rows)
     return {"title": title, "headers": headers, "rows": rows, "revision": revision,
             "party": records[0]["party"], "partyCode": records[0]["party_code"], "source": records[0]["balju_order"]}

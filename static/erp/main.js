@@ -2058,6 +2058,70 @@ function movementNavigation(form,results,resume){
   };
 }
 
+// Output order belongs only to this preview. Never change the reservation or
+// infer identity from item codes, which may repeat in the same order.
+function bindSlipOrder(form,results){
+  const body=results.querySelector("tbody"),original=Array.from(body.rows);
+  if(original.length<2)return;
+  const positions=new Map(original.map((row,i)=>[row,i]));
+  const tools=document.createElement("div");
+  tools.dataset.slipOrder="";
+  tools.innerHTML=`<span aria-live="polite" title="행 선택 ↑↓ · 출력 순서 변경 Alt+↑↓ · 다시 조회하면 원래 순서로 돌아갑니다."></span>
+    <button type="button" data-slip-up aria-keyshortcuts="Alt+ArrowUp">위로 ↑</button>
+    <button type="button" data-slip-down aria-keyshortcuts="Alt+ArrowDown">아래로 ↓</button>
+    <button type="button" data-slip-reset>원래 순서</button>`;
+  form.append(tools);
+  const [up,down,reset]=tools.querySelectorAll("button");
+  let current;
+  function select(row,focus=false){
+    if(current){
+      current.tabIndex=-1;
+      current.removeAttribute("data-slip-selected");
+    }
+    current=row;
+    row.tabIndex=0;
+    row.dataset.slipSelected="";
+    up.disabled=!row.previousElementSibling;
+    down.disabled=!row.nextElementSibling;
+    const code=row.querySelector('[data-label="품목코드"]')?.textContent;
+    tools.firstElementChild.textContent="출력 순서 · "+(row.sectionRowIndex+1)+" / "+original.length+"행"+(code?" · "+code:"");
+    if(focus){
+      row.focus({preventScroll:true});
+      row.scrollIntoView({block:"nearest",inline:"nearest"});
+    }
+  }
+  function move(offset,focus=false){
+    const other=body.rows[current.sectionRowIndex+offset];
+    if(!other)return;
+    if(offset<0)other.before(current);
+    else other.after(current);
+    reset.disabled=original.every((row,i)=>body.rows[i]===row);
+    select(current,focus);
+  }
+  body.onclick=e=>{
+    const row=e.target.closest("tr");
+    if(positions.has(row))select(row,true);
+  };
+  body.onkeydown=e=>{
+    if(e.target!==current||e.isComposing||e.ctrlKey||e.metaKey||e.shiftKey)return;
+    const offset=e.key==="ArrowUp"?-1:e.key==="ArrowDown"?1:0;
+    if(!offset||e.isComposing||e.keyCode===229)return;
+    e.preventDefault();
+    if(e.altKey)move(offset,true);
+    else select(body.rows[current.sectionRowIndex+offset]||current,true);
+  };
+  up.onclick=()=>move(-1);
+  down.onclick=()=>move(1);
+  reset.onclick=()=>{
+    body.replaceChildren(...original);
+    reset.disabled=true;
+    select(original[0]);
+  };
+  reset.disabled=true;
+  select(original[0]);
+  return ()=>Array.from(body.rows,row=>positions.get(row));
+}
+
 function bindStockReport(modal,actor,type,describe,resume=null){
   document.body.append(modal);
   const form=modal.querySelector("form");
@@ -2069,6 +2133,7 @@ function bindStockReport(modal,actor,type,describe,resume=null){
   let serial=0;
   function clear(){
     ++serial;
+    form.querySelector("[data-slip-order]")?.remove();
     if(period){
       hint.textContent=initialHint;
       const priced=["price","price_desc"].includes(form.elements.order.value);
@@ -2099,11 +2164,12 @@ function bindStockReport(modal,actor,type,describe,resume=null){
       results.innerHTML=table(headers.map((h,i)=>typeof rows[0][i]==="number"?">"+h:h),rows);
       for(const cell of results.querySelectorAll("td"))cell.dataset.label=headers[cell.cellIndex];
       addLinks?.(report);
+      const rowOrder=type==="order_slip"&&bindSlipOrder(form,results);
       if(period)movementPrintDates(modal,form,results,status,q,report,describe);
       print.disabled=xlsx.disabled=false;
       xlsx.onclick=async()=>{
         xlsx.disabled=true;
-        try{await downloadStockSheet({...q,op:type+"_xlsx",revision});}
+        try{await downloadStockSheet({...q,op:type+"_xlsx",revision,...(rowOrder?{rowOrder:rowOrder()}:{})});}
         catch(err){if(turn===serial){clear();status.textContent=err.message;}}
         finally{if(turn===serial)xlsx.disabled=false;}
       };

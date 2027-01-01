@@ -724,6 +724,15 @@ class Inventory(unittest.TestCase):
         self.assertIn("수주서",name)
         self.assertEqual(sheet.max_column,11)
         self.assertFalse(any(isinstance(c.value,int) for row in sheet for c in row))
+        source = report(scope="source")
+        export = dict(scope="source",op="order_slip_xlsx",revision=source["revision"])
+        for bad in (None, "10", [1], [0,0], [0,2], [-1,0], [False,1], [0,1.0]):
+            with self.assertRaisesRegex(erp.Invalid,"순서"):
+                report(**export,rowOrder=bad)
+        body,_ = report(**export,rowOrder=[1,0])
+        sheet = load_workbook(BytesIO(body)).active
+        self.assertEqual([sheet["F2"].value,sheet["F3"].value],[self.code+"2",self.code+"1"])
+        self.assertEqual(source,report(scope="source"))
         self.assertFalse(any("금액" in h or "단가" in h for h in view["headers"]))
         self.quantity(98,0,25,72)
 
