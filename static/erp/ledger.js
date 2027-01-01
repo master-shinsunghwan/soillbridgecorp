@@ -24114,7 +24114,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         privateSelection={party,kind,...privateEntryOffers(historyDb,party,kind)};
       return privateSelection;
     }
-    let prepareQuantityPreview=open=>open();
+    let prepareQuantityPreview=open=>open(),quantityButton=null;
     if($("addManualItem"))batch=manualItemEditor(form,products,payload,historyDb,terms,taxFreeItems,priceEntries,{inspectHistory,inspectPrices,linkData,linkedReturnNote,priceContext,entryOffers,openingApi:api},focusSlipField,
       multiCopy?statementCopy.slice(1):[],refreshInput,verifyPrice,verifyTax,finishAmount,open=>prepareQuantityPreview(open));
     if(batch||singleReview||copying){
@@ -24352,6 +24352,18 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
           if(returnSku===reviewed&&document.activeElement!==qty)returnSku=null;
         },{once:true});
       }
+      if(totalDeal&&op==="add"&&!copying){
+        quantityButton=document.createElement("button");
+        quantityButton.type="button";
+        quantityButton.hidden=true;
+        quantityButton.dataset.applyQuantity="";
+        quantityButton.textContent="수량 적용 · 세액 재계산";
+        quantityButton.onclick=()=>{
+          if(writing||quantityButton.hidden||sku.disabled||qty.disabled||qty.readOnly||form.inert)return;
+          qty.focus();
+          if(document.activeElement===qty)return applyQuantity();
+        };
+      }
       const preview=$("previewManualItems");
       if(quantityShortcut&&preview){
         // Mouse and touch clicks normally blur the quantity before click is dispatched.
@@ -24571,6 +24583,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         if(!writing&&!terms.taxHint.hidden&&!calculate.hidden)calculate.click();
       };
       terms.taxHint.append(terms.taxMessage," ",review," ",keep);
+      if(quantityButton)review.before(quantityButton," ");
       calculate.closest(".lineAmounts").after(terms.taxHint);
     }
     const zeroTax=$("zeroQuickTax");
@@ -25594,6 +25607,8 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
           changed?`세액 ${money(basis.tax)}원은 이전 수량 ${money(basis.qty)} × 단가 ${money(basis.price)}원 기준입니다 (${basis.method}). 세액을 다시 계산하거나 직접 입력하세요.`:"";
         terms.keepTax.hidden=!changed||!manualTaxBasis(f,copyReview);
         terms.reviewTax.hidden=!changed||calculate.hidden||calculate.disabled;
+        if(quantityButton)quantityButton.hidden=terms.reviewTax.hidden||f.qty.disabled||f.qty.readOnly||
+          f.tax.disabled||f.tax.readOnly||taxFreeItems.has(f.sku.value)||!quickQuantityAmounts(f,basis);
         const reviewLabel=!f.price.value||/^0+$/.test(f.price.value)?"합계로 입력":"세액 다시 계산";
         if(terms.reviewTax.textContent!==reviewLabel)terms.reviewTax.textContent=reviewLabel;
         const taxMessage=changed&&terms.taxBasis.scopeChanged?
