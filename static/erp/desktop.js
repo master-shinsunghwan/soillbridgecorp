@@ -2116,6 +2116,19 @@ function checkedSlipIndex(finance){
   return null;
 }
 
+// An empty ledger or movement boundary means all available dates, not this month.
+export function itemReportPeriod(initial,first,last,today){
+  const {from,to}=initial;
+  const month=today.slice(0,8)+"01";
+  if(initial.movement||"from" in initial||"to" in initial){
+    return {
+      from:from||(first&&(!to||first<=to)?first:to||month),
+      to:to||(last&&(!from||last>=from)?last:from||today)
+    };
+  }
+  return {from:month,to:today};
+}
+
 export function itemReport(db,initial={}){
   if(!db.finance||document.querySelector("dialog[open]"))return;
   const today=dateKst(),index=checkedSlipIndex(db.finance);
@@ -2144,21 +2157,16 @@ export function itemReport(db,initial={}){
   const print=modal.querySelector("[type=submit]");
   const month=today.slice(0,8)+"01";
   const excel=form.querySelector("[data-item-xlsx]"),note=form.querySelector("[data-item-note]");
-  // An open movement range must include historical slips, even across months.
+  // An open ledger or movement range must include historical slips, even across months.
   let first="",last="";
   for(const row of index){
     if(!isItemSlip(row)||!row.effective_on)continue;
     if(!first||row.effective_on<first)first=row.effective_on;
     if(row.effective_on>last)last=row.effective_on;
   }
-  const defaultFrom=initial.to&&initial.to<month?initial.to.slice(0,8)+"01":month;
-  if(initial.movement){
-    f.from.value=initial.from||(first&&(!initial.to||first<=initial.to)?first:initial.to||defaultFrom);
-    f.to.value=initial.to||(last&&(!initial.from||last>=initial.from)?last:initial.from||today);
-  }else{
-    f.from.value=initial.from||defaultFrom;
-    f.to.value=initial.to||today;
-  }
+  const period=itemReportPeriod(initial,first,last,today);
+  f.from.value=period.from;
+  f.to.value=period.to;
   const allDates=form.querySelector("[data-all-dates]");
   allDates.disabled=!first;
   allDates.onclick=()=>{f.from.value=first;f.to.value=last;draw();};

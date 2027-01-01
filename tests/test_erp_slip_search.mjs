@@ -7995,7 +7995,7 @@ import {statementEmailCheck,revisionSummary,revisionBlock} from "../static/erp/d
   assert.ok(statementEmailCheck(from,to,"second@example.test",false).message);
   console.log("PASS statement email preflight separates initial recipient alternatives from primary-only resend");
 }
-import {slipIndex,findSlips,itemSlipTotals,renderItemSlipTotals,itemReportGroups,historyBookSummary,averageUnitPrice,journalReportRows,partyBalances,productAliases,productAliasIndex,productPrintMatch} from "../static/erp/desktop.js";
+import {slipIndex,findSlips,itemSlipTotals,renderItemSlipTotals,itemReportGroups,historyBookSummary,itemReportPeriod,averageUnitPrice,journalReportRows,partyBalances,productAliases,productAliasIndex,productPrintMatch} from "../static/erp/desktop.js";
 import {latestTradePair} from "../static/erp/ledger.js";
 {
   const scope={kind:"sale",party_id:"S",sku_id:"A",trade_date:"2026-12-31"};
@@ -14426,6 +14426,19 @@ const records=[line,{...line,effective_on:month.to},{...line,effective_on:"2027-
   {...line,kind:"sale_return",quantity:2,gross:2200,tax:200},
   {...line,factor:-1},{...line,state:"draft"}];
 const report=itemReportGroups(records,month);
+{
+  const first="2024-01-02",last="2026-12-23",today="2027-01-05";
+  const bounds=initial=>itemReportPeriod(initial,first,last,today);
+  assert.deepEqual(bounds({party:"S1",from:"",to:""}),{from:first,to:last});
+  assert.deepEqual(bounds({from:"",to:last}),{from:first,to:last});
+  assert.deepEqual(bounds({from:first,to:""}),{from:first,to:last});
+  assert.deepEqual(bounds({from:last,to:last}),{from:last,to:last});
+  assert.deepEqual(bounds({from:today,to:""}),{from:today,to:today});
+  assert.deepEqual(bounds({movement:true,to:"2023-12-31"}),{from:"2023-12-31",to:"2023-12-31"});
+  assert.deepEqual(bounds({}),{from:"2027-01-01",to:today});
+  assert.deepEqual(itemReportPeriod({from:"",to:""},"","",today),bounds({}));
+  console.log("PASS item report preserves ledger dates and fills open bounds from posted history");
+}
 const byBook=historyBookSummary([{...line,party:"<업체>"},{...line,party_id:"P1",party_code:"P1",kind:"purchase"},
   {...line,kind:"sale_return"},{...line,state:"draft"},{...line,cost_type:"shipping"}],{from:month.from,count:"1"});
 assert.match(byBook,/검색 전체 3행/);
