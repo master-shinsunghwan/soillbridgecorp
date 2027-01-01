@@ -17692,11 +17692,19 @@ export function manualReviewTotals(completed){
   return {gross,html};
 }
 
+function needsTaxReview(r){
+  return changedTaxBasis(r.line)||(r.taxFree&&r.tax>0n);
+}
+
+export function manualReviewIndices(items){
+  return items.flatMap((r,i)=>r.qtyReminder||r.priceReminder||needsTaxReview(r)?[i]:[]);
+}
+
 export function manualReviewCounts(items){
   return {
     quantity:items.filter(r=>r.qtyReminder).length,
     price:items.filter(r=>r.priceReminder).length,
-    tax:items.filter(r=>changedTaxBasis(r.line)||(r.taxFree&&r.tax>0n)).length
+    tax:items.filter(needsTaxReview).length
   };
 }
 
@@ -18245,6 +18253,8 @@ function previewManualLines(items,heading,caption,conflict,form,categories,catal
   }).join("");
   const totals=manualReviewTotals(readyRows);
   const reviewSummary=manualReviewSummary(items);
+  const pendingLines=manualReviewIndices(items);
+  let pendingIndex=0;
   const complete=completed.length,quantities=manualQuantityReview(completed,catalog,kind);
   const dateIssue=entryDateWarning(date.validity,date.max)||date.validationMessage;
   const ready=reviewEnabled&&single&&items.length&&!dateIssue&&!conflict&&complete===items.length;
@@ -18253,7 +18263,7 @@ function previewManualLines(items,heading,caption,conflict,form,categories,catal
   const description=check?.target?"quickCashReference quickChangeResult":"quickChangeResult";
   modal.innerHTML=`<h2>${heading}</h2><p>${esc(caption)}</p>
     <p>내부 검토용 · 미저장 · 발행 및 전송 없음</p>
-    ${reviewSummary?`<p data-internal-note data-preview-review>${reviewSummary}</p>`:""}
+    ${reviewSummary?`<p data-internal-note data-preview-review>${reviewSummary}</p><button type="button" data-internal-note data-jump-review>재확인 품목 ${pendingLines[0]+1}번으로 이동</button>`:""}
     ${payment?`<button type="button" data-review-payment>${payment===planBook?"결제장부 확인":"결제방법 확인"}</button>`:""}
     ${categoryText?`<p data-preview-category>${esc(categoryText)}
       ${pending?" · 검색 중인 거래범주는 선택되지 않았습니다.":""}
@@ -18376,6 +18386,14 @@ function previewManualLines(items,heading,caption,conflict,form,categories,catal
     const button=e.target.closest("button");
     if(!button)return;
     if(button.dataset.previewMode)return showMode(button.dataset.previewMode);
+    if(button.hasAttribute("data-jump-review")){
+      const target=buttons[pendingLines[pendingIndex]];
+      pendingIndex=(pendingIndex+1)%pendingLines.length;
+      button.textContent="재확인 품목 "+(pendingLines[pendingIndex]+1)+"번으로 이동";
+      target.focus({preventScroll:true});
+      target.scrollIntoView({block:"center"});
+      return;
+    }
     modal.close();
     if(button.hasAttribute("data-review-payment"))payment?.focus();
     if(button.matches("[data-review-reference],[data-cash-reference]"))form.querySelector("[data-review-amount]")?.click();
