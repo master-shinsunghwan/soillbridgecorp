@@ -4447,7 +4447,7 @@ import {paymentBookOptions,paymentBookIssue,paymentBookReset,plannedBookLookup} 
   console.log("PASS settlement book availability and single planned trade eligibility");
 }
 import {slipLineTable,slipQuantities,slipColumns,slipPrintTitle,slipWindowDetail,singlePrintItem,itemSearchOptions,slipLimitKey,slipSelection,slipPeriodError,manualPrintRows,statementVoucherRows,voucherDetails,voucherNumber,printedVoucherNumber,
-  voucherListRows,rowLines,rowContains,listMemo} from "../static/erp/desktop.js";
+  voucherListRows,rowLines,rowContains,journalCounterpart,listMemo} from "../static/erp/desktop.js";
 {
   const a={id:"a",manual_group:"a",manual_count:2,voucher_ref:"S-10",reference:"S-10",party_id:"s",
     voucher_line:"1",voucher_count:2,serial:10,kind:"sale",state:"posted",factor:1,sku_id:"sku-a",
@@ -4472,6 +4472,12 @@ import {slipLineTable,slipQuantities,slipColumns,slipPrintTitle,slipWindowDetail
   assert.match(slipMemoCell(listMemo(payment),""),/전체 적요/);
   console.log("PASS grouped voucher memos keep original references and highlight only the selected signed line");
   assert.ok(rowContains(row,"b",1)&&!rowContains(row,"b",-1));
+  const cancelled={...b,reversed_on:"2026-02-02"},undo={...cancelled,factor:-1};
+  assert.equal(journalCounterpart([row,undo],cancelled),1);
+  assert.equal(journalCounterpart([row,undo],undo),0);
+  assert.equal(journalCounterpart([row,{...undo,id:"other"}],cancelled),-1);
+  assert.equal(journalCounterpart([row,undo],b),-1);
+  assert.equal(journalCounterpart([],null),-1);
   assert.deepEqual(grouped.flatMap(rowLines),[a,b,other]);
   assert.equal(source[0],b);
   assert.equal(a.gross,3960);

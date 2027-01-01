@@ -1050,6 +1050,11 @@ export function matchingSlipLine(row,selected,match){
   return current&&match(current)?current:lines.find(match);
 }
 export const rowContains=(r,id,factor)=>r.factor===factor&&rowLines(r).some(e=>e.id===id);
+// The two rows share an entry ID. Never jump by reference or outside the filtered journal.
+export function journalCounterpart(rows,line){
+  if(!line?.id||![1,-1].includes(line.factor)||line.factor===1&&!line.reversed_on)return -1;
+  return rows.findIndex(row=>rowContains(row,line.id,-line.factor));
+}
 export function voucherListRows(source,ledger=false){
   const buckets=new Map(),byRow=new Map();
   for(const [index,r] of source.entries()){
@@ -7641,7 +7646,7 @@ export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,
     };
     // Reuse only actions enabled for this row. Batch buttons use a separate
     // checked set and must never apply to a right-clicked line by accident.
-    for(const id of ["sourceEntry","dayCashEntry","dayTradeTarget","dayReturnSource","dayHistory","dayItemHistory","dayPlan","dayCopyCurrent","dayReturn","daySettle","dayReceipt","daySingle","dayManualItems","dayCheckJournal","dayMode"]){
+    for(const id of ["sourceEntry","dayCashEntry","dayTradeTarget","dayReturnSource","dayCounterpart","dayHistory","dayItemHistory","dayPlan","dayCopyCurrent","dayReturn","daySettle","dayReceipt","daySingle","dayManualItems","dayCheckJournal","dayMode"]){
       const target=$(id);
       if(!target||target.disabled||target.hidden)continue;
       const action=add(target.textContent,()=>{
@@ -7729,6 +7734,7 @@ export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,
     const bothBooks=r?.party_id&&r.book_id;
     const target=tradeTarget(r,entries,source);
     const origin=returnSource(r,entries,source);
+    const counterpart=journalCounterpart(listRows,r);
     const voucher=voucherDetails(db.finance.entries,r);
     const editable=enterTrade&&db.permissions.includes("erp_finance_write")&&r?.factor===1&&
       voucher&&voucher.lines.every(e=>e.state==="posted"&&!e.reversal_id&&!e.movement_id&&!e.balju_line&&!e.balju_link);
@@ -7750,7 +7756,7 @@ export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,
       ${r?.reversed_on&&r.reason?`<div class="dayNoteHit">${esc(r.reversed_on)} · 취소 사유 · ${esc(r.reason)}</div>`:""}
       ${r?.movementLine?`<div class="dayNoteHit">${r.kind==="sale"?"출고":"회수"} · 물류행 ${esc(r.movementLine)}</div>`:""}
       ${noteHit?`<div class="dayNoteHit" data-internal-note>내부용 · ${esc(noteHit)}</div>`:""}
-      <div class="lineTotal">${r?esc(voucherNumber(r))+"　"+tradeLabel(r.kind,journalKindLabel(r,entries))+(r.factor<0?" 취소":"")+"　":" "}
+      <div class="lineTotal">${r?esc(voucherNumber(r))+"　"+tradeLabel(r.kind,journalKindLabel(r,entries))+(r.factor<0?" · 취소행":r.reversed_on?" · 취소된 원전표":"")+"　":" "}
       ${voucher?"선택 품목 "+esc(product?.code)+" · 전표 합계 "+amountHTML(sign*voucher.gross,true):""}${archive?`<span data-internal-note data-statement-status title="매출 한 행의 최신 보관본 기준 · 합산 명세서와 발송 여부 제외">개별 명세서 · ${esc(archive.label)}</span>`:""}<span data-slip-display></span>
       ${currentList?.displayLines&&r.settlement_group?`결제 합계 ${amountHTML(sign*BigInt(currentList.gross),true)}
         <select id="dayAllocation" aria-label="품목별 결제 내역">${lines.map(e=>`<option value="${esc(e.id)}" ${e.id===r.id?"selected":""}>${esc(allocationLabel(e,entries,products))}</option>`).join("")}</select>`:""}
@@ -7769,6 +7775,7 @@ export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,
       ${manual.length?'<button id="dayManualItems">'+(voucher?"전표 전체 출력":"함께 입력한 품목 "+manual.length+"건")+'</button>':""}
       ${r?`<button id="sourceEntry">${bothBooks||target?"거래처원장":"원전표 보기"}</button>`:""}
       ${bothBooks?`<button type="button" id="dayCashEntry" title="${esc(r.book||"입출금 장부")}에서 선택 전표 보기">입출금 장부</button>`:""}
+      ${counterpart>=0?`<button type="button" id="dayCounterpart">${r.factor<0?"취소된 원전표 보기":"취소행 보기"}</button>`:""}
       ${origin?`<button type="button" id="dayReturnSource">${esc(origin.label)}</button>`:""}
       ${target?`<button type="button" id="dayTradeTarget">${esc(target.label)}</button>`:""}</div>`;
     if(v.split&&r){
@@ -7899,6 +7906,12 @@ export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,
     if(r)$("sourceEntry").onclick=()=>openLedgerRow(r.party_id?"ledger":"cash",r.id,r.factor);
     if(bothBooks)$("dayCashEntry").onclick=()=>openLedgerRow("cash",r.id,r.factor);
     if(target)$("dayTradeTarget").onclick=()=>openLedgerRow("ledger",target.id,1);
+    if(counterpart>=0)$("dayCounterpart").onclick=()=>{
+      choose(counterpart,r.id);
+      const tr=list.querySelector("tr.selected");
+      tr?.focus({preventScroll:true});
+      tr?.scrollIntoView({block:"nearest",inline:"nearest"});
+    };
     if(origin)$("dayReturnSource").onclick=()=>openLedgerRow("ledger",origin.id,1);
   }
   function redisplaySelection(){
