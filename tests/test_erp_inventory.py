@@ -3969,6 +3969,63 @@ class Inventory(unittest.TestCase):
             self.assertIn("Bold",cell("2,550")["font"])
         self.quantity(100,0,0,100)
 
+    def test_reordered_repeated_sku_voucher_statement(self):
+        import pymupdf
+        from workhub_documents import render_pdf
+
+        sku = str(next(p["id"] for p in self.ledger_state()["products"] if p["code"] == self.code.upper()))
+        # Final order after moving the more expensive line above the other identical SKU.
+        expected = [(3, 2961, 887, 9770), (8, 880, 700, 7740)]
+        for kind in ("purchase", "sale"):
+            second = dict(sku=sku, qty=8, price=880, tax=704, memo="PRIVATE-B", itemNote="NOTE-B")
+            first = dict(sku=sku, qty=3, price=2961, tax=888, memo="PRIVATE-A",
+                         itemNote="NOTE-A", slipNote="INTERNAL-ONLY", oneVoucher=True, extraItems=[second])
+            with self.assertRaisesRegex(erp.Invalid, "같은 품목과 재고 처리"):
+                self.entry(kind, False, **first)
+            head = self.entry(kind, False, manualStock=self.stock, **first)
+
+            def ordered():
+                return sorted((e for e in self.ledger_state()["entries"] if e["manual_group"] == head),
+                              key=lambda e: e["serial"])
+
+            draft = ordered()
+            self.assertEqual([e["gross"] for e in draft], [9770, 7740])
+            self.write("post", manualGroup=head, manualLines=[dict(id=str(e["id"])) for e in draft],
+                       manualTotal=17510)
+            posted = ordered()
+            self.assertEqual([(e["voucher_line"], e["memo"], e["item_note"]) for e in posted],
+                             [("1", "PRIVATE-A", "NOTE-A"), ("2", "PRIVATE-B", "NOTE-B")])
+            self.assertEqual([(e["quantity"], e["price"], e["tax"], e["gross"]) for e in posted], expected)
+            actual = 103 if kind == "purchase" else 100
+            self.quantity(actual, 0, 0, actual)
+
+        query = {"kind": "sales", "party": self.part, "from": "2026-02-01", "to": "2026-02-01"}
+        doc, = self.document_list(query)["documents"]
+        self.assertEqual([(r["qty"], r["price"], r["tax"], r["amount"]) for r in doc["lines"]], expected)
+        self.assertEqual((doc["tax"], doc["total"]), ("1587", "17510"))
+        with pymupdf.open(stream=render_pdf(doc), filetype="pdf") as pdf:
+            text = pdf[0].get_text()
+            self.assertLess(text.index("9,770"), text.index("7,740"))
+            self.assertIn("17,510", text)
+            for marker in ("PRIVATE-", "NOTE-", "INTERNAL-ONLY"):
+                self.assertNotIn(marker, str(doc))
+                self.assertNotIn(marker, text)
+        self.quantity(100, 0, 0, 100)
+
+    def test_statement_excludes_linked_order_identifiers(self):
+        import pymupdf
+        from workhub_documents import render_pdf
+
+        sku = str(next(p["id"] for p in self.ledger_state()["products"] if p["code"] == self.code.upper()))
+        self.entry("sale", sku=sku, baljuOrder="PRIVATE-ORDER", baljuLine="PRIVATE-LINE",
+                   baljuAmount=132000, memo="PRIVATE-MEMO")
+        query = {"kind": "sales", "party": self.part, "from": "2026-02-01", "to": "2026-02-01"}
+        doc, = self.document_list(query)["documents"]
+        self.assertEqual(doc["total"], "132000")
+        self.assertNotIn("PRIVATE-", str(doc))
+        with pymupdf.open(stream=render_pdf(doc), filetype="pdf") as pdf:
+            self.assertNotIn("PRIVATE-", pdf[0].get_text())
+
     def test_separate_party_pdfs(self):
         from workhub_documents import read, export, due
         from datetime import date
