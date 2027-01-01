@@ -4743,10 +4743,17 @@ export function journalPrint(db,rows,current,{cash=false,cashPeriod=null,cashSea
   let custom=null,orderEntry=current;
   function resetOrder(){custom=null;orderEntry=current;draw();}
   const categories=cash?()=>({filtered:rows,condition:""}):reportCategoryFilter(form,rows,resetOrder);
+  const cashIssue=cash?ledgerReportIssue(db.finance):"";
   const periodLabel=cash&&cashPeriod&&!cashSearch?document.createElement("label"):null;
   if(periodLabel)periodLabel.innerHTML='기간 잔액<select name="cashPeriodBalance"><option value="">표시 안 함</option><option value="show">이월·종료 잔액 표시</option></select>';
   function draw(){
     const options=new FormData(form),q=Object.fromEntries(options);
+    if(cashIssue){
+      print.disabled=true;
+      form.querySelector("[data-xlsx]").disabled=true;
+      sheets.textContent=cashIssue+" 새로고침 후 장부 인쇄를 다시 여세요.";
+      return;
+    }
     const items=!cash&&q.layout==="items";
     const compact=canCompact&&q.layout==="compact";
     if(canCompact){

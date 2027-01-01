@@ -1869,6 +1869,8 @@ import {partyPeriodBalances,partyRowEffect,cashRowEffect,cashPeriodBalances,prin
   const row={book_id:"B",book_balance:0,effective_on:view.to};
   const period=printableCashPeriod([row],view,[row],book);
   assert.deepEqual(period,{opening:30n,closing:0n,change:-30n,openedDuring:true});
+  assert.equal(printableCashPeriod([row],{...view,from:book.opening_date},[row],book).openedDuring,true);
+  assert.equal(printableCashPeriod([row],{...view,from:view.to},[row],book).openedDuring,false);
   assert.equal(printableCashPeriod([row],{...view,filters:{memo:"X"}},[row],book),null);
   assert.equal(printableCashPeriod([row],view,[row],{...book,id:"C"}),null);
   assert.equal(printableCashPeriod([row,row],view,[row],book),null);

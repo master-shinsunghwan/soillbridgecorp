@@ -9584,7 +9584,7 @@ export function printablePartyPeriod(activity,view,rows){
 
 export function printableCashPeriod(activity,view,rows,book){
   if(!book||book.id!==view.scope||!completePrintPeriod(activity,view,rows,"book_id")||view.to<book.opening_date)return null;
-  return {...cashPeriodBalances(activity,book,view.from,view.to),openedDuring:view.from<book.opening_date};
+  return {...cashPeriodBalances(activity,book,view.from,view.to),openedDuring:view.from<=book.opening_date};
 }
 
 export function partyPeriodBalances(activity,party,from,to){
@@ -20526,7 +20526,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
           if(filtered)summary+="잔액은 검색 조건 제외　";
           summary+=`기초(${book.opening_date}) ${amountHTML(book.opening)}　`;
           if(view.from&&!period.beforeOpening){
-            if(view.from>=book.opening_date)summary+=`이월 ${amountHTML(period.opening)}　`;
+            if(view.from>book.opening_date)summary+=`이월 ${amountHTML(period.opening)}　`;
             summary+=`기간 증감 ${amountHTML(period.change)}　`;
           }
           summary+=`종료일 잔액 <b>${period.beforeOpening?"개설 전":amountHTML(period.closing)}</b>`;
