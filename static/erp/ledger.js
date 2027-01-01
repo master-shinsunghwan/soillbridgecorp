@@ -1398,16 +1398,16 @@ function returnTaxSplit(used,separator){
   return "확정 세액 "+money(used.tax-used.pendingTax)+"원"+separator+"초안 세액 "+money(used.pendingTax)+"원";
 }
 
-export function returnBalanceText(original,used){
-  if(!used?.quantity)return "";
+export function returnBalanceText(original,used,includeUnused=false){
+  if(!used?.quantity&&(!includeUnused||original.cost_type))return "";
   const balance=returnBalance(original,used);
   if(!balance?.left)return "";
   const {left,tax,supply,total}=balance;
   const side=original.kind==="sale"?"반입":"반출";
   const split=returnTaxSplit(used," · ");
-  return side+" 확정 "+money(used.quantity-used.pending)+(used.pending?" · 반품 초안 "+money(used.pending)+" 제외":"")+
-    (split?" · "+split:"")+
-    " · 원전표 잔여 "+money(left)+" · 공급가액 "+money(supply)+"원 · 잔여 세액 "+money(tax)+
+  const progress=used?.quantity?side+" 확정 "+money(used.quantity-(used.pending||0))+(used.pending?" · 반품 초안 "+money(used.pending)+" 제외":"")+
+    (split?" · "+split:"")+" · ":"";
+  return progress+"원전표 잔여 "+money(left)+" · 공급가액 "+money(supply)+"원 · 잔여 세액 "+money(tax)+
     "원 · 잔여 합계 "+money(total)+"원"+(original.movement_id?" (회수 수량 별도 확인)":"");
 }
 
@@ -23259,7 +23259,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       const reference=field("reference","전표번호")+(manualFields?
         '<label class="priceCheck autoReference"><input type="checkbox" data-auto-reference>빈칸이면 전표번호 자동 부여</label>':"");
       const priceField=needsBook?field("price","금액 (원)","number",connected?r.remaining:""):
-        field("price",chargeReturn?"공급가액 (원)":"단가 (세별도)","number",connected?r.price:"");
+        field("price",chargeReturn?"공급가액 (원)":op==="credit"?"원전표 단가 (세별도)":"단가 (세별도)","number",connected?r.price:"");
       const editable=(manualAmountsEntry||copyReview||(copying&&needsBook))&&op==="add"&&!connected;
       const amountField=editable?'<div class="priceEntry">'+priceField+
         '<button type="button" id="pricePad" aria-haspopup="dialog" tabindex="-1">계산기</button></div>':priceField;
@@ -23938,7 +23938,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       note.className="priceNote";
       note.id="returnLineBalance";
       if(used?.pending)note.dataset.returnPending="";
-      const balance=returnBalanceText(r,used);
+      const balance=returnBalanceText(r,used,true);
       if(balance)note.dataset.returnBalance="";
       const chargeBalance=chargeReturn&&chargeReturn+" 감액 가능액 "+money(r.gross)+"원 · 원전표 금액 고정";
       note.innerHTML=originalMoneyHTML(chargeBalance||balance||"원전표 잔여 "+money(left)+" · 잔여 세액 "+money(r.tax-(used?.tax||0))+"원");
@@ -24111,7 +24111,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
             note.toggleAttribute("data-return-pending",!!used?.pending);
             note.toggleAttribute("data-return-balance",!!used?.quantity);
             if(exhausted||returnWarning)note.textContent=exhausted?.detail||returnWarning;
-            else note.innerHTML=originalMoneyHTML(chargeBalance||returnBalanceText(r,used)||
+            else note.innerHTML=originalMoneyHTML(chargeBalance||returnBalanceText(r,used,true)||
               "원전표 잔여 "+money(available)+" · 잔여 세액 "+money(r.tax)+"원");
             if(!returnWarning&&pendingReturnEdit){
               if(pendingReturnEdit==="qty")f.tax.value=returnLineTax(r,used,f.qty.value);

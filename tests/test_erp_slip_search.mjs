@@ -5608,6 +5608,10 @@ import {returnBalanceText,returnRemainderText,originalReturns,originalReturnHist
   assert.match(returnBalanceText({...original,kind:"purchase"},{...used,pending:0}),/^반출 확정 3 · 원전표 잔여 2/);
   assert.match(returnBalanceText({...original,movement_id:"ship"},used),/회수 수량 별도 확인/);
   assert.equal(returnBalanceText(original), "");
+  assert.equal(returnBalanceText(original,null,true),"원전표 잔여 5 · 공급가액 500원 · 잔여 세액 7원 · 잔여 합계 507원");
+  assert.equal(returnBalanceText({...original,cost_type:"shipping"},null,true),"");
+  assert.equal(returnBalanceText(original,used,true),returnBalanceText(original,used));
+  assert.match(returnBalanceText({...original,kind:"purchase",movement_id:"x"},null,true),/잔여 합계 507원.*회수 수량 별도 확인/);
   assert.equal(returnBalanceText(original,{...used,quantity:5}), "");
 }
 
