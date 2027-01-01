@@ -13742,6 +13742,21 @@ const data=slipIndex(finance);
   assert.deepEqual(slipIndex({...finance,entries:[],activity:[]},new Map()),[]);
   console.log("PASS indexed slip search accepts a reversed return and detects incomplete ledger inputs");
 }
+import {journalClosingNote} from "../static/erp/desktop.js";
+{
+  const p={party:"A",side:"sale",start:"2026-12-28",end:"2026-12-31"};
+  const row={party_id:"A",kind:"sale",factor:1,effective_on:p.start,trade_date:p.start,balju_order:"SO-2"};
+  const note=(change,periods=[p])=>journalClosingNote(periods,{...row,...change});
+  assert.match(note({}),/^거래일 2026-12-28 · 매출 정산 마감/);
+  assert.match(note({kind:"sale_return",factor:-1,effective_on:p.end}),/^취소일 2026-12-31 · 매출/);
+  assert.match(note({kind:"purchase_return"},[{...p,side:"purchase"}]),/매입 정산 마감/);
+  for(const change of [{party_id:"B"},{kind:"purchase"},{kind:"receipt"},{kind:"payment"},
+    {factor:-1,effective_on:"2027-01-01"},{effective_on:"2026-12-27"}])assert.equal(note(change),"");
+  for(const periods of [null,[p,p],[{...p,end:"2026-12-32"}]])assert.match(note({},periods),/확인 필요/);
+  assert.equal(note({},[]),"");
+  assert.equal(journalClosingNote([p],null),"");
+  console.log("PASS daybook settlement indicator follows party, side and reversal date");
+}
 import {dispatchFreightIndex,slipOrigin,currentJournalContext} from "../static/erp/desktop.js";
 {
   const item={...sale,party_id:"A",state:"posted",booking_batch:"B",balju_order:"SO-2",balju_line:"U2",

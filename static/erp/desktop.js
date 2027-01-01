@@ -3,6 +3,7 @@ import {amountHTML,amountTone,highlightWon,bookingReviewAmount,entryAmountIssue}
 export {bookingReviewAmount};
 import {openTrades} from "./bank.js";
 import {downloadStockSheet as downloadSheet} from "./stock.js";
+import {validClosingPeriods} from "./closing.js";
 import {analyze,margins,rate} from "./profit.js";
 const $ = id => document.getElementById(id);
 const esc = value => String(value ?? "").replaceAll("&","&amp;").replaceAll("<","&lt;")
@@ -6836,6 +6837,19 @@ export function dailyReportRows(rows,section,tradeKinds=dailyTradeKinds){
   }).join("");
 }
 
+// The selected activity date does not decide whether a later reversal can be saved.
+export function journalClosingNote(periods,row){
+  if(!row||!["sale","purchase","sale_return","purchase_return"].includes(row.kind))return "";
+  const side=row.kind.replace(/_return$/,""),day=row.effective_on;
+  const unknown="정산 마감 기간 확인 필요 · 다시 조회하세요.";
+  if(!row.party_id||!validReportDay(day)||![1,-1].includes(row.factor)||!validClosingPeriods(periods))return unknown;
+  const matches=periods.filter(p=>p.party===row.party_id&&p.side===side&&p.start<=day&&day<=p.end);
+  if(matches.length>1)return unknown;
+  if(!matches.length)return "";
+  const {start,end}=matches[0];
+  return (row.factor===-1?"취소일 ":"거래일 ")+day+" · "+kinds[side]+" 정산 마감 ("+start+" ~ "+end+")";
+}
+
 function validReportDay(day){
   return typeof day==="string"&&/^\d{4}-\d{2}-\d{2}$/.test(day)&&day>="0001-01-01"&&
     Number.isFinite(Date.parse(day))&&new Date(day).toISOString().slice(0,10)===day;
@@ -7849,8 +7863,10 @@ export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,
     const allocationStock=r?.settlement_group&&sourceStock?.(entries.get(r.target_id),r);
     const info=r?.originInfo||slipOrigin(r,entries,freight),detail=r?.creditCharge||orderDetail(info);
     const archive=statementStatus?.(r);
+    const closingNote=journalClosingNote(db.finance.closedPeriods,r);
     const adjustment=r?.sku_id?bookingAdjustment(r,true):"";
     $("dayItems").innerHTML=`<table>${slipLineTable(r,product,voucher,products,{detailDb:db,charge:chargeCreditIssue(r,entries)?"원전표 확인 필요":info.charge})}</table>
+      ${closingNote?`<div class="dayNoteHit" data-day-closing data-internal-note>${esc(closingNote)}</div>`:""}
       ${detail?`<div class="dayNoteHit" data-order-detail data-internal-note>${esc(detail)}</div>`:""}
       ${adjustment?`<div class="dayNoteHit" data-internal-note>${adjustment}</div>`:""}
       ${returnProgress(r,returns.get(r?.id),product?.unit,entries)}
