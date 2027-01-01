@@ -143,7 +143,39 @@ _ORDER_ROWS_QUERY = """
         ) due ON due.anchor=coalesce(kit.group_id,r.id)::text
         """
 # Keep the internal report column out of the general order snapshot.
-ORDER_ROWS_SQL = _ORDER_ROWS_QUERY.format(author_column=",kit.order_memo")
+ORDER_ROWS_SQL = _ORDER_ROWS_QUERY.format(author_column=""",
+        coalesce(memo.body,kit.order_memo) AS order_memo,memo.id AS memo_version""") + """
+        LEFT JOIN (
+            SELECT DISTINCT ON (payload->>'anchor') payload->>'anchor' AS anchor,id,payload->>'orderMemo' AS body
+            FROM erp.action WHERE operation='order_memo' ORDER BY payload->>'anchor',created_at DESC,id DESC
+        ) memo ON memo.anchor=coalesce(kit.group_id,r.id)::text
+        """
+
+
+def edit_order_memo(db, uid, data):
+    """Append a version to the manual reservation, never modify the original stock movement."""
+    order = ident(data, "order")
+    get(db, """SELECT k.id FROM erp.stock_key k JOIN erp.reservation r ON r.stock_id=k.id
+               WHERE r.id=%s FOR UPDATE OF k""", (order,))
+    current = get(db, """SELECT r.remaining,r.balju_order,coalesce(parent.id,r.id)::text AS anchor,
+                       coalesce(parent.payload,a.payload)->>'orderMemo' AS memo
+        FROM erp.reservation r JOIN erp.stock_move m ON m.reservation_id=r.id
+        JOIN erp.action a ON a.id=m.action_id AND a.operation='reserve'
+        LEFT JOIN erp.action parent ON parent.id::text=a.payload->>'componentOrder'
+            AND parent.operation='reserve_components' WHERE r.id=%s""", (order,))
+    if current["balju_order"] is not None or not current["remaining"] or data.get("anchor")!=current["anchor"]:
+        raise Invalid("직접 예약한 미출고 주문행을 확인하세요.")
+    last = db.execute("""SELECT id,payload->>'orderMemo' AS memo FROM erp.action
+        WHERE operation='order_memo' AND payload->>'anchor'=%s AND id<>%s
+        ORDER BY created_at DESC,id DESC LIMIT 1""", (current["anchor"],uid)).fetchone()
+    if data.get("version")!=(str(last["id"]) if last else ""):
+        raise Invalid("수주 비고가 변경되었습니다. 다시 조회하세요.")
+    memo = data["orderMemo"]
+    if memo==((last or current)["memo"] or ""):
+        raise Invalid("변경할 수주 비고를 확인하세요.")
+    if not memo.strip() and (memo or data.get("clear") is not True):
+        raise Invalid("수주 비고 삭제를 확인하세요.")
+    return {"saved":True}
 
 
 def verified_order_parts(rows, parts, party):

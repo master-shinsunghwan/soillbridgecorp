@@ -698,12 +698,35 @@ class Inventory(unittest.TestCase):
         self.assertTrue(self.write("reserve", request=key, **data, orderMemo=memo)["duplicate"])
         row = next(r for r in self.state()["orders"] if r["line_ref"] == self.code)
         self.assertEqual(row["order_memo"], memo)
+        order = str(row["id"])
+        edit = dict(order=order, anchor=order, version="", orderMemo="내부전용 수정\n<확인>")
+        update = str(uuid4())
+        for bad in [dict(edit, anchor=str(uuid4())), dict(edit, orderMemo=memo), dict(edit, orderMemo="\t")]:
+            with self.assertRaises(erp.Invalid):
+                self.write("order_memo", **bad)
+        self.write("order_memo", request=update, **edit)
+        self.assertTrue(self.write("order_memo", request=update, **edit)["duplicate"])
+        def current():
+            return next(o for o in self.state()["orders"] if str(o["id"])==order)
+        self.assertEqual(current()["order_memo"], edit["orderMemo"])
+        self.assertEqual(str(current()["memo_version"]),update)
+        with self.assertRaisesRegex(erp.Invalid,"변경"):
+            self.write("order_memo", **dict(edit, orderMemo="이전 화면"))
+        clear = dict(edit, version=update, orderMemo="")
+        with self.assertRaisesRegex(erp.Invalid,"삭제"):
+            self.write("order_memo", **clear)
         q = dict(order=str(row["id"]),scope="line",mode="original",display="qty")
         with erp.connect() as db:
             view = workhub_stock.read(db,dict(q,op="order_slip_report"),None)
             self.assertNotIn("내부전용",str(view))
             body,_ = workhub_stock.read(db,dict(q,op="order_slip_xlsx",revision=view["revision"]),None)
         self.assertNotIn("내부전용",str(list(load_workbook(BytesIO(body)).active.values)))
+        self.write("order_memo",clear=True,**clear)
+        self.assertEqual(current()["order_memo"],"")
+        self.quantity(100,0,2,98)
+        self.write("ship",order=order,stock=self.stock,qty=2)
+        with self.assertRaisesRegex(erp.Invalid,"미출고"):
+            self.write("order_memo", **dict(edit,version=str(current()["memo_version"])))
 
     def test_order_slip(self):
         import workhub_stock
@@ -719,6 +742,8 @@ class Inventory(unittest.TestCase):
                 erp.mutate(db,1,dict(op="reserve",request=str(uuid4()),stock=self.stock,
                     line=self.code+suffix,party=party,qty=6),source_order=origin)
         orders = {o["line_ref"][-1]: str(o["id"]) for o in self.state()["orders"] if o["line_ref"].startswith(self.code)}
+        with self.assertRaisesRegex(erp.Invalid,"직접 예약"):
+            self.write("order_memo",order=orders["1"],anchor=orders["1"],version="",orderMemo="외부주문")
         def report(**kw):
             q = dict(op="order_slip_report",order=orders["1"],scope="line",mode="original",display="qty")
             with erp.connect() as db:
@@ -823,6 +848,8 @@ class Inventory(unittest.TestCase):
         with self.assertRaises(erp.Invalid):
             self.write("order_due",**dict(edit,anchor=edit["order"]))
         self.write("order_due",**edit)
+        self.write("order_memo",order=edit["order"],anchor=group,version="",orderMemo="공통 수정")
+        self.assertEqual({r["order_memo"] for r in rows().values()},{"공통 수정"})
         self.assertEqual([r["ship_by"] for r in rows().values()],["2027-01-14"]*2)
         import workhub_stock
         with erp.connect() as db:

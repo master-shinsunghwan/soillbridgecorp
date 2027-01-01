@@ -34,6 +34,7 @@ OPERATIONS = {
     "component_recipe": "erp_manage", "reserve_components": "erp_manage",
     "fulfil_components": "erp_manage",
     "order_due": "erp_manage",
+    "order_memo": "erp_manage",
     "cancel": "erp_manage", "ship": "erp_manage", "return": "erp_manage",
     "inspect": "erp_manage", "hold": "erp_hold", "transfer": "erp_manage",
     "loss": "erp_manage", "dispose": "erp_manage",
@@ -247,12 +248,14 @@ def mutate(db, actor, data, staff=None, *, source_order=None, stock_allowed=True
         if (op not in ("draft", "voucher_settlement") or not isinstance(note, str) or len(note) > 1000
                 or any(ord(c) < 32 and c != "\n" for c in note)):
             raise Invalid("전표 참고사항은 줄바꿈을 포함해 1,000자 이내로 입력하세요.")
+    if op == "order_memo" and "orderMemo" not in data:
+        raise Invalid("수주 비고를 확인하세요.")
     if "orderMemo" in data:
         memo = data["orderMemo"]
-        if (op not in ("reserve", "reserve_components") or source_order is not None
+        if (op not in ("reserve", "reserve_components", "order_memo") or source_order is not None
                 or component_parent is not None or not isinstance(memo, str) or len(memo) > 180
                 or any((ord(c) < 32 and c != "\n") or c in "\x7f\x85\u2028\u2029" for c in memo)):
-            raise Invalid("수주 비고는 직접 예약할 때 줄바꿈을 포함해 180자 이내로 입력하세요.")
+            raise Invalid("수주 비고는 직접 예약한 주문에 줄바꿈을 포함해 180자 이내로 입력하세요.")
     if op == "reserve" and "componentOrder" in data and (
             component_parent is None or data["componentOrder"] != str(component_parent)):
         raise Invalid("구성품 예약은 세트 주문에서 처리하세요.")
@@ -267,7 +270,8 @@ def mutate(db, actor, data, staff=None, *, source_order=None, stock_allowed=True
     if op in ("reserve", "reserve_components", "order_due"):
         import workhub_stock
         workhub_stock.validate_ship_by(data)
-    if op == "order_due":
+    if op in ("order_due", "order_memo"):
+        import workhub_stock
         db.execute("SELECT pg_advisory_xact_lock(14001,10)")
     copy_recipe = "copyRecipeVersion" in data
     if copy_recipe and (op != "sku" or data.get("skuMode") != "copy"):
@@ -322,6 +326,8 @@ def mutate(db, actor, data, staff=None, *, source_order=None, stock_allowed=True
         return {"duplicate": True}
     if op == "order_due":
         return workhub_stock.schedule_order(db, uid, data)
+    if op == "order_memo":
+        return workhub_stock.edit_order_memo(db, uid, data)
     if op == "fulfil_components":
         import workhub_stock
         return workhub_stock.fulfil_components(db, actor, uid, data)

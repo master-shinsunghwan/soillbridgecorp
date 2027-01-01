@@ -42,7 +42,7 @@ const operations = {item_profile:"품목 기본정보",post:"전표 확정",reve
   transfer:"창고 이동 출고",transfer_in:"창고 이동 입고",
   loss:"분실",dispose:"폐기",opening_adjust:"기초재고 수정",
   approve:"홀딩 승인",release:"홀딩 해제",reserve:"주문예약",cancel:"예약 취소",
-  order_due:"출고요망일",ship:"출고 확정",return:"반품 입고",inspect:"양품 전환"};
+  order_due:"출고요망일",order_memo:"수주 비고 수정",ship:"출고 확정",return:"반품 입고",inspect:"양품 전환"};
 const dueLabels={late:"기한 경과",today:"오늘 출고",upcoming:"출고 예정",unset:"날짜 미지정",closed:"예약 잔량 없음"};
 const shippingLabel=r=>dueLabels[shippingState(r,kst(db.asOf).slice(0,10))];
 const states = {pending:"승인 대기",approved:"확정",expired:"만료",released:"해제",used:"전환 완료"};
@@ -684,6 +684,7 @@ function detail(r) {
     actions+=button("처리 이력","data-order-history")+button("수주서 인쇄","data-order-slip");
     if(can("reserve"))actions+=button("자료복사","data-copy-order");
     if(r.remaining)actions+=command("order_due");
+    if(r.remaining&&r.balju_order==null)actions+=command("order_memo");
     if(r.component_id){
       const parent=stockById.get(r.component_parent);
       const per=Number.isSafeInteger(r.component_per)&&r.component_per>0&&r.component_per*r.component_lots===r.quantity
@@ -2631,6 +2632,14 @@ function openEntry(op,skuMode){
   request={op,request:requestKey,actor:db.actor};
   if(op==="party") html='<label>거래 구분<select name="tradeSide" required><option value="">선택</option><option value="purchase">매입처</option><option value="sale">매출처</option></select></label>'+
     input("code","거래처코드","","text",32)+input("name","거래처명")+"<p>같은 업체와 매입·매출을 모두 거래하면 구분별로 다른 코드를 등록하세요.</p>";
+  else if(op==="order_memo"){
+    if(active!=="orders"||!r?.remaining||r.balju_order!=null)return;
+    Object.assign(request,{order:r.id,anchor:r.component_id||r.id,version:r.memo_version||""});
+    html="<p>"+escapeHTML(r.party+" · "+(r.component_line||r.line_ref))+"</p>"+
+      '<label>수주 비고 (내부용)<textarea name="orderMemo" rows="4" maxlength="180"></textarea></label>'+
+      "<p>"+(r.component_id?"세트 구성품 전체에 적용합니다. ":"")+
+      "180자 이내 · 수주서와 엑셀에는 표시되지 않습니다. 비워서 저장하면 비고가 삭제됩니다.</p>";
+  }
   else if(op==="order_due"){
     if(active!=="orders"||!r?.remaining)return;
     Object.assign(request,{order:r.id,anchor:r.component_id||r.id,version:r.due_version||""});
@@ -2901,6 +2910,10 @@ function openEntry(op,skuMode){
   $("save").textContent=["sku","party"].includes(op)?"등록":operations[op];
   if(op==="transfer")$("save").textContent="이동 확정";
   if(op==="order_due")$("save").textContent="일정 저장";
+  if(op==="order_memo"){
+    $("entry").elements.orderMemo.value=r.order_memo||"";
+    $("save").textContent="비고 저장";
+  }
   if(op==="loss")$("save").textContent="차감 확정";
   if(op==="item_profile")$("save").textContent="기본정보 저장";
   $("error").textContent="";
@@ -2913,6 +2926,7 @@ function openEntry(op,skuMode){
     fields[0].focus();
   }
   if(op==="transfer")$("entry").elements.targetStock.focus();
+  if(op==="order_memo")$("entry").elements.orderMemo.focus();
 }
 async function api(data){
   const res=await fetch("/api/erp",data?{method:"POST",headers:{"Content-Type":"application/json","X-Workhub-ERP":"1"},body:JSON.stringify(data)}:{cache:"no-store"});
@@ -3176,6 +3190,11 @@ $("entry").onsubmit=async e=>{
   if(["party","sku"].includes(request.op)&&!checkRegistration())return;
   const data={...request,...Object.fromEntries(new FormData(e.target))};
   if(data.op==="reserve"&&!data.orderMemo?.trim())delete data.orderMemo;
+  if(data.op==="order_memo"&&!data.orderMemo.trim()){
+    if(!confirm("기존 수주 비고를 삭제할까요?"))return;
+    data.orderMemo="";
+    data.clear=true;
+  }
   const profileRow=data.op==="item_profile"&&active==="products"?selected:null;
   if(data.op==="order_due"&&!data.shipBy){
     if(!confirm("출고요망일을 해제할까요?"))return;
