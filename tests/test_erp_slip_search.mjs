@@ -9800,7 +9800,7 @@ import {statementPrintScope,statementDateFor} from "../static/erp/reports.js";
   assert.equal(statementDateFor(null,[first]).value,"");
   console.log("PASS statement dates follow the exact open selection including explicit blanks and reset on a scope change");
 }
-import {statementMemoCount,statementOptions,statementStatusLookup,statementRegisterRows,statementLookupLines,statementLookupOrder,registerColumnMatch,printForms,registerTotals,groupedStatements,journalReceipt,journalStatementRows,journalStatementScope,statementSelectionNote,selectedBill,tradePeriodStatements,journalSalesOnly} from "../static/erp/reports.js";
+import {statementMemoCount,statementOrderRefCount,statementOptions,statementStatusLookup,statementRegisterRows,statementLookupLines,statementLookupOrder,registerColumnMatch,printForms,registerTotals,groupedStatements,journalReceipt,journalStatementRows,journalStatementScope,statementSelectionNote,selectedBill,tradePeriodStatements,journalSalesOnly} from "../static/erp/reports.js";
 {
   const rows=[["B10",2n,12,2],["B2",100n,5,3],["B1",12n,null,null]].map(([reference,subtotal,due,day])=>({
     sale:{reference,remaining:due},sheet:{subtotal,tax:0n},last:day?{saved_at:"2026-12-0"+day+"T09:00:00Z"}:null
@@ -12965,6 +12965,16 @@ import {filterRecentPrices,recentVoucherLabel,recentSupplyPreview,recentBookKey,
   const document={party:sale.party,name:"팬",unit:"개",lines:[sale]};
   const first={sale_id:"s",revision:1,document};
   const register=(...revisions)=>statementRegisterRows({entries,products,revisions});
+  {
+    const original={...sale,reference:"BM-S-ORDERLINE-R2",trade_date:"2026-02-01"};
+    const saved={...first,document:{...document,lines:[original]}};
+    const [entry]=statementRegisterRows({entries:[original],products,revisions:[saved]});
+    assert.equal(statementOrderRefCount([journalArchive(entry).sheet]),1);
+    assert.equal(statementOrderRefCount(groupedStatements([entry])),1);
+    assert.equal(statementOrderRefCount([{rows:[["","BM-F-100"],["","REG","BM-S-100"],["","BM-S-"]]}]),0);
+    assert.equal(entry.sheet.rows[0][1],original.reference);
+    console.log("PASS preprint check for order-line references without changing the voucher number");
+  }
   {
     const raw={...sale,sku_id:null,memo:"별도 포장",item_note:"PRIVATE",trade_date:"2026-02-01"};
     const [manual]=statementRegisterRows({entries:[raw],products,revisions:[]});

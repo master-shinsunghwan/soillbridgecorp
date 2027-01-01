@@ -712,6 +712,11 @@ export function statementMemoCount(documents){
     itemLabels?.get(row)===null&&String(row[3]??"").trim()).length,0);
 }
 
+export function statementOrderRefCount(documents){
+  // The printed voucher number can include the source order-line key, even on an archived sheet.
+  return documents.reduce((count,{rows})=>count+rows.filter(row=>/^BM-S-.+/i.test(row[1])).length,0);
+}
+
 function printStatement(documents,options={},actor,asOf){
   if(document.getElementById("statementPrint"))return;
   const defaultDay=documents[0]?.period?.byTrade?"거래처별 마지막 거래일":documents[0]?.period?"거래처별 마지막 매출일":"매출일";
@@ -745,6 +750,15 @@ function printStatement(documents,options={},actor,asOf){
     <button type="button" data-close>닫기</button><button type="button" class="primary" data-print>인쇄</button>
     </div><div class="statementPages"></div>`;
   const pages=modal.querySelector(".statementPages");
+  const referenceCount=statementOrderRefCount(documents);
+  const referenceHint=document.createElement("small");
+  if(referenceCount){
+    referenceHint.dataset.printOrderHint="";
+    referenceHint.className="baljuWarning";
+    referenceHint.style.gridColumn="1 / -1";
+    referenceHint.textContent="BM-S- 전표번호 "+referenceCount+"건이 인쇄됩니다. 발주모아 주문행 번호가 포함될 수 있습니다.";
+    modal.querySelector(".buttons").prepend(referenceHint);
+  }
   const memoCount=statementMemoCount(documents);
   const memoHint=document.createElement("small");
   memoHint.dataset.printMemoHint="";
@@ -896,6 +910,7 @@ function printStatement(documents,options={},actor,asOf){
   function draw(){
     pages.replaceChildren();
     memoHint.hidden=true;
+    referenceHint.hidden=true;
     const hasStatement=type.value==="statement"||
       type.value==="multi"&&controls.some(c=>c.doc==="statement"&&c.check.checked);
     hideQuantity.closest("label").hidden=itemLines.closest("label").hidden=!hasStatement;
@@ -929,6 +944,7 @@ function printStatement(documents,options={},actor,asOf){
       status.textContent=count?`총 ${count*documents.length}부 · 금액과 합계 선택은 거래명세서에만 적용됩니다. 청구서·입금표는 금액을 표시하고 물류·사용자정의 양식은 숨깁니다.`:"인쇄할 양식을 선택하세요.";
     }else forms=[{doc:type.value,sets:Number(setsInput.value),which:copies.value,amounts:showAmounts.checked,total:showTotal.checked}];
     print.disabled=!forms.length;
+    referenceHint.hidden=!forms.length;
     memoHint.hidden=!forms.some(form=>form.doc!=="paymentProof");
     for(const {doc,sets,which,amounts,total,title} of forms){
       const proof=doc==="paymentProof";
