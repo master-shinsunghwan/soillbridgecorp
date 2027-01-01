@@ -14855,7 +14855,7 @@ import {hasReturnSource,sameRecoverySource} from "../static/erp/ledger.js";
   }
   console.log("PASS a reversed original cannot be restored even when another return source remains");
 }
-import {previousScopeLabel} from "../static/erp/ledger.js";
+import {previousScopeLabel,changedScopeLabel} from "../static/erp/ledger.js";
 {
   const db={parties:[{id:"p",name:"동명",code:"P1"},{id:"s",name:"동명",code:"S1"}],
     finance:{products:[{id:"a",name:"팬",code:"PAN"},{id:"b",name:"뚜껑",code:"LID"}]}};
@@ -14866,5 +14866,13 @@ import {previousScopeLabel} from "../static/erp/ledger.js";
   assert.equal(previousScopeLabel(db,JSON.stringify(["p","purchase","",""]),true),"매입 · P1");
   assert.equal(previousScopeLabel(db,JSON.stringify(["p","purchase","","shipping"])),"매입 · 동명 · P1 · 배송비");
   assert.equal(previousScopeLabel(db,JSON.stringify(["s","sale","b","fee"]),true),"매출 · S1 · 수수료");
+  const sale=JSON.stringify(["s","sale","b",""]);
+  const line={qty:"2",price:"100",tax:"20"};
+  assert.match(manualTaxReminder({...line,taxBasis:{...line,scopeChanged:true,scope:purchase}},db,sale),
+    /이전 매입 · P1 · PAN → 현재 매출 · S1 · LID/);
+  assert.equal(changedScopeLabel(db,purchase,sale),"매입 · 동명 · P1 · PAN · 팬 → 현재 매출 · S1 · LID");
+  assert.equal(changedScopeLabel(db,sale,purchase,true),"매출 · S1 · LID → 현재 매입 · P1 · PAN");
+  assert.equal(changedScopeLabel(db,purchase,JSON.stringify(["","sale","","shipping"]),true),
+    "매입 · P1 · PAN → 현재 매출 · 배송비 · 거래처 미선택");
   console.log("PASS voucher review identifies the previous side and codes without internal IDs");
 }
