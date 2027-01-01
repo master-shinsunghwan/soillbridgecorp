@@ -13867,7 +13867,7 @@ import {dispatchFreightIndex,slipOrigin,currentJournalContext} from "../static/e
   console.log("PASS dispatch evidence rejects ambiguous or missing origins and keeps cancelled freight history");
   console.log("PASS one verified charge per dispatch order, no line alias, manual copy or cross-party lookup");
 }
-import {returnHistoryScope} from "../static/erp/desktop.js";
+import {historyOriginalId,returnHistoryScope} from "../static/erp/desktop.js";
 import {returnHistoryRecovery} from "../static/erp/ledger.js";
 {
   for(const side of ["sale","purchase"]){
@@ -13877,6 +13877,13 @@ import {returnHistoryRecovery} from "../static/erp/ledger.js";
     const pending={...ret,id:"pending",state:"draft",quantity:9,tax:1414};
     const entries=[source,sibling,ret,pending,{...pending,id:"discard",state:"discarded"},
       {...ret,id:"cancel",reversal_id:"rv"},{...ret,id:"else",target_id:"other"}];
+    const index=new Map(entries.map(e=>[e.id,e]));
+    assert.equal(historyOriginalId(source,index),source.id);
+    assert.equal(historyOriginalId(ret,index),source.id);
+    assert.equal(historyOriginalId({...ret,reversal_id:"void",factor:-1},index),source.id);
+    for(const edit of [{party_id:"B"},{sku_id:"q"},{kind:side+"_credit"},{target_id:"unknown"},
+        {balju_order:"other"},{balju_line:"other"},{state:"draft"},{cost_type:"fee"}])
+      assert.equal(historyOriginalId({...ret,...edit},index),undefined);
     const scope=returnHistoryScope(entries,"s","A",side,finance.products[0]);
     assert.equal(scope.reference,"V-02");
     assert.match(scope.summary,/확정 2개.*초안 9개.*잔여 8개.*잔여 세액 1,255원/);

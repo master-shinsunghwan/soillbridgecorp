@@ -1,7 +1,7 @@
 import {amountHTML,amountTone,highlightWon,markAmount,entryAmountIssue,roundItemGross,guardNumberWheel} from "./amounts.js";
 import {tradeSearchNames,returnCharge,ledgerReportCharge,chargeCreditIssue,creditOriginLabel,linkedCreditCharge} from "./desktop.js";
 export {roundItemGross};
-import {bookingAdjustment,bookingReviewAmount,dispatchFreightIndex,dispatchParcels,slipOrigin,ledgerVoucherCount,journalPartialNote,tradeTone,tradeAttribute,tradeLabel,slipPeriodError,cashOpeningHint,reportBookClass,alignLedgerSelection,ledgerSelectionTop,ledgerSearchStep,ledgerReferenceIndex,ledgerLineLookup,originalLookup,journalMovementLine,movementLineLookup} from "./desktop.js";
+import {historyOriginalId,bookingAdjustment,bookingReviewAmount,dispatchFreightIndex,dispatchParcels,slipOrigin,ledgerVoucherCount,journalPartialNote,tradeTone,tradeAttribute,tradeLabel,slipPeriodError,cashOpeningHint,reportBookClass,alignLedgerSelection,ledgerSelectionTop,ledgerSearchStep,ledgerReferenceIndex,ledgerLineLookup,originalLookup,journalMovementLine,movementLineLookup} from "./desktop.js";
 export {bookingAdjustment,ledgerVoucherCount,ledgerSearchStep,ledgerReferenceIndex,ledgerLineLookup};
 import {normalizePriceRate,returnAllocations,returnProgress,slipSearch,currentProductSpecs,journalAccount,baljuIdentityMatcher,bookSlotOptions,slipStockDetail} from "./desktop.js";
 import {columns,compare,renderComparison} from "./reconcile.js";
@@ -21187,7 +21187,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     if(productButton)productButton.onclick=()=>navigate("products","ledgerProduct",r.sku_id,1,ledgerProductStock(r,db));
     if(historyButton){
       out.setAttribute("aria-keyshortcuts","F8");
-      historyButton.onclick=()=>showVoucherHistory(db,r.party_id,historySide,product,{fromLedger:true,
+      historyButton.onclick=()=>showVoucherHistory(db,r.party_id,historySide,product,{fromLedger:true,returnEntry:historyOriginalId(r,entries),
         recordedBasis:r.state==="posted"&&r.factor===1?priorPrice:undefined});
     }
     if(otherBook)out.querySelector("[data-other-book]").onclick=()=>navigate(otherBook,"entry",r.id,r.factor);
@@ -21258,7 +21258,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         row.addEventListener("keydown",e=>{
           if(e.target!==row||e.key!=="F8"||!plainEntryKey(e))return;
           e.preventDefault();
-          showVoucherHistory(db,line.party_id,side,item,{fromLedger:true});
+          showVoucherHistory(db,line.party_id,side,item,{fromLedger:true,returnEntry:historyOriginalId(line,entries)});
         });
       }
     }

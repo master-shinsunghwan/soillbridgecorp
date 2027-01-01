@@ -1903,7 +1903,17 @@ export function baljuIdentityMatcher(query){
   return r=>(!order||(r.balju_order||r.freightOrder)===order)&&(!line||r.balju_line===line);
 }
 
-// The return dialog is tied to one original item row. Other rows can share
+export function historyOriginalId(row,entries){
+  if(!row?.id||!row.sku_id||!row.party_id||row.cost_type||row.state!=="posted")return;
+  if(["sale","purchase"].includes(row.kind))return row.id;
+  if(!row.target_id||!["sale_return","purchase_return"].includes(row.kind))return;
+  const source=entries.get(row.target_id);
+  if(source?.id===row.target_id&&linkedReturnLine(row,source)&&
+      (!row.balju_order||row.balju_order===source.balju_order)&&
+      (!row.balju_line||row.balju_line===source.balju_line))return source.id;
+}
+
+// The history filter is tied to one original item row. Other rows can share
 // its printed voucher number, party, SKU and even the same order number.
 export function returnHistoryScope(entries,id,party,side,product,recoveryInfo){
   if(!id||!party||!product?.id||!["sale","purchase"].includes(side))return;
@@ -2695,7 +2705,7 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
   const tradeBasis=party&&view.fromVoucher&&view.tradeBasis;
   const fixedItem=view.fromShipment||view.fromFile;
   const fixedPrior=fixedItem&&tradeBasis&&!tradeBasis.notice;
-  const returnOrigin=party&&view.fromReturn&&returnHistoryScope(db.finance.entries,view.returnEntry,party.id,view.side,pickerItem,view.recoveryInfo);
+  const returnOrigin=party&&view.returnEntry&&returnHistoryScope(db.finance.entries,view.returnEntry,party.id,view.side,pickerItem,view.recoveryInfo);
   const productHistory=itemHistory&&!pickerItem;
   const kitHint=selectedKitHint(db,pickerItem);
   const pickerHistory=!!(pickerItem&&view.fromItemPicker&&db.permissions?.includes("erp_finance_view"));
@@ -3120,7 +3130,7 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
       scoped?matches.filter(r=>r.party_id===alias.party.id&&[alias.side,alias.side+"_return"].includes(r.kind)):matches;
     const periodOnly=moves&&q.scope==="period";
     const totals=periodOnly?findSlips(index,{from:q.from,to:q.to}).filter(isItemSlip):found;
-    const statsView=renderItemSlipTotals(totals,periodOnly,view.fromReturn);
+    const statsView=renderItemSlipTotals(totals,periodOnly,view.fromReturn||!!q.returnOrigin);
     stats.innerHTML=statsView.html;
     stats.hidden=!stats.firstChild;
     if(periodOnly&&!stats.hidden){
@@ -7777,7 +7787,7 @@ export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,
     const item=historyItem(line);
     if(!item)return;
     const voucherParty=historyParties.get(line.party_id);
-    slipSearch(db,null,item.code,null,null,{fromVoucher:true,fromJournal:true,voucherParty,side:line.kind.split("_")[0]},item);
+    slipSearch(db,null,item.code,null,null,{fromVoucher:true,fromJournal:true,returnEntry:historyOriginalId(line,entries),voucherParty,side:line.kind.split("_")[0]},item);
   }
   function choose(i,id){
     currentList=listRows[i];
