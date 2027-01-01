@@ -4589,6 +4589,16 @@ export function arrangePrintRows(data,apply,{id,title,note,reference,describe,re
 
 // Reconstruct only a fully posted batch from its original lines. Never infer membership
 // from a common reference prefix, or combine an unrelated posting or a return.
+// Only expand a verified, visible payment group. A search match, order number
+// or shared reference on its own never selects other vouchers for printing.
+export function settlementPrintRows(summary,current){
+  const lines=summary?.displayLines;
+  if(!current?.settlement_group||current.state!=="posted"||!lines?.includes(current)||
+      lines.some(e=>e.balju_order||e.booking_batch))return [];
+  const grouped=voucherListRows(lines);
+  return grouped.length===1&&grouped[0].displayLines?.length===lines.length?grouped[0].displayLines:[];
+}
+
 export function manualPrintRows(source,current){
   if(!current?.manual_group||current.factor!==1||current.reversal_id||
       !["sale","purchase"].includes(current.kind))return [];
@@ -4826,7 +4836,7 @@ export function cashPrintRows(rows,from,to){
   return rows.filter(row=>(!from||row.effective_on>=from)&&(!to||row.effective_on<=to));
 }
 
-export function journalPrint(db,rows,current,{cash=false,cashPeriod=null,cashSearch=false,checked=new Set(),from,to,currentOnly=false,arrangeNow=false,manual=false}={}){
+export function journalPrint(db,rows,current,{cash=false,cashPeriod=null,cashSearch=false,checked=new Set(),from,to,currentOnly=false,arrangeNow=false,manual=false,settlement=false}={}){
   if(!db.finance||!rows.length||document.querySelector("dialog[open]"))return;
   const modal=document.createElement("dialog"),profiles=new Map((db.itemProfiles||[]).map(p=>[p.code,p]));
   const products=new Map(db.finance.products.map(p=>{
@@ -4895,6 +4905,12 @@ export function journalPrint(db,rows,current,{cash=false,cashPeriod=null,cashSea
     try{format=journalPrintFormat(JSON.parse(localStorage.getItem(formatKey)));}catch{}
     if(!currentOnly)f.layout.value=format.layout;
     f.detail.checked=format.detail;
+  }
+  if(settlement){
+    f.scope.options[0].text="결제 전표 전체 배정";
+    f.scope.querySelector('[value="current"]').textContent="선택 배정 · "+printedVoucherNumber(current);
+    f.scope.querySelector('[value="selected"]').remove();
+    f.layout.value="list";
   }
   if(manual){
     f.scope.options[0].text="함께 입력한 원거래";
@@ -7724,7 +7740,7 @@ export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,
     };
     // Reuse only actions enabled for this row. Batch buttons use a separate
     // checked set and must never apply to a right-clicked line by accident.
-    for(const id of ["sourceEntry","dayCashEntry","dayTradeTarget","dayReturnSource","dayCounterpart","dayHistory","dayItemHistory","dayPlan","dayCopyCurrent","dayReturn","daySettle","dayReceipt","daySingle","dayManualItems","dayCheckJournal","dayMode"]){
+    for(const id of ["sourceEntry","dayCashEntry","dayTradeTarget","dayReturnSource","dayCounterpart","dayHistory","dayItemHistory","dayPlan","dayCopyCurrent","dayReturn","daySettle","dayReceipt","daySingle","daySettlementPrint","dayManualItems","dayCheckJournal","dayMode"]){
       const target=$(id);
       if(!target||target.disabled||target.hidden)continue;
       const action=add(target.textContent,()=>{
@@ -7809,6 +7825,7 @@ export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,
     const register=r&&!v.split&&privateItem?.(r);
     const copyCurrent=enterTrade&&db.permissions.includes("erp_finance_write")&&r?.factor===1&&journalCopyBook?.(r);
     const manual=manualPrintRows(source,r);
+    const allocations=settlementPrintRows(currentList,r);
     const bothBooks=r?.party_id&&r.book_id;
     const target=tradeTarget(r,entries,source);
     const origin=returnSource(r,entries,source);
@@ -7850,6 +7867,7 @@ export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,
       ${r&&history?'<button id="dayHistory">전표 이력</button>':""}
       ${historyItem(r)?'<button id="dayItemHistory" aria-keyshortcuts="F8" aria-haspopup="dialog">품목 거래내역 (F8)</button>':""}
       ${r?'<button id="daySingle">'+(voucher?"선택 품목 출력":currentList.displayLines?"선택 배정 출력":"해당전표 출력")+'</button>':""}
+      ${allocations.length?'<button id="daySettlementPrint">결제 전체 출력 ('+allocations.length+'건)</button>':""}
       ${manual.length?'<button id="dayManualItems">'+(voucher?"전표 전체 출력":"함께 입력한 품목 "+manual.length+"건")+'</button>':""}
       ${r?`<button id="sourceEntry">${bothBooks||target?"거래처원장":"원전표 보기"}</button>`:""}
       ${bothBooks?`<button type="button" id="dayCashEntry" title="${esc(r.book||"입출금 장부")}에서 선택 전표 보기">입출금 장부</button>`:""}
@@ -7966,6 +7984,8 @@ export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,
       openItemHistory(line);
     };
     if(r)$("daySingle").onclick=()=>journalPrint(db,[r],r,{from:r.effective_on,to:r.effective_on,currentOnly:true});
+    if(allocations.length)$("daySettlementPrint").onclick=()=>journalPrint(db,allocations,r,
+      {from:r.effective_on,to:r.effective_on,settlement:true});
     if(manual.length)$("dayManualItems").onclick=()=>journalPrint(db,manual,r,
       {from:r.trade_date,to:r.trade_date,manual:true});
     if(canSettle)$("daySettle").onclick=()=>startTrade("voucherSettle",r.id);

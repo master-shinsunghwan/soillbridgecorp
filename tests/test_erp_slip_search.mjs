@@ -4525,7 +4525,7 @@ import {paymentBookOptions,paymentBookIssue,paymentBookReset,plannedBookLookup} 
   assert.equal(plannedTrade(null),false);
   console.log("PASS settlement book availability and single planned trade eligibility");
 }
-import {slipLineTable,slipQuantities,slipColumns,slipPrintTitle,slipWindowDetail,singlePrintItem,itemSearchOptions,slipLimitKey,slipSelection,resumeSlip,slipPeriodError,manualPrintRows,statementVoucherRows,voucherDetails,voucherNumber,printedVoucherNumber,
+import {slipLineTable,slipQuantities,slipColumns,slipPrintTitle,slipWindowDetail,singlePrintItem,itemSearchOptions,slipLimitKey,slipSelection,resumeSlip,slipPeriodError,manualPrintRows,settlementPrintRows,statementVoucherRows,voucherDetails,voucherNumber,printedVoucherNumber,
   voucherListRows,rowLines,rowContains,journalCounterpart,listMemo} from "../static/erp/desktop.js";
 {
   const a={id:"a",manual_group:"a",manual_count:2,voucher_ref:"S-10",reference:"S-10",party_id:"s",
@@ -4586,6 +4586,12 @@ import {slipLineTable,slipQuantities,slipColumns,slipPrintTitle,slipWindowDetail
   const second={...first,id:"r2",target_id:"b",serial:26,settlement_count:null,gross:1650,cash:1650,ar:-1650,book_balance:"5610"};
   const [cash]=voucherListRows([second,first],true);
   assert.deepEqual([cash.cash,cash.ar,cash.book_balance],[5610,-5610,"5610"]);
+  assert.deepEqual(settlementPrintRows(cash,second),[first,second]);
+  assert.deepEqual(settlementPrintRows(cash,{...second}),[]);
+  assert.deepEqual(settlementPrintRows(second,second),[]);
+  for(const change of [{party_id:"other"},{factor:-1},{balju_order:"SO-2"},{booking_batch:"batch"},{target_id:"b"}])
+    assert.deepEqual(settlementPrintRows({displayLines:[{...first,...change},second]},second),[]);
+  console.log("PASS settlement print only expands validated visible allocations");
   for(const invalid of [{target_id:"a"},{book_id:"other"},{bank_ref:"BANK"},{receipt_group:"g"},{kind:"payment"}])
     assert.equal(voucherListRows([first,{...second,...invalid}]).length,2);
   assert.equal(voucherListRows([{...first,settlement_count:3},second]).length,2);
