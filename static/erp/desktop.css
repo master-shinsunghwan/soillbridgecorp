@@ -2358,6 +2358,7 @@ label.orderMemo{grid-column:1/-1;min-width:0}
 #tradePreview.journalPrint select{width:auto;max-width:220px}
 #tradePreview.journalPrint :is(.voucherFilter,.itemSideFilter){display:flex;flex-wrap:wrap;gap:6px 12px;grid-column:1/-1;min-width:0;border:1px solid var(--control);padding:6px 8px;margin:0}
 #tradePreview.journalPrint :is(.voucherFilter,.itemSideFilter) legend{color:var(--muted);font-size:12px;padding:0 4px}
+#tradePreview.journalPrint [data-request-note]{grid-column:1/-1;flex-basis:100%;white-space:normal;overflow-wrap:anywhere;color:var(--clay)}
 #tradePreview.journalPrint .buttons [hidden]{display:none}
 #tradePreview.journalPrint :is(h2,p){margin:0 0 10px}
 #tradePreview.journalPrint section>p:has([data-current-context]){overflow-wrap:anywhere}

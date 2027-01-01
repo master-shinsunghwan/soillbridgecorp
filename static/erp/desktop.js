@@ -4879,6 +4879,9 @@ export function cashPrintRows(rows,from,to){
   return rows.filter(row=>(!from||row.effective_on>=from)&&(!to||row.effective_on<=to));
 }
 
+// Page-local only. The browser does not report whether printing succeeded.
+const singlePrintRequests=new Map();
+
 export function journalPrint(db,rows,current,{cash=false,cashPeriod=null,cashSearch=false,checked=new Set(),from,to,currentOnly=false,arrangeNow=false,manual=false,settlement=false}={}){
   if(!db.finance||!rows.length||document.querySelector("dialog[open]"))return;
   const modal=document.createElement("dialog"),profiles=new Map((db.itemProfiles||[]).map(p=>[p.code,p]));
@@ -4934,6 +4937,7 @@ export function journalPrint(db,rows,current,{cash=false,cashPeriod=null,cashSea
     <label><input name="total" type="checkbox" checked>소계함</label>
     ${cash?"":'<button type="button" data-arrange>출력순서 변경</button><button type="button" data-reset-order disabled>순서 초기화</button>'}
     <button type="button" data-xlsx>엑셀 출력</button><small data-sheet-status role="status"></small>
+    ${currentOnly?'<small hidden data-request-note role="status"></small>':""}
     <button type="button" data-close>닫기</button><button type="submit" class="primary">인쇄</button>
     </form><div class="sheets"></div>`;
   const form=modal.querySelector("form"),sheets=modal.querySelector(".sheets"),f=form.elements;
@@ -5136,7 +5140,26 @@ export function journalPrint(db,rows,current,{cash=false,cashPeriod=null,cashSea
     if(["scope","kind","order","voucher","itemSide","layout","excludeNoProof"].includes(e.target.name))resetOrder();
     else if(e.target.name!=="categoryMode")draw();
   };
-  form.onsubmit=e=>{e.preventDefault();if(!print.disabled)window.print();};
+  const requestKey=currentOnly&&db.actor!=null&&current?.id&&rows.length===1&&rows[0]===current?
+    JSON.stringify([db.actor,current.id,current.factor,current.effective_on]):null;
+  function showRequest(record){
+    if(!record)return;
+    const note=form.querySelector("[data-request-note]");
+    note.textContent="이 화면에서 선택 행 인쇄 요청 "+fmt(record.count)+"회 · 최근 "+record.time+" (한국 시간) · 완료 여부 미확인";
+    note.hidden=false;
+  }
+  if(requestKey)showRequest(singlePrintRequests.get(requestKey));
+  form.onsubmit=e=>{
+    e.preventDefault();
+    if(print.disabled)return;
+    const time=new Date();
+    window.print();
+    if(!requestKey)return;
+    const record={count:(singlePrintRequests.get(requestKey)?.count??0)+1,
+      time:time.toLocaleString("ko-KR",{timeZone:"Asia/Seoul"})};
+    singlePrintRequests.set(requestKey,record);
+    showRequest(record);
+  };
   form.querySelector("[data-close]").onclick=()=>modal.close();
   modal.onclose=()=>modal.remove();
   document.body.append(modal);
