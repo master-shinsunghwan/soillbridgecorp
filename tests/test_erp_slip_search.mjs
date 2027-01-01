@@ -4446,7 +4446,7 @@ import {paymentBookOptions,paymentBookIssue,paymentBookReset,plannedBookLookup} 
   assert.equal(plannedTrade(null),false);
   console.log("PASS settlement book availability and single planned trade eligibility");
 }
-import {slipLineTable,slipQuantities,slipColumns,slipPrintTitle,slipWindowDetail,singlePrintItem,itemSearchOptions,slipLimitKey,slipSelection,slipPeriodError,manualPrintRows,statementVoucherRows,voucherDetails,voucherNumber,printedVoucherNumber,
+import {slipLineTable,slipQuantities,slipColumns,slipPrintTitle,slipWindowDetail,singlePrintItem,itemSearchOptions,slipLimitKey,slipSelection,resumeSlip,slipPeriodError,manualPrintRows,statementVoucherRows,voucherDetails,voucherNumber,printedVoucherNumber,
   voucherListRows,rowLines,rowContains,journalCounterpart,listMemo} from "../static/erp/desktop.js";
 {
   const a={id:"a",manual_group:"a",manual_count:2,voucher_ref:"S-10",reference:"S-10",party_id:"s",
@@ -4743,6 +4743,13 @@ import {slipLineTable,slipQuantities,slipColumns,slipPrintTitle,slipWindowDetail
     assert.deepEqual(slipSelection(selected,"credit",[other,selected]),{index:1});
     assert.equal(slipSelection(selected,"",[other]).index,-1);
     assert.deepEqual(slipSelection(selected,"",[selected,other]),{index:0});
+  }
+  const recent={...original,id:72};
+  const retained=resumeSlip([recent,original,reversal],{id:71,factor:-1});
+  assert.equal(slipSelection(retained,"",[recent]).reason,"limit");
+  assert.equal(slipSelection(retained,"",[recent,original,reversal]).index,2);
+  for(const rows of [[recent,original],[recent,reversal,{...reversal}]]){
+    assert.deepEqual(slipSelection(resumeSlip(rows,reversal),"",rows),{index:-1,reason:"missing"});
   }
   console.log("PASS same-number settlement and reversal remain distinct when filtering and restoring rows");
 }

@@ -2332,7 +2332,15 @@ export function slipPeriodError(from,to,priceThrough=""){
 }
 
 // A direction can hide the current voucher across several redraws, even with no rows.
+const missingSlip=Symbol("missing signed slip");
+export function resumeSlip(index,{id,factor}){
+  // Keep the signed entry from the full current index when newer rows push it out of view.
+  const matches=index.filter(row=>row.id===id&&row.factor===factor);
+  return matches.length===1?matches[0]:missingSlip;
+}
+
 export function slipSelection(entry,direction,shown){
+  if(entry===missingSlip)return {index:-1,reason:"missing"};
   const index=shown.indexOf(entry);
   if(!entry||index>=0)return {index};
   if(!slipDirectionMatches(entry,direction))return {index,reason:"direction"};
@@ -3277,7 +3285,8 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
     }else if(reason){
       highlight(null);
       retainedEntry=entry;
-      summary.append(reason==="direction"?" · 선택한 전표가 현재 입출구분에 없습니다. 입출구분을 바꾸거나 다른 전표를 선택하세요.":
+      summary.append(reason==="missing"?" · 기존 전표를 찾을 수 없습니다. 다시 선택하세요.":
+        reason==="direction"?" · 선택한 전표가 현재 입출구분에 없습니다. 입출구분을 바꾸거나 다른 전표를 선택하세요.":
         !found.includes(entry)?" · 선택한 전표가 현재 검색 조건에 없습니다. 조건을 바꾸거나 다른 전표를 선택하세요.":
         " · 선택한 전표가 표시 범위를 벗어났습니다. 자료 수를 늘리거나 다시 선택하세요.");
     }
@@ -3443,6 +3452,7 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
     if(resume?.sort)displayOrders.set(mode,resume.sort);
     if(resume?.sku)pickedProduct=db.finance.products.find(p=>p.id===resume.sku&&p.code===resume.query.code);
   }
+  let resumedMatches;
   if(resume){
     const {query,open}=resume;
     for(const field of form.elements){
@@ -3451,21 +3461,24 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
       else if(Object.hasOwn(query,field.name))field.value=query[field.name];
     }
     limitMode();
-    draw();
+    resumedMatches=draw();
     stats.open=open;
   }else if(!tabbed)draw();
   modal.showModal();
   if(resume){
     // A refresh can reorder or remove the original posting. Never fall back to a different slip.
-    const {id,factor}=resume;
-    const hits=shown.filter(r=>r.id===id&&r.factor===factor);
-    if(hits.length===1){
-      const hit=out.querySelector(`[data-hit="${shown.indexOf(hits[0])}"]`);
+    const entry=resumeSlip(index,resume);
+    const position=shown.indexOf(entry);
+    if(position>=0){
+      const hit=out.querySelector(`[data-hit="${position}"]`);
       highlight(hit);
       focusHit(hit);
     }else{
       highlight(null);
-      summary.append(" · 기존 전표를 찾을 수 없습니다. 다시 선택하세요.");
+      retainedEntry=entry;
+      summary.append(resumedMatches?.includes(entry)?
+        " · 기존 전표가 표시 범위에 없습니다. 자료 수를 늘리거나 다시 선택하세요.":
+        " · 현재 검색 조건에서 기존 전표를 찾을 수 없습니다. 다시 선택하세요.");
       firstField.focus();
     }
     return;
