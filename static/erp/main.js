@@ -154,11 +154,37 @@ function offerMovementReturn(){
   };
   search.after(back);
 }
+function movementSlipScopeError(resume,source,party,code){
+  if(source.moveParty&&!party)return "거래처";
+  if(source.exactStock&&!code)return "품목";
+  if(!resume)return "";
+  // Only a bound counterparty is exact. A manually edited book term remains a partial search.
+  if(resume.party&&(resume.party.id!==party?.id||resume.party.code!==party.code||
+     resume.party.side!==party.trade_side))return "거래처";
+  const term=resume.query.code?.trim().toLowerCase();
+  if(term){
+    const matches=db.finance.products.filter(p=>p.code?.trim().toLowerCase()===term);
+    if(matches.length!==1||matches[0].id!==resume.skuId)return "품목";
+    if(resume.stockId&&(resume.stockId!==source.exactStock||code.trim().toLowerCase()!==term))return "품목";
+  }
+  return "";
+}
 function openMovementSlips(resume=null){
   const source=view(),actor=db.actor;
   const party=db.parties.find(p=>p.id===source.moveParty);
   const code=stockById.get(source.exactStock)?.code||"";
+  const changed=movementSlipScopeError(resume,source,party,code);
+  if(changed){
+    $("notice").classList.remove("success");
+    $("notice").textContent=changed+" 정보가 변경되었거나 코드를 구분할 수 없습니다. 수불부에서 다시 선택하세요.";
+    return;
+  }
   slipSearch(db,(row,target,selection)=>{
+    const {book,code:skuCode}=selection.query;
+    const bound=party&&book?.trim()&&book.trim().toLowerCase()===party.code.trim().toLowerCase();
+    selection.party=bound?{id:party.id,code:party.code,side:party.trade_side}:null;
+    selection.skuId=row.sku_id;
+    selection.stockId=code&&skuCode?.trim().toLowerCase()===code.trim().toLowerCase()?source.exactStock:null;
     go(target??(row.book_id&&!row.party_id?"cash":"ledger"));
     ledger.focusEntry(row.id,row.factor,{fromSearch:true});
     movementReturn={source,actor,destination:view(),resume:selection};
