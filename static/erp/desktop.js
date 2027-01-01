@@ -5085,6 +5085,9 @@ function openDateSearch(v,counts,selectedDate,message,formatCount,empty,apply){
     <div class="pickerFields">
       <label>시작일<input name="start" type="date"></label><label>종료일<input name="end" type="date"></label>
     </div>
+    <div class="buttons" role="group" aria-label="입력 기간 이동">
+      <button type="button" data-shift="-1" disabled>기간 하루 전</button>
+      <button type="button" data-shift="1" disabled>기간 하루 뒤</button></div>
     <div class="buttons"><button type="button" data-period="yesterday">어제</button><button type="button" data-period="today">오늘</button>
       <button type="button" data-period="tomorrow">내일</button><button type="button" data-period="last">지난달</button>
       <button type="button" data-period="month">이번 달</button><button type="button" data-period="all">전체 기간</button></div>
@@ -5140,6 +5143,27 @@ function openDateSearch(v,counts,selectedDate,message,formatCount,empty,apply){
   }
   const hint=modal.querySelector("[role=status]");
   const instruction=hint.textContent;
+  const shifts=form.querySelectorAll("[data-shift]");
+  function updateShifts(){
+    const start=f.start.value,end=f.end.value;
+    for(const button of shifts){
+      button.disabled=start.length!==10||end.length!==10||start>end||
+        (button.dataset.shift==="-1"?start==="0001-01-01":end==="9999-12-31");
+    }
+  }
+  for(const button of shifts)button.onclick=()=>{
+    if(button.disabled)return;
+    const offset=Number(button.dataset.shift);
+    for(const input of [f.start,f.end]){
+      const date=input.valueAsDate;
+      date.setUTCDate(date.getUTCDate()+offset);
+      input.valueAsDate=date;
+    }
+    // Both endpoints must be updated before recalculating nearby trade dates.
+    form.dispatchEvent(new Event("input"));
+  };
+  form.addEventListener("input",updateShifts);
+  updateShifts();
   form.addEventListener("input",()=>{
     if(f.end.hasAttribute("aria-invalid")){
       f.end.removeAttribute("aria-invalid");
