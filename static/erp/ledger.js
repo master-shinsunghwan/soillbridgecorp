@@ -19026,6 +19026,7 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,{i
     if(reviewError&&$("moneyError").textContent===reviewError)$("moneyError").textContent="";
     reviewError="";
     single.parentElement.hidden=!multi;
+    if((!multi||single.checked)&&$("moneyError").textContent===splitContinueWarning)$("moneyError").textContent="";
     closeShortcut?.(multi||combined);
     clear.hidden=!canClearItems();
     sort.hidden=!multi;
@@ -19629,8 +19630,9 @@ function bindDraftReference(form,actor,continued,entries,reviewSide){
     }
   };
 }
+const splitContinueWarning="분리 저장에서는 연속 입력을 할 수 없습니다. 연속 입력하려면 ‘한 전표로 저장’을 선택하세요.";
 export function slipSaveKeys(multiple,oneVoucher){
-  const save=multiple?"전체 초안 저장":"한 건 저장";
+  const save=multiple?(oneVoucher?"전체 초안 저장":"품목별 분리 저장 · 연속 입력 불가"):"한 건 저장";
   const more=multiple?(oneVoucher?"　·　Ctrl+Alt+Enter 연속 저장":""):"　·　Alt+Enter 연속 저장 (Ctrl+Alt+Enter도 가능)";
   return "Shift+Enter 저장 버튼으로 이동　·　Ctrl+Enter "+save+more;
 }
@@ -25954,7 +25956,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
             form.inert||form.querySelector("[data-price-checking],[data-memo-number][aria-busy]")||
             document.querySelector("dialog[open]:not(#moneyDialog)"))return;
         if(again&&!form.querySelector("[data-continue-entry]:enabled")){
-          $("moneyError").textContent="분리 저장에서는 연속 입력을 할 수 없습니다. 품목별 초안 저장을 선택하세요.";
+          $("moneyError").textContent=splitContinueWarning;
           return;
         }
         return submitDraft(save,again);
@@ -26227,7 +26229,12 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     if(action==="focus")return save.focus();
     if(action==="continue"){
       const repeat=form.querySelector("[data-continue-entry]:enabled");
-      if(!repeat||repeat.hasAttribute("data-repeat-voucher")&&!e.ctrlKey)return;
+      if(!repeat){
+        if(form.querySelector("[data-continue-entry]:disabled")&&form.querySelector("#manualVoucher:not(:checked)"))
+          $("moneyError").textContent=splitContinueWarning;
+        return;
+      }
+      if(repeat.hasAttribute("data-repeat-voucher")&&!e.ctrlKey)return;
     }
     submitDraft(save,action==="continue");
   };

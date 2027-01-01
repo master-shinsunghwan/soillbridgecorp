@@ -6976,6 +6976,7 @@ assert.match(slipSaveKeys(false,false),/Shift\+Enter 저장 버튼으로 이동.
 assert.match(slipSaveKeys(false,false),/Alt\+Enter 연속 저장.*Ctrl\+Alt\+Enter/);
 assert.match(slipSaveKeys(true,true),/전체 초안 저장.*Ctrl\+Alt\+Enter 연속 저장/);
 assert.doesNotMatch(slipSaveKeys(true,false),/연속 저장/);
+assert.match(slipSaveKeys(true,false),/Ctrl\+Enter 품목별 분리 저장 · 연속 입력 불가/);
 {
   const label=(amount,tax)=>{
     const {total,vat}=compareDraftAmounts(amount,[{qty:"2",price:"1000",tax:"200"}],tax);
