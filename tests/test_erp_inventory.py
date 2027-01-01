@@ -684,6 +684,60 @@ class Inventory(unittest.TestCase):
         self.assertIn("미배정 12개",reversed_history["events"][2]["detail"])
         self.assertEqual(stock,history())
 
+    def test_initial_order_category_retire_race(self):
+        with erp.connect() as db:
+            code = erp.snapshot(db, ["erp_view", "erp_manage"])["orderCategories"]["nextCode"]
+        self.write("order_category", code=code, revision=0, name=self.code, memo="", retire=False)
+        gate = threading.Barrier(2)
+
+        def compete(reserving):
+            gate.wait(timeout=10)
+            try:
+                if reserving:
+                    self.write("reserve", stock=self.stock, party=self.part, line=self.code,
+                               qty=1, note="신규", initialCategory=code, initialRevision=1)
+                else:
+                    self.write("order_category", code=code, revision=1, name=self.code, memo="", retire=True)
+                return True
+            except erp.Invalid:
+                return False
+
+        with ThreadPoolExecutor(2) as pool:
+            reserved, retired = pool.map(compete, (True, False))
+        self.assertNotEqual(reserved, retired)
+        state = self.state()
+        self.assertEqual(any(r["code"] == code for r in state["orderCategories"]["rows"]), reserved)
+        self.assertEqual([r["order_category"] for r in state["orders"] if r["line_ref"] == self.code],
+                         [code] if reserved else [])
+        self.quantity(100, 0, int(reserved), 100-int(reserved))
+
+    def test_initial_order_category(self):
+        import workhub_stock
+        with erp.connect() as db:
+            code = erp.snapshot(db, ["erp_view", "erp_manage"])["orderCategories"]["nextCode"]
+        self.write("order_category", code=code, revision=0, name=self.code, memo="내부", retire=False)
+        data = dict(stock=self.stock, party=self.part, qty=2, line=self.code, note="수기",
+                    initialCategory=code, initialRevision=1)
+        for operation in ("reserve", "reserve_components"):
+            with self.assertRaisesRegex(erp.Invalid, "수기 예약"), erp.connect() as db:
+                erp.mutate(db, 1, dict(data, op=operation, request=str(uuid4())), source_order="MOA-1")
+        for bad in (dict(initialCategory=True), dict(initialRevision=0), dict(initialCategory=None)):
+            with self.assertRaises(erp.Invalid):
+                self.write("reserve", **dict(data, **bad))
+        self.quantity(100,0,0,100)
+        key = str(uuid4())
+        self.write("reserve", request=key, **data)
+        self.write("order_category", code=code, revision=1, name=self.code+"-new", memo="", retire=False)
+        with self.assertRaisesRegex(erp.Invalid, "주문분류 목록"):
+            self.write("reserve", **dict(data, line=self.code+"-stale"))
+        self.assertTrue(self.write("reserve", request=key, **data)["duplicate"])
+        self.quantity(100,0,2,98)
+        row = next(r for r in self.state()["orders"] if r["line_ref"] == self.code)
+        self.assertEqual(row["order_category"], code)
+        with erp.connect() as db:
+            events = workhub_stock.order_history(db, dict(order=str(row["id"])))["events"]
+            self.assertEqual([e["label"] for e in events if e["kind"]=="category"], ["주문분류 지정"])
+
     def test_assign_order_category(self):
         with erp.connect() as db:
             code = erp.snapshot(db, ["erp_view", "erp_manage"])["orderCategories"]["nextCode"]
@@ -1007,11 +1061,20 @@ class Inventory(unittest.TestCase):
             with self.assertRaises(erp.Invalid):
                 self.write("reserve_components",**dict(order,**changed))
         key = str(uuid4())
+        with erp.connect() as db:
+            category = erp.snapshot(db, ["erp_view", "erp_manage"])["orderCategories"]["nextCode"]
+        self.write("order_category", code=category, revision=0, name=self.code, memo="", retire=False)
+        order.update(initialCategory=category, initialRevision=1)
+        with self.assertRaises(erp.Invalid):
+            self.write("reserve_components", **dict(order, initialRevision=2))
+        self.quantity(100,0,0,100)
         self.assertEqual(self.write("reserve_components",request=key,**order)["count"],2)
         self.assertTrue(self.write("reserve_components",request=key,**order)["duplicate"])
         self.quantity(100,0,8,92)
         state = self.state()
         rows = {r["line_ref"]:r for r in state["orders"] if str(r["party_id"])==party}
+        self.assertEqual({r["order_category"] for r in rows.values()}, {category})
+        self.assertEqual(len({r["category_version"] for r in rows.values()}), 1)
         self.assertEqual({k:v["remaining"] for k,v in rows.items()},{self.code:8,self.code+"#2":12})
         self.assertFalse(any(str(r["stock_id"])==parent for r in state["moves"]))
         ref = dict(stock=self.stock,order=str(rows[self.code]["id"]))

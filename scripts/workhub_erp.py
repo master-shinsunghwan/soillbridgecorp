@@ -251,6 +251,10 @@ def mutate(db, actor, data, staff=None, *, source_order=None, stock_allowed=True
         if (op not in ("draft", "voucher_settlement") or not isinstance(note, str) or len(note) > 1000
                 or any(ord(c) < 32 and c != "\n" for c in note)):
             raise Invalid("전표 참고사항은 줄바꿈을 포함해 1,000자 이내로 입력하세요.")
+    classifying = "initialCategory" in data or "initialRevision" in data
+    if classifying and (op not in ("reserve", "reserve_components") or source_order is not None
+                        or component_parent is not None or component_holds is not None):
+        raise Invalid("주문분류는 수기 예약에서만 지정하세요.")
     if op == "order_memo" and "orderMemo" not in data:
         raise Invalid("수주 비고를 확인하세요.")
     if "orderMemo" in data:
@@ -294,7 +298,7 @@ def mutate(db, actor, data, staff=None, *, source_order=None, stock_allowed=True
     if op in ("item_category", "item_profile"):
         # Serialize category retirement with assignment, including updates from older clients.
         db.execute("SELECT pg_advisory_xact_lock(14001, 3)")
-    if op in ("order_category", "assign_order_category"):
+    if classifying or op in ("order_category", "assign_order_category"):
         db.execute("SELECT pg_advisory_xact_lock(14001, 19)")
     if op == "book_profile":
         db.execute("SELECT pg_advisory_xact_lock(14001, 4)")
@@ -340,8 +344,11 @@ def mutate(db, actor, data, staff=None, *, source_order=None, stock_allowed=True
         return workhub_stock.fulfil_components(db, actor, uid, data)
     if op in ("component_recipe", "reserve_components"):
         import workhub_stock
-        return workhub_stock.handle_components(db, actor, uid, data, source_order=source_order,
+        result = workhub_stock.handle_components(db, actor, uid, data, source_order=source_order,
                                                component_holds=component_holds)
+        if classifying:
+            workhub_stock.initial_category(db, actor, uid, data)
+        return result
     if op in ("item_category", "order_category"):
         from workhub_ledger import validate_item_category
         validate_item_category(db, uid, data, orders=op == "order_category")
@@ -545,6 +552,8 @@ def mutate(db, actor, data, staff=None, *, source_order=None, stock_allowed=True
         (action_id,stock_id,party_id,hold_id,reservation_id,quantity,delta,blocked_delta,note)
         VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s)""",
         (uid, stock, party, hold, order, q, delta, blocked, note))
+    if classifying:
+        workhub_stock.initial_category(db, actor, order, data)
     return {"saved": True}
 
 def _history_actor_names(handler, rights, op, result):

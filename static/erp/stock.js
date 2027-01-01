@@ -627,7 +627,7 @@ export function registeredOrderDay(stamp){
 
 // Due dates remain optional. Only edits of an existing reservation offer its
 // registration date; copies are new orders and never inherit the source date.
-export function bindShippingDay(input,order=null){
+export function bindShippingDay(input,order=null,categories=[]){
   const initial=input.value,registered=registeredOrderDay(order?.created_at);
   const tools=document.createElement("div");
   tools.dataset.dueActions="";
@@ -657,7 +657,28 @@ export function bindShippingDay(input,order=null){
     Object.assign(memo,{name:"orderMemo",rows:2,maxLength:180,placeholder:"줄바꿈 가능 · 수주서에는 표시하지 않습니다."});
     label.append(memo);
     tools.after(label);
+    if(categories.length){
+      const wrapper=document.createElement("label"),select=document.createElement("select");
+      wrapper.textContent="주문분류 (선택)";
+      select.name="initialCategory";
+      select.add(new Option("미지정",""));
+      for(const row of categories){
+        const option=new Option(row.name,String(row.code));
+        option.dataset.revision=row.revision;
+        select.add(option);
+      }
+      wrapper.append(select);
+      label.before(wrapper);
+    }
   }
+}
+
+export function readInitialCategory(root,data){
+  const selected=root.querySelector('[name="initialCategory"]')?.selectedOptions[0];
+  delete data.initialCategory;
+  if(!selected?.value)return;
+  data.initialCategory=Number(selected.value);
+  data.initialRevision=Number(selected.dataset.revision);
 }
 
 export function shippingState(row,today){
@@ -786,7 +807,7 @@ export function copyOrder(db,row,api,refresh,select){
   modal.setAttribute("aria-label","수주 자료복사");
   modal.innerHTML=`<h2>수주 자료복사</h2><form>
     <div data-inputs>
-      <p data-source></p><p>최초 주문 수량을 불러왔습니다. 수주 비고, 기존 홀딩과 출고요망일, 발주모아 연결, 출고·반품·전표 이력은 복사하지 않습니다.</p>
+      <p data-source></p><p>최초 주문 수량을 불러왔습니다. 주문분류와 수주 비고, 기존 홀딩과 출고요망일, 발주모아 연결, 출고·반품·전표 이력은 복사하지 않습니다.</p>
       <label>거래처<select name="party" required><option value="">거래처 선택</option></select></label>
       <label>새 주문행 번호<span><input name="line" required autocomplete="off" placeholder="새 번호 입력">
         <button type="button" data-number>번호 생성</button></span></label>
@@ -810,7 +831,7 @@ export function copyOrder(db,row,api,refresh,select){
     modal.showModal();
     return;
   }
-  bindShippingDay(f.shipBy);
+  bindShippingDay(f.shipBy,null,db.orderCategories?.rows);
   const {kit,product,version,parts,changed,lots}=plan;
   const existing=new Set(db.orders.map(o=>o.line_ref));
   const count=parts.filter(p=>p.now).length;
@@ -865,6 +886,7 @@ export function copyOrder(db,row,api,refresh,select){
     if(save.disabled)return;
     const data={op:kit?"reserve_components":"reserve",actor:db.actor,request,stock:product.id,
       party:f.party.value,qty:f.qty.valueAsNumber,line:f.line.value.trim(),shipBy:f.shipBy.value};
+    readInitialCategory(form,data);
     if(f.orderMemo.value.trim())data.orderMemo=f.orderMemo.value;
     if(kit)Object.assign(data,{version,confirmed:true});
     if(!confirm(`${f.party.selectedOptions[0].text} · ${product.name} ${data.qty}${kit?"세트":product.unit}\n${data.line} 신규 예약으로 판매가능 재고를 줄일까요?`))return;
@@ -917,7 +939,7 @@ export function componentPreview(db,product,api,refresh){
   const save=modal.querySelector("[data-save]"),reserve=modal.querySelector("[data-reserve]");
   const party=modal.querySelector("[data-party]"),line=modal.querySelector("[data-line]");
   const error=modal.querySelector("[role=alert]");
-  if(write)bindShippingDay(modal.querySelector("[data-ship-by]"));
+  if(write)bindShippingDay(modal.querySelector("[data-ship-by]"),null,db.orderCategories?.rows);
   if(write)for(const p of db.parties)if(p.trade_side==="sale")party.add(new Option(p.code+" · "+p.name,p.id));
   for(const item of db.stock){
     if(item.code===product.code||profiles.get(item.code)?.item_type==="세트")continue;
@@ -1015,6 +1037,7 @@ export function componentPreview(db,product,api,refresh){
         const due=modal.querySelector("[data-ship-by]");
         if(!due.reportValidity())return;
         Object.assign(data,{op:"reserve_components",party:party.value,line:line.value.trim(),shipBy:due.value,qty:f.lots.valueAsNumber,confirmed:true});
+        readInitialCategory(modal,data);
         const memo=modal.querySelector("[name=orderMemo]").value;
         if(memo.trim())data.orderMemo=memo;
       }else{

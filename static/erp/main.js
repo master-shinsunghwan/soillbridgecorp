@@ -2,7 +2,7 @@ import {planEditor} from "./receivables.js";
 import * as lucide from "/lucide/dist/esm/lucide.js";
 import {orderInputLimit,checkedInventoryHolds,ledgerUI,setParentVouchers,ledgerEntryShortcut,copySelectedSlips,journalCopyBook,partyInfo,showEntryHistory,discardedPreview,movementTradeDefaults,movementStatementLookup,movementCopySource,movementCopyError,slipMemos,privateSlipAction,warehouseKitCapacity,voucherStockLabels} from "./ledger.js";
 import {alignLedgerSelection,menus,tree,daybook,journalActionKey,focusJournalTree,setPeriod,bindSearchInput,bindColumns,columnRow,matchesColumns,slipSearch,productPrint,productTypeMatch,itemReport,checkedPartyBalances,productAliasIndex,productAliases,productBrandMatch,productCatalogMatch,openBookFavorites,ledgerMatcher,bindLookupSteps} from "./desktop.js";
-import {bindShippingDay,componentPreview,componentFulfilment,orderVouchers,voucherReview,journalVoucherReview,sortVoucherReview,voucherAmounts,shippingState,orderMatches,orderRowSearch,transferRowSearch,orderStatus,orderStateMarkup,orderReturnLimit,reviewedOrderReturn,sortOrderRows,copyOrder,
+import {bindShippingDay,readInitialCategory,componentPreview,componentFulfilment,orderVouchers,voucherReview,journalVoucherReview,sortVoucherReview,voucherAmounts,shippingState,orderMatches,orderRowSearch,transferRowSearch,orderStatus,orderStateMarkup,orderReturnLimit,reviewedOrderReturn,sortOrderRows,copyOrder,
   movementPostingTone,movementPreferences,movementScope,reportMovement,movementPrintRows,movementFields,movementField,movementSortFields,movementSort,isMovementPrice,movementMeasure} from "./stock.js";
 import {rankPreview,gradeSettingsDialog,suggestedGrades,productLeadFields,productColumnOrder,movementItemsDialog,findMovementDate,movementColumnOrder,bindMovementColumns} from "./desktop.js";
 import {stockReport,journalReceipt,journalStatements,statement,statementStatusLookup,compareStatements} from "./reports.js";
@@ -2838,7 +2838,7 @@ function openEntry(op,skuMode){
   }
   $("caption").textContent=skuMode==="copy"?"품목 복사":skuMode==="warehouse"?"창고 추가":operations[op];
   $("fields").innerHTML=html;
-  if(op==="reserve"||op==="order_due")bindShippingDay($("entry").elements.shipBy,op==="order_due"?r:null);
+  if(op==="reserve"||op==="order_due")bindShippingDay($("entry").elements.shipBy,op==="order_due"?r:null,db.orderCategories?.rows);
   $("fields").oninput=op==="sku"||op==="party"?()=>{$("error").textContent="";}:null;
   if(op==="sku"||op==="party"){
     const addingWarehouse=skuMode==="warehouse";
@@ -3249,6 +3249,7 @@ $("entry").onsubmit=async e=>{
   if($("save").disabled)return;
   if(["party","sku"].includes(request.op)&&!checkRegistration())return;
   const data={...request,...Object.fromEntries(new FormData(e.target))};
+  if(data.op==="reserve")readInitialCategory(e.target,data);
   if(data.op==="reserve"&&!data.orderMemo?.trim())delete data.orderMemo;
   if(data.op==="assign_order_category"){
     if(data.code){

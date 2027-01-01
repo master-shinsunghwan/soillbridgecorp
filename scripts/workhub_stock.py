@@ -177,8 +177,28 @@ def _manual_order(db, data):
     return current
 
 
-def assign_order_category(db, uid, data):
+def initial_category(db, actor, anchor, data):
+    # The reservation owns retries and holds the category lock until both records commit.
+    from uuid import uuid4
+    from psycopg.types.json import Jsonb
+    code, revision = data.get("initialCategory"), data.get("initialRevision")
+    _check_category(db, code, revision)
+    key = uuid4()
+    payload = dict(op="assign_order_category", request=str(key), anchor=str(anchor),
+                   code=code, revision=revision, version="", reservation=data["request"])
+    db.execute("INSERT INTO erp.action(id,actor,operation,payload) VALUES (%s,%s,%s,%s)",
+               (key, actor, payload["op"], Jsonb(payload)))
+
+
+def _check_category(db, code, revision):
     from workhub_ledger import item_categories
+    if type(code) is not int or type(revision) is not int or not any(
+            row["code"] == code and row["revision"] == revision
+            for row in item_categories(db, orders=True)["rows"]):
+        raise Invalid("주문분류 목록을 다시 확인하세요.")
+
+
+def assign_order_category(db, uid, data):
     current = _manual_order(db, data)
     last = db.execute("""SELECT id,(payload->>'code')::int AS code FROM erp.action
         WHERE operation='assign_order_category' AND payload->>'anchor'=%s AND id<>%s
@@ -189,10 +209,8 @@ def assign_order_category(db, uid, data):
     if code is None:
         if data.get("clear") is not True:
             raise Invalid("주문분류 해제를 확인하세요.")
-    elif type(code) is not int or type(revision) is not int or not any(
-            row["code"] == code and row["revision"] == revision
-            for row in item_categories(db, orders=True)["rows"]):
-        raise Invalid("주문분류 목록을 다시 확인하세요.")
+    else:
+        _check_category(db, code, revision)
     if code == (last["code"] if last else None):
         raise Invalid("변경할 주문분류를 선택하세요.")
     return {"saved": True}
