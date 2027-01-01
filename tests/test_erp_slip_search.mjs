@@ -2270,6 +2270,16 @@ import {returnPostingIssue,quickHistoryItem,quickHistoryItemLabel,quickItemBreak
     quantity:3,price:2961,tax:897,gross:9780,payment_plan:data.paymentPlan};
   const match=(...entries)=>quickRevisionMatch(entries,{data,adjusted:897,gross:9780});
   assert.equal(match(row),row);
+  const primary={category:"A",name:"영업",kind:"memo"},extra={category:"B",name:"정기",kind:"budget"};
+  const categories=[{...primary,id:"A2",revision:2,retired:false},{...extra,id:"B1",revision:1,retired:false}];
+  const assigned={...row,quick_category_version:["A2","B1"],slip_category:primary,slip_categories:[primary,extra]};
+  const verify=(entry,slipCategories)=>quickRevisionMatch([entry],{data:{...data,slipCategory:["A2","B1"]},
+    adjusted:897,gross:9780},{slipCategories});
+  assert.equal(verify(assigned,categories),assigned);
+  assert.equal(verify(assigned),undefined);
+  assert.equal(verify(assigned,[categories[0]]),undefined);
+  assert.equal(verify({...assigned,slip_categories:[primary,{...extra,name:"변경"}]},categories),undefined);
+  assert.equal(verify(assigned,[categories[0],{...categories[1],retired:true}]),undefined);
   assert.equal(match(row,{id:"old",state:"discarded"}),row);
   assert.equal(match(row,{id:"old",state:"draft"}),undefined);
   assert.equal(match(row,{...row,id:data.request}),undefined);

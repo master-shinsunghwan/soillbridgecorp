@@ -5053,7 +5053,7 @@ export function quickRevisionData(row,values,actor,request,exempt=false,today=ks
 
 // A successful write acknowledgement alone cannot prove that a subsequent
 // snapshot contains the replacement or that it retired the original.
-export function quickRevisionMatch(entries,{data,adjusted,gross}){
+export function quickRevisionMatch(entries,{data,adjusted,gross},finance){
   if(!Array.isArray(entries)||!data.request||!data.replacesQuick)return;
   const sameId=(id,key)=>id===key||typeof id==="string"&&/^[\da-f]{32}$/.test(key)&&
     /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/.test(id)&&id.replaceAll("-","")===key;
@@ -5070,10 +5070,16 @@ export function quickRevisionMatch(entries,{data,adjusted,gross}){
         (row.no_proof??null)!==(data.noProof??null)||(row.proof_basis??null)!==(data.proofBasis??null)||
         (row.slip_note??null)!==(data.slipNote??null)||(row.item_note??null)!==(data.itemNote??null)||
         (row.slip_priority??null)!==(data.slipPriority??null)||
-        JSON.stringify(row.quick_category_version??null)!==JSON.stringify(data.slipCategory??null))return;
+        JSON.stringify(row.quick_category_version??null)!==JSON.stringify(data.slipCategory??null)||
+        !savedCategoriesMatch(row,finance))return;
     saved=row;
   }
   return saved;
+}
+
+// A version ID alone cannot verify the labels returned for a saved slip.
+function savedCategoriesMatch(row,finance){
+  return row.quick_category_version==null||!!finance&&quickCategoriesMatch(row,quickCategoryVersions(finance));
 }
 
 // A draft is absent from posted balances. Apply the proposed total once,
@@ -6344,7 +6350,7 @@ function quickHistory(db,day,onSaved,api,report,inputDay,drafts,onReport){
       if(issue)return false;
       const entries=snapshot.finance.entries;
       if(revision){
-        replacement=quickRevisionMatch(entries,revision);
+        replacement=quickRevisionMatch(entries,revision,snapshot.finance);
         if(!replacement)issue="수정 초안과 이전 초안을 대조하지 못했습니다. 다시 입력하지 말고 재조회하세요.";
       }
       if(discard&&entries.some(row=>row.id===discard&&row.state!=="discarded"))
@@ -19577,7 +19583,7 @@ export function cashEntryResult(snapshot,data,fast=false){
   if(!data.request||!data.actor||!data.book||(fast?!data.favoriteOrigin:!data.quickEntry)||snapshot?.actor!==data.actor||
       !["income","expense"].includes(data.kind)||!uniqueEntryIds(entries))return unknown;
   const row=entries.find(entry=>entry.id===data.request);
-  if(!row||!quickRevisionField(row,data.actor)||row.kind!==data.kind||row.book_id!==data.book||
+  if(!row||!quickRevisionField(row,data.actor)||!savedCategoriesMatch(row,snapshot.finance)||row.kind!==data.kind||row.book_id!==data.book||
       row.trade_date!==data.date||(data.autoReference?fast||data.reference!==""||!/^SB-\d{8,}$/.test(row.reference):row.reference!==data.reference?.trim())||row.memo!==data.memo?.trim()||
       !!row.quick_favorite!==!!data.favoriteOrigin||(row.copy_origin_id??null)!==(data.favoriteOrigin??null)||row.quantity!==1||
       row.price!==data.price||row.tax!==0||row.gross!==data.price||row.party_id||row.sku_id)return unknown;
