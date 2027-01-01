@@ -26738,6 +26738,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     const checkTerms=checkDraftTerms?.(data);
     if(repeat)repeat.disabled=true;
     const isDraft=["draft","voucher_settlement"].includes(data.op);
+    let journalWatch;
     writing=$("moneySubmit").disabled=$("moneyClose").disabled=true;
     const unlock=isDraft||decisionLabels[data.op]?lockDraftEditor($("moneyFields"),$("moneySubmit"),$("moneyContinue")):null;
     try{
@@ -26779,6 +26780,16 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         if(selectedMemo?.error&&dialog.open&&$("moneyError").textContent===selectedMemo.error)form.elements.memo.focus();
       }
       dialog.close();
+      // Refresh can finish after the user has returned to the journal or started a search.
+      // Keep verifying the saved draft, but don't take over their new selection.
+      if(isDraft&&savedView.journalEntry){
+        journalWatch=new AbortController();
+        const stay=e=>{
+          if(e.isTrusted&&!e.repeat)journalWatch.abort();
+        };
+        for(const type of ["pointerdown","click","keydown","input"])
+          document.addEventListener(type,stay,{capture:true,signal:journalWatch.signal});
+      }
       const next=data.dueDecision==="register"?"거래 확정 및 일정 등록 완료 · 실제 입출금은 별도로 처리하세요.":
         data.dueDecision==="skip"?"거래 확정 완료 · 일정 제외":
         data.duePlan?"초안 저장 완료 · 거래 확정 시 수금·지급 예정 등록 여부를 선택하세요.":
@@ -26832,6 +26843,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       if(refreshed&&view===savedView&&savedView.journalEntry&&isDraft){
         delete savedView.journalEntry;
         delete savedView.journalDay;
+        if(journalWatch?.signal.aborted||document.querySelector("dialog[open]"))return;
         const priorTab=showJournalDraft(mode,savedView);
         // Keep a filtered ledger visit recoverable when a journal draft replaces its tab.
         if(priorTab&&view===savedView&&selected?.id===data.request&&
@@ -26940,6 +26952,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       }
     }
     finally{
+      journalWatch?.abort();
       if(repeat)repeat.disabled=!!data.extraItems&&!data.oneVoucher;
       writing=$("moneyClose").disabled=false;
       $("moneySubmit").disabled=$("moneySubmit").hidden||!!form.querySelector("[data-credit-reload][data-stale]");

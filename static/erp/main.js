@@ -2950,7 +2950,15 @@ async function refresh(message="",resultMode,acceptSnapshot){
       setupShortcuts();
       return go(labels.journal&&!mobile.matches?"journal":Object.keys(labels)[0]);
     }
+    // A delayed save refresh can redraw the journal while the next query is being edited.
+    const search=active==="journal"&&document.activeElement===$("daySearch")?document.activeElement:null;
+    const range=search&&[search.selectionStart,search.selectionEnd,search.selectionDirection];
     draw();
+    const next=search&&$("daySearch");
+    if(next&&next.value===search.value&&document.activeElement===document.body&&!document.querySelector("dialog[open]")){
+      next.focus({preventScroll:true});
+      next.setSelectionRange(...range);
+    }
     return resultMode==="snapshot"?db:true;
   }catch(err){
     if(version===current){
