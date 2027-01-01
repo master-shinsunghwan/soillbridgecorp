@@ -22842,12 +22842,12 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         <b data-group-amount="${esc(e.id)}">${e.remaining?name+" "+amountHTML(e.remaining,true):"미결 없음"}</b>
       </section>`}).join("")}</div>
       ${groupAmountTotal(name+" 합계",voucher.remaining)}
-      ${plan?`<details hidden data-settlement-change data-internal-note>
+      <details hidden data-settlement-change data-internal-note>
         <summary>현금 거스름돈 계산</summary>
         <label>${r.kind==="sale"?"받은 돈":"준 돈"}<input data-settlement-tender type="text" inputmode="numeric" autocomplete="off"></label>
         <div role="status" data-settlement-result></div>
         <small>검산 전용 · 저장할 ${name} 합계는 바뀌지 않습니다.</small>
-      </details>`:""}
+      </details>
       <button type="button" data-check-voucher>장부·미결 잔액 다시 조회</button>
       <p data-voucher-result role="status" hidden></p>
       <p>확정한 반품과 결제를 뺀 잔액입니다. 초안은 장부 확정 후에 반영하며 재고 변동과 실제 이체는 없습니다.</p>`;
@@ -22919,21 +22919,23 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       showSlipBalance(balanceHint,balanceDb?book.value:"",true,book,preview,balanceDb||db);
     };
     const changePanel=form.querySelector("[data-settlement-change]");
-    const tender=changePanel?.querySelector("[data-settlement-tender]");
+    const tender=changePanel.querySelector("[data-settlement-tender]");
     const showChange=()=>{
-      if(!changePanel)return;
-      changePanel.hidden=!balanceDb||form.elements.paymentMethod.value!=="cash";
+      // Without an explicit payment plan, only a classified cash book can offer the calculator.
+      const cashBook=!plan&&balanceDb?.finance.books.find(b=>b.id===form.elements.book.value);
+      changePanel.hidden=!balanceDb||(plan?form.elements.paymentMethod.value!=="cash":
+        !cashBook||cashBook.feed||reportBookClass(cashBook)!=="cash");
       if(changePanel.hidden){
         changePanel.open=false;
         tender.value="";
       }
       changePanel.querySelector("[data-settlement-result]").innerHTML=quickCashChange(voucher.remaining,tender.value);
     };
-    tender?.addEventListener("input",event=>{
+    tender.addEventListener("input",event=>{
       event.stopPropagation();
       showChange();
     });
-    tender?.addEventListener("keydown",event=>{
+    tender.addEventListener("keydown",event=>{
       if(event.key==="Enter"){
         event.preventDefault();
         event.stopPropagation();
