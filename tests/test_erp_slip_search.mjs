@@ -12761,7 +12761,7 @@ import {filterRecentPrices,recentVoucherLabel,recentSupplyPreview,recentBookKey,
 {
   for(const qty of ["","0","-1","1e2","1.2","123456789"])
     assert.equal(recentSupplyPreview(qty,500),"이번 수량 입력 후 공급가 확인");
-  assert.equal(recentSupplyPreview("3",500),"이번 수량 3 × 500원 · 공급가 1,500원 (세액 별도)");
+  assert.equal(recentSupplyPreview("3",500),"이번 수량 3 × 500원 · 공급가 1,500원 · 적용 시 세액 초기화 후 재입력");
   assert.match(recentSupplyPreview("2",500000000000),/한도 초과/);
   assert.match(recentSupplyPreview("1",999999999999),/999,999,999,999원/);
   console.log("PASS recent price-only supply preview respects current quantity and ledger limit");

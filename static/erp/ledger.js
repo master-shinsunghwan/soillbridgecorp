@@ -656,7 +656,7 @@ export function recentSupplyPreview(quantity,price){
   if(!/^\d{1,8}$/.test(quantity)||!Number(quantity))return "이번 수량 입력 후 공급가 확인";
   const supply=BigInt(quantity)*BigInt(price);
   if(supply>=1000000000000n)return "이번 공급가 한도 초과 · 수량 확인";
-  return "이번 수량 "+money(quantity)+" × "+money(price)+"원 · 공급가 "+money(supply)+"원 (세액 별도)";
+  return "이번 수량 "+money(quantity)+" × "+money(price)+"원 · 공급가 "+money(supply)+"원 · 적용 시 세액 초기화 후 재입력";
 }
 function recentLineAmounts(entry){
   if(entry.quantity==null||entry.price==null||entry.tax==null)return {};
