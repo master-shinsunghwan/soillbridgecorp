@@ -42,7 +42,7 @@ import {orderReturnLimit,reviewedOrderReturn} from "../static/erp/stock.js";
   assert.equal(orderReturnLimit({...row,shipped:0,returned:0}),0);
   console.log("PASS returns use the order line shipment less prior returns, independent of stock and open reservations");
 }
-import {candidateStock,setBalance,reviewedSetBalance,setEntries,orderVouchers,voucherReview,journalVoucherReview,sortVoucherReview,voucherAmounts,shippingState,orderMatches,movementPostingTone,orderStatus,orderStateMarkup,sortOrderRows,copyOrderPlan} from "../static/erp/stock.js";
+import {candidateStock,setBalance,reviewedSetBalance,setEntries,orderVouchers,voucherReview,journalVoucherReview,sortVoucherReview,voucherAmounts,registeredOrderDay,shippingState,orderMatches,movementPostingTone,orderStatus,orderStateMarkup,sortOrderRows,copyOrderPlan} from "../static/erp/stock.js";
 
 {
   const order={id:"o",party_id:"S",line_ref:"L",balju_order:"SO"};
@@ -366,6 +366,9 @@ import {saleOrderRows} from "../static/erp/stock.js";
 }
 
 {
+  assert.equal(registeredOrderDay("2026-12-31T15:00:00Z"),"2027-01-01");
+  assert.equal(registeredOrderDay("2026-12-31T23:59:59+09:00"),"2026-12-31");
+  for(const raw of [undefined,null,"","2026-12-31","2026-12-31T23:10:00","badZ"])assert.equal(registeredOrderDay(raw),"");
   const state=(ship_by,remaining=1)=>shippingState({ship_by,remaining},"2027-01-01");
   assert.deepEqual([state("2026-12-31"),state("2027-01-01"),state("2027-01-02"),state(""),state("2026-12-31",0)],
     ["late","today","upcoming","unset","closed"]);

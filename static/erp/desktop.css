@@ -2217,6 +2217,8 @@ body:has(#moneyDialog[open] #moneyClose[aria-keyshortcuts],#slipMemos[open] form
  #setFulfilment :is(input,select){min-width:0;font-size:16px}
  #setFulfilment .buttons{padding-bottom:calc(12px + env(safe-area-inset-bottom))}
 }
+[data-due-actions]{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:5px;justify-content:flex-end;margin:4px 0 8px}
+:is(#fields,#copyOrder,#componentPreview) [data-due-actions] button{width:auto;min-width:0;padding:5px 9px;color:var(--green);font-size:13px}
 #copyOrder{width:min(570px,96vw);padding:0;max-height:96dvh;overflow:auto}
 #copyOrder form{padding:12px 16px 0}
 #copyOrder p{line-height:1.55;overflow-wrap:anywhere;margin:0 0 10px}

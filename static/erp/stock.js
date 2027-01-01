@@ -620,6 +620,38 @@ export function componentFulfilment(db,selected,api,refresh,openEntry,parentVouc
   modal.showModal();
 }
 
+export function registeredOrderDay(stamp){
+  if(typeof stamp!=="string"||!/(?:Z|[+-]\d\d:\d\d)$/.test(stamp)||!Number.isFinite(Date.parse(stamp)))return "";
+  return local(stamp).slice(0,10);
+}
+
+// Due dates remain optional. Only edits of an existing reservation offer its
+// registration date; copies are new orders and never inherit the source date.
+export function bindShippingDay(input,order=null){
+  const initial=input.value,registered=registeredOrderDay(order?.created_at);
+  const tools=document.createElement("div");
+  tools.dataset.dueActions="";
+  function add(key,text,read){
+    const button=document.createElement("button");
+    button.type="button";
+    button.dataset.due=key;
+    button.textContent=text;
+    button.onclick=()=>{
+      if(!input.isConnected||input.matches(":disabled")||input.readOnly||input.closest("[inert]"))return;
+      input.value=read();
+      input.dispatchEvent(new Event("input",{bubbles:true}));
+      input.dispatchEvent(new Event("change",{bubbles:true}));
+      input.focus();
+    };
+    tools.append(button);
+  }
+  add("today","오늘",()=>local(Date.now()).slice(0,10));
+  if(registered)add("registered","수주일 "+registered,()=>registered);
+  add("clear","미지정",()=>"");
+  if(order)add("reset","기존 일정",()=>initial);
+  input.closest("label").after(tools);
+}
+
 export function shippingState(row,today){
   if(!row.remaining)return "closed";
   if(!row.ship_by)return "unset";
@@ -767,6 +799,7 @@ export function copyOrder(db,row,api,refresh,select){
     modal.showModal();
     return;
   }
+  bindShippingDay(f.shipBy);
   const {kit,product,version,parts,changed,lots}=plan;
   const existing=new Set(db.orders.map(o=>o.line_ref));
   const count=parts.filter(p=>p.now).length;
@@ -872,6 +905,7 @@ export function componentPreview(db,product,api,refresh){
   const save=modal.querySelector("[data-save]"),reserve=modal.querySelector("[data-reserve]");
   const party=modal.querySelector("[data-party]"),line=modal.querySelector("[data-line]");
   const error=modal.querySelector("[role=alert]");
+  if(write)bindShippingDay(modal.querySelector("[data-ship-by]"));
   if(write)for(const p of db.parties)if(p.trade_side==="sale")party.add(new Option(p.code+" · "+p.name,p.id));
   for(const item of db.stock){
     if(item.code===product.code||profiles.get(item.code)?.item_type==="세트")continue;
