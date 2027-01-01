@@ -8008,6 +8008,11 @@ import {statementEmailCheck,revisionSummary,revisionBlock} from "../static/erp/d
   assert.equal(revisionSummary(previous,updated),"1차 대비 내역 변경 · 합계 동일");
   assert.equal(revisionSummary(previous,{...updated,total:"9007199254740994"}),"1차 대비 내역 변경 · 합계 +1원");
   assert.equal(revisionSummary(previous,{...updated,total:"9007199254740992",note:"변경"}),"1차 대비 내역 변경 · 합계 -1원 · 표시 문구 변경");
+  const sale={label:"매출"},returned={label:"반품"};
+  const prior={revision:2,document:{...doc,kind:"sales",lines:[sale,returned]}};
+  const current={...updated,kind:"sales",lines:[sale,returned,returned,{label:"반품 취소"}]};
+  assert.equal(revisionSummary(prior,current),"2차 대비 내역 변경 · 합계 동일 · 반품 +1행 · 반품 취소 +1행");
+  assert.match(revisionSummary(prior,{...current,lines:[sale,{label:"매출 취소"}]}),/반품 -1행 · 매출 취소 \+1행/);
   console.log("PASS statement revision summary distinguishes notes and exact amount changes");
 }
 {

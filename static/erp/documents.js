@@ -143,6 +143,20 @@ export function revisionBlock(previous,doc,reason){
   return reason.trim()?"":"내부 정정 사유를 입력하세요.";
 }
 
+function changedSalesLines(old,doc){
+  if(doc.kind!=="sales"||!old.lines||!doc.lines)return "";
+  const counts=lines=>{
+    const result=new Map();
+    for(const {label} of lines)result.set(label,(result.get(label)||0)+1);
+    return result;
+  };
+  const before=counts(old.lines),after=counts(doc.lines);
+  return ["매출","반품","매출 취소","반품 취소"].map(label=>{
+    const delta=(after.get(label)||0)-(before.get(label)||0);
+    return delta?" · "+label+" "+(delta>0?"+":"")+delta+"행":"";
+  }).join("");
+}
+
 export function revisionSummary(previous,doc){
   if(!previous)return "";
   const old=previous.document;
@@ -150,7 +164,7 @@ export function revisionSummary(previous,doc){
   const change=BigInt(doc.total)-BigInt(old.total);
   const total=change?"합계 "+(change>0n?"+":"")+won(change):"합계 동일";
   const detail=old.stamp===doc.stamp?(note?"표시 문구만 변경":"동일한 내용"):
-    "내역 변경 · "+total+(note?" · 표시 문구 변경":"");
+    "내역 변경 · "+total+changedSalesLines(old,doc)+(note?" · 표시 문구 변경":"");
   return previous.revision+"차 대비 "+detail;
 }
 
@@ -330,14 +344,26 @@ export function documents(db,view,api){
       "과거 보관본입니다. 최신 "+last.revision+"차를 확인하세요.":
       current?"최신 보관본과 현재 내역이 다릅니다. 현재 내역에서 정정본을 보관하세요.":
       "현재 내역이 없어 발송 미리보기를 기록할 수 없습니다.","baljuWarning");
+    if(revision&&revision!==last){
+      add(edit,"button","최근 보관본 확인").onclick=()=>{
+        versions.value=last.id;
+        display(current,history);
+        versions.focus();
+      };
+    }
     if(revision&&!recent&&current){
+      if(current.stamp!==doc.stamp){
+        // The live ledger has no saved customer-facing note to compare.
+        add(edit,"p","현재 원장 · "+revisionSummary(revision,{...current,note:doc.note}));
+      }
       add(edit,"button","현재 내역 확인").onclick=()=>{
         versions.value="";
         display(current,history);
         versions.focus();
       };
     }
-    add(edit,"h3","발송 미리보기 · 미발송");
+    const stale=revision&&!recent;
+    add(edit,"h3",stale?"과거 미리보기 이력 · 미발송":"발송 미리보기 · 미발송");
     const channel=add(edit,"select");
     channel.setAttribute("aria-label","발송 채널");
     channel.add(new Option("이메일","email"));channel.add(new Option("카카오톡","kakao"));
@@ -345,7 +371,8 @@ export function documents(db,view,api){
     const reviewReasons=new Map(pendingReview);
     channel.onchange=()=>{
       events.replaceChildren();
-      copy.textContent=message(doc,channel.value);
+      copy.hidden=!!stale;
+      copy.textContent=stale?"":message(doc,channel.value);
       const log=(revision?.previews||[]).filter(e=>e.channel===channel.value);
       if(write&&doc.kind==="sales"&&channel.value==="email"&&(!revision||recent)){
         emailReview(events,doc,api,db.actor);
