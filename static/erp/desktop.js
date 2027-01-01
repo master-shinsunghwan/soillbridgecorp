@@ -348,10 +348,14 @@ function visitBook(target,navigate,fromSlot=false){
   $("finScope")?.focus();
 }
 
-function findAcrossBooks(db,navigate,query="",showChoices=false){
+function findAcrossBooks(db,navigate,query="",showChoices=false,current=null){
   const targets=favoriteBooks(db);
   const options=Array.from(targets,([key,t])=>[key,t.type+" · "+t.label]);
-  findLedgerRow(options,"","books",db.actor,key=>visitBook(targets.get(key),navigate),db,null,null,{initialQuery:query,showChoices});
+  // Match the primary ledger link on the selected voucher, never a label or a row number.
+  const key=current?.party_id?"ledger:"+current.party_id:current?.book_id?"cash:"+current.book_id:"";
+  const scope=targets.has(key)?key:"";
+  findLedgerRow(options,scope,"books",db.actor,id=>visitBook(targets.get(id),navigate),db,null,null,
+    {initialQuery:query,showChoices,reviewCurrent:!!scope});
 }
 
 export function openBookFavorites(db,navigate){
@@ -7361,7 +7365,7 @@ export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,
   $("dayFindBook").onclick=()=>{
     if(document.querySelector("dialog[open]"))return;
     const current=rows.find(r=>r.id===v.id&&r.factor===v.factor);
-    findAcrossBooks(db,navigate);
+    findAcrossBooks(db,navigate,"",true,current);
     const picker=$("bookPicker");
     if(!picker?.open||!current)return;
     const shortcuts=document.createElement("div");

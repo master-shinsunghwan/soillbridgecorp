@@ -372,10 +372,10 @@ class SlipKeyboardTests(unittest.TestCase):
           const {findJournalDate,daybook} = await import("/desktop.js");
           const date = "2026-12-23";
           const entry = {id:7, serial:"7", kind:"income", state:"posted", gross:1100, tax:100,
-            reference:"TX-02", book:"현금", memo:"시험", quantity:1, price:1000, reversal_id:8, reversed_on:date, trade_date:date};
+            reference:"TX-02", book:"현금", book_id:"b2", memo:"시험", quantity:1, price:1000, reversal_id:8, reversed_on:date, trade_date:date};
           const rows = [-1, 1].map(factor => ({id:7, factor, effective_on:date}));
           const db = {asOf:date, actor:"example", permissions:[], parties:[],
-            finance:{products:[], books:[], entries:[entry], activity:rows}};
+            finance:{products:[], books:["b1","b2"].map(id=>({id,name:"현금",opening:0,opening_date:date})), entries:[entry], activity:rows}};
           const view = {id:7, factor:-1, from:date, to:date, period:"2", query:"시험", filters:{}};
           document.body.innerHTML='<div id="tree"></div><div id="clock"></div><div id="daybook"></div>';
           const render = () => daybook(db,view,render);
@@ -390,6 +390,15 @@ class SlipKeyboardTests(unittest.TestCase):
             findJournalDate({id:7, factor:-1, from:date, to:date}, rows, show, "거래처원장");
           };
         }""")
+        page.locator("#dayFindBook").click()
+        books = page.locator("#bookPicker[open]")
+        query = books.locator("input").first
+        expect(query).to_be_focused()
+        expect(books.locator('[aria-pressed="true"][data-id]')).to_have_attribute("data-id", "cash:b2")
+        query.press("Enter")
+        expect(books.locator('[data-id="cash:b2"]')).to_be_focused()
+        page.keyboard.press("Escape")
+        expect(books).to_have_count(0)
         popup = page.locator("#dayPicker[open]")
         page.locator("#dayPick").click()
         expect(popup.get_by_role("status")).to_contain_text("검색 조건을 초기화")
