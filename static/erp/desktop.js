@@ -2649,6 +2649,7 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
     document.querySelector("#itemPicker[open]:modal")&&
     document.querySelector("#privateItemBook[open] .privateEdit:not([hidden]) select[name=sku]:enabled");
   if(!db.finance||document.querySelector(printPicker?"dialog[open]:not(#productPreview)":
+    view.fromFile&&pickerItem&&view.fromVoucher?"dialog[open]:not(#moneyDialog):not(#baljuDialog)":
     privatePicker?"dialog[open]:not(#privateItemBook,#itemPicker)":pickerItem?
     "dialog[open]:not(#moneyDialog):not(#itemPicker)":"dialog[open]"))return;
   const tabbed=!code&&!moves&&!alias&&!pickerItem;
@@ -2663,7 +2664,8 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
     code&&!moves?all.filter(isItemSlip):all;
   const party=pickerItem&&(view.fromVoucher||view.fromItemPicker)&&["sale","purchase"].includes(view.side)&&view.voucherParty;
   const tradeBasis=party&&view.fromVoucher&&view.tradeBasis;
-  const shipmentPrior=view.fromShipment&&tradeBasis&&!tradeBasis.notice;
+  const fixedItem=view.fromShipment||view.fromFile;
+  const fixedPrior=fixedItem&&tradeBasis&&!tradeBasis.notice;
   const returnOrigin=party&&view.fromReturn&&returnHistoryScope(db.finance.entries,view.returnEntry,party.id,view.side,pickerItem,view.recoveryInfo);
   const productHistory=itemHistory&&!pickerItem;
   const kitHint=selectedKitHint(db,pickerItem);
@@ -2686,8 +2688,8 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
         <option value="eligible">같은 기준의 확정 이력</option><option value="all">전체 거래내역</option></select></label>`:""}
       ${field("from","시작일","date")}${field("to","종료일","date")}
       ${party?`<label>조회 거래처<select name="partyScope"><option value="">전체 거래처</option>
-        <option value="current"${view.fromLedger||view.fromJournal||view.fromReturn||view.fromShipment&&!shipmentPrior?" selected":""}>현재 ${view.side==="sale"?"매출처":"매입처"} · ${esc(party.code)} · ${esc(party.name)}</option>
-        ${tradeBasis?`<option value="previous"${shipmentPrior?" selected":""}>이전 단가 근거 · ${esc(party.code)} · ${esc(tradeBasis.through)} 기준</option>`:""}
+        <option value="current"${view.fromLedger||view.fromJournal||view.fromReturn||fixedItem&&!fixedPrior?" selected":""}>현재 ${view.side==="sale"?"매출처":"매입처"} · ${esc(party.code)} · ${esc(party.name)}</option>
+        ${tradeBasis?`<option value="previous"${fixedPrior?" selected":""}>이전 단가 근거 · ${esc(party.code)} · ${esc(tradeBasis.through)} 기준</option>`:""}
         ${returnOrigin?`<option value="original">이 원전표와 반품 · ${esc(returnOrigin.reference)}</option>`:""}</select></label>`:""}
       ${field("book","장부·거래처")}${field("ref","전표번호","search",'placeholder="전표번호 또는 개별 행 번호"')}
       <label>번호 검색<select name="refMode" title="전체 일치는 대소문자를 구분합니다">

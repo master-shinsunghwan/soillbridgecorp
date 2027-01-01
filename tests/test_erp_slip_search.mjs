@@ -498,11 +498,15 @@ import {expiredDraftPlan,reviewDueDecision} from "../static/erp/ledger.js";
   assert.equal(expiredDraftPlan({...draft,memo:"변경"},next,sent),true);
   console.log("PASS midnight rechecks the applied plan but preserves an exact unacknowledged retry");
 }
-import {returnPickerReview,recoveryRegistration,shipmentRegistration,shipmentDateWarning,shipmentSourceWarning,fileDraftCandidates,fileCandidateComparison,fileReviewTokens,shipmentRefreshError,originConflictText} from "../static/erp/ledger.js";
+import {returnPickerReview,recoveryRegistration,shipmentRegistration,shipmentDateWarning,shipmentSourceWarning,fileSupplyPrice,fileDraftCandidates,fileCandidateComparison,fileReviewTokens,shipmentRefreshError,originConflictText} from "../static/erp/ledger.js";
 {
   const row={uid:"L",order:"A",qty:2,sale:{amount:2400}};
   const file={row,side:"sale",sku:{id:"S"}};
   const entry={kind:"sale",party_id:"P",sku_id:"S",state:"posted",quantity:2,gross:2400,trade_date:"2026-12-16",reference:"V"};
+  assert.equal(fileSupplyPrice(3257,"1","3257",""),null);
+  assert.equal(fileSupplyPrice(3257,"1","2961","299"),null);
+  assert.equal(fileSupplyPrice(3257,"1","2961","296"),2961);
+  assert.equal(fileSupplyPrice(3257,"1","3257","0"),3257);
   const matches=patch=>fileDraftCandidates([{...entry,...patch}],file,"P","2026-12-23").length;
   assert.equal(matches({}),1);
   assert.equal(matches({trade_date:"2026-12-30",state:"draft",movement_id:"M"}),1);

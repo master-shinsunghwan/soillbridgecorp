@@ -16386,6 +16386,11 @@ function setReviewText(element,text){
 }
 
 // Imported totals are fixed to the file's order line. The server repeats this check.
+// File prices can include tax. Compare supply prices only once the original total reconciles.
+export function fileSupplyPrice(expected,qty,price,tax){
+  return compareEntryTotal(expected,[{qty,price,tax}]).state==="match"?Number(price):null;
+}
+
 function bindSourceTotal(form,source,exempt){
   const panel=form.querySelector("[data-source-check]"),f=form.elements;
   const {row,side}=source;
@@ -18008,7 +18013,7 @@ export function tradeBasisNotice(entries,linked,scope){
   return tradeBasisDetails(entries,linked,scope).notice;
 }
 
-function showVoucherHistory(db,partyId,side,product,{fromLedger=false,fromShipment=false,recordedBasis,returnEntry,selectedRecovery,through,linked=db,lineContext,priceRoom}={}){
+function showVoucherHistory(db,partyId,side,product,{fromLedger=false,fromShipment=false,fromFile=false,recordedBasis,returnEntry,selectedRecovery,through,linked=db,lineContext,priceRoom}={}){
   const voucherParty=db.parties.find(p=>p.id===partyId);
   // The prior price on an unsaved trade is selected by transaction day and ledger, not row order.
   const tradeBasis=through&&voucherParty&&trades.includes(side)?{
@@ -18017,7 +18022,7 @@ function showVoucherHistory(db,partyId,side,product,{fromLedger=false,fromShipme
       {sku_id:product.id,kind:side,party_id:partyId,trade_date:through},priceRoom)
   }:null;
   const recoveryInfo=row=>returnHistoryRecovery(db,row,selectedRecovery);
-  slipSearch(db,null,product.code,null,null,{fromVoucher:true,fromShipment,fromLedger,fromReturn:!!returnEntry,
+  slipSearch(db,null,product.code,null,null,{fromVoucher:true,fromShipment,fromFile,fromLedger,fromReturn:!!returnEntry,
     recordedBasis,returnEntry,recoveryInfo,voucherParty,side,tradeBasis,lineContext},product);
 }
 
@@ -23367,8 +23372,8 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       if(!connected&&!needsBook)html+='<label>품목<select name="sku"><option value="">수기 입력 · 단가 비교 제외</option>'+
         opts([...products])+'</select></label>'+(!source&&!shipment?
           '<button type="button" id="findItem" aria-keyshortcuts="F2 F5 F12" title="품목 찾기 (F2 · F5 또는 품목·수량 칸에서 F12)">품목 찾기</button> <button type="button" id="pickPrivate" hidden>전용품목 선택</button> '+
-          '<button type="button" id="voucherItemHistory" aria-keyshortcuts="F8" title="품목·수량·단가·세액 칸에서 F8로 조회" hidden>품목 거래내역 (F8)</button>':shipment?
-          '<button type="button" id="voucherItemHistory" aria-haspopup="dialog" aria-keyshortcuts="F8" title="출고 품목의 거래내역 조회">품목 거래내역 (F8)</button>':"")+'<div id="priceInfo" hidden></div>';
+          '<button type="button" id="voucherItemHistory" aria-keyshortcuts="F8" title="품목·수량·단가·세액 칸에서 F8로 조회" hidden>품목 거래내역 (F8)</button>':shipment||source?
+          '<button type="button" id="voucherItemHistory" aria-haspopup="dialog" aria-keyshortcuts="F8" title="연결 품목의 거래내역 조회">품목 거래내역 (F8)</button>':"")+'<div id="priceInfo" hidden></div>';
       if(movementEntry&&!needsBook&&db.permissions.includes("erp_view"))
         html+='<button type="button" id="recentStockButton" aria-haspopup="dialog" hidden>최근 수불 내역</button>';
       if(manualFields&&!needsBook&&!connected&&db.permissions.includes("erp_view"))
@@ -24707,7 +24712,10 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       const issue=historyMismatch(party.value,product.id,kind.value);
       if(issue){$("moneyError").textContent=issue;return;}
       showVoucherHistory(historyDb,party.value,kind.value,product,
-        {fromShipment:!!shipment,through:shipment?saleDates.priceThrough(date.value):!source&&priceCutoff(date),linked:linkData(party.value,product.id),
+        {fromShipment:!!shipment,fromFile:!!source,
+          through:shipment?saleDates.priceThrough(date.value):
+            source&&closedTradePeriod(historyDb.finance.closedPeriods,party.value,kind.value,date.value)?"":priceCutoff(date),
+          linked:linkData(party.value,product.id),
           priceRoom:row=>latestReturns().priceRoom(row,false),lineContext:batch?.lookupContext(product.id,index)});
     }
     const stockHistory=$("recentStockButton");
@@ -24754,9 +24762,10 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         return;
       }
       const sku=form.elements.sku;
-      if(!sku.value||sku.disabled&&!shipment)return;
+      if(!sku.value||sku.disabled&&!shipment&&!source)return;
       if(shipment&&(sku.value!==shipment.sku_id||form.elements.party.value!==shipment.party_id||
           form.elements.kind.value!=="sale"))return;
+      if(source&&(!form.elements.party.value||sku.value!==source.sku.id||form.elements.kind.value!==source.side))return;
       const product=db.finance.products.find(p=>p.id===sku.value);
       if(product)inspectHistory(product);
     };
@@ -25653,13 +25662,18 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         info.hidden=!values.get("sku");
         const scope={sku_id:values.get("sku"),kind:values.get("kind"),
           party_id:values.get("party"),trade_date:values.get("date")};
-        const invalidDay=shipment?!!saleDates.warning(scope.trade_date):!source&&!usablePriceDay(form.elements.date);
+        const invalidDay=shipment?!!saleDates.warning(scope.trade_date):!usablePriceDay(form.elements.date)||
+          source&&closedTradePeriod(historyDb.finance.closedPeriods,scope.party_id,scope.kind,scope.trade_date);
+        if(source)itemHistory.hidden=!scope.party_id;
+        const comparisonPrice=source?fileSupplyPrice(source.row[source.side].amount,values.get("qty"),values.get("price"),values.get("tax")):
+          Number(number("price"));
         const mismatch=historyMismatch(scope.party_id,scope.sku_id,scope.kind);
         const basis=invalidDay||mismatch||!scope.sku_id?null:latestPrice(priceEntries.values(),scope);
         info.className="priceNote";
         info.innerHTML=!scope.party_id?"거래처를 선택하세요.":
           invalidDay?"거래일을 확인한 뒤 이전 단가를 조회하세요.":
-          (source?"":esc(scope.trade_date)+" 기준 · ")+(basis?"이전 확정 거래　":"")+previousPriceHTML(basis,Number(number("price")));
+          esc(scope.trade_date)+" 기준 · "+(basis?"이전 확정 거래　":"")+previousPriceHTML(basis,comparisonPrice);
+        if(source&&basis&&comparisonPrice===null)info.append(" · 원본 합계와 일치하면 공급단가 차이를 표시합니다.");
         const conflictData=scope.party_id&&(historyDb!==db||reloadLinks&&!reloadLinks.hidden)?linkData(scope.party_id,scope.sku_id):historyDb;
         const priceProgress=priceReturnFor(conflictData);
         const lineIssue=mismatch||priceIssue(basis);
