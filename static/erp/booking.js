@@ -36,6 +36,18 @@ export function dispatchDates(rows,selected,now=Date.now()){
   return {value,dates:[...dates].sort().reverse()};
 }
 
+// Compare tax-inclusive inputs against the matched side before ERP rounding.
+function priorUnit(row,current){
+  const {priorAmount:total,priorQty:qty,priorDate:day}=row;
+  const label=sides[row.kind]+" 직전 ";
+  if(!Number.isSafeInteger(total)||total<=0||!Number.isSafeInteger(qty)||qty<=0||!day)
+    return label+"단가 미확인";
+  if(total%qty)return label+won(total)+" ÷ "+qty.toLocaleString("ko-KR")+"개 · "+day;
+  const prior=total/qty;
+  const delta=Number.isSafeInteger(current)&&current>0?current-prior:null;
+  return label+won(prior)+" · "+day+(delta==null?"":delta===0?" · 동일":" · "+(delta>0?"+":"")+won(delta));
+}
+
 // Freight uses the first order line on each billed side, even in a combined parcel.
 export function dispatchPostingDates(buy,sell,saleOnly){
   const sale="매출 "+(sell.date||"미확인");
@@ -96,9 +108,10 @@ function dailyReview(db,rows,groups,host,chosen,canWrite,update,scope){
       let issue=choice.value===""?"배송 기준 확인":charge==null||charge>999999999999?"택배비 확인":"";
       const details=[],indices=[];
       let goods=0n,cost=0n;
-      for(const {i,qty,buy,sell,info} of lines){
+      for(const {i,qty,buy,sell,info,history} of lines){
         buy.parentElement.hidden=g.saleOnly;
         const q=read(qty),b=g.saleOnly?0:read(buy),s=read(sell);
+        history.textContent="세금 포함 · "+(g.saleOnly?"":priorUnit(rows[i],b)+" / ")+priorUnit(rows[i+1],s);
         details.push([q,b,s]);
         if(!q||q>=1e8||!s||(!g.saleOnly&&!b)||q*s>999999999999||q*b>999999999999){
           info.textContent="수량·단가 확인";
@@ -162,6 +175,16 @@ function dailyReview(db,rows,groups,host,chosen,canWrite,update,scope){
     if(g.issues.length){
       const reasons=new Set(g.lines.flatMap(i=>[...rows[i].reasons,...rows[i+1].reasons]));
       cell(box,"div",[...g.issues,...reasons].join(" · ")).className="check";
+      for(const i of g.lines){
+        const affected=(g.saleOnly?[rows[i+1]]:[rows[i],rows[i+1]]).filter(row=>row.reasons.length);
+        if(!affected.length)continue;
+        const row=rows[i+1],item=cell(box,"div","");
+        cell(item,"b",[row.code,row.product,row.uid].filter(Boolean).join(" · "));
+        for(const side of affected){
+          cell(item,"small",sides[side.kind]+" 원본 "+won(side.unit)+" · "+side.reasons.join(" · "));
+          if(side.priorDate)cell(item,"small","세금 포함 · "+priorUnit(side,side.unit));
+        }
+      }
       continue;
     }
     const freight=cell(box,"div","");
@@ -190,7 +213,7 @@ function dailyReview(db,rows,groups,host,chosen,canWrite,update,scope){
       const qty=field(fields,"수량",r.qty),buy=field(fields,"매입단가",b.unit),sell=field(fields,"매출단가",r.unit);
       const info=cell(fields,"strong","");
       cell(item,"small","원본 "+r.qty+"개"+(g.saleOnly?"":" · 매입 "+won(b.unit))+" · 매출 "+won(r.unit));
-      card.lines.push({i,qty,buy,sell,info});
+      card.lines.push({i,qty,buy,sell,info,history:cell(item,"small","")});
     }
     if(g.combined){
       const label=cell(box,"label","합포 · 주문 전체 택배비 확인");

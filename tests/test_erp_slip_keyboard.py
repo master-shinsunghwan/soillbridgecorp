@@ -517,7 +517,7 @@ class SlipKeyboardTests(unittest.TestCase):
                         lines.push(rows.length);
                         for(const kind of ["purchase","sale"])
                           rows.push({order,kind,party,name:party,shipped:day,date:day,uid:order+i,
-                            code:"PAN",product:"팬",qty:1,unit:1100,price:1000});
+                            code:"PAN",product:"팬",qty:1,unit:1100,price:1000,priorDate:"2026-12-31",priorQty:3,priorAmount:3300,reasons:[]});
                       }
                       dispatch.push({lines,combined,issues:[],own:false,fee:3257,
                         lineFees:lines.map(()=>3257),blocked:lines.map(()=>false)});
@@ -527,13 +527,20 @@ class SlipKeyboardTests(unittest.TestCase):
                         window.submission=headers;
                         return Response.json({count:4,batch:"test"});
                       }
-                      const preview=structuredClone(dispatch);
+                      const preview=structuredClone(dispatch),items=structuredClone(rows);
+                      if(window.priceConflict){
+                        preview[0].issues=["기존 전표 또는 원본 대조 필요"];
+                        items[2].reasons=["기존 단가와 차이"];
+                        items[2].priorAmount=9771;
+                        items[3].priorAmount=10000;
+                        items[3].reasons=["기존 단가와 차이"];
+                      }
                       if(window.checkRates){
                         Object.assign(preview[0],{fee:null,lineFees:[3257,3800]});
                         Object.assign(preview[1],{fee:null,lineFees:[null],blocked:[true]});
                         Object.assign(preview[2],{fee:null,lineFees:[null],own:null});
                       }
-                      return Response.json({rows,dispatch:preview,version:"test"});
+                      return Response.json({rows:items,dispatch:preview,version:"test"});
                     };
                     bookingReview({actor:1,permissions:["erp_finance_write"]},[new Blob(["test"])],
                       async()=>true,()=>{},true);
@@ -543,7 +550,17 @@ class SlipKeyboardTests(unittest.TestCase):
                 summary = page.locator("#batchSummary")
                 approve = page.get_by_label("합포 · 주문 전체 택배비 확인")
                 expect(summary).to_contain_text("선택 1건")
-                page.evaluate("window.checkRates=true")
+                first = page.locator(".dispatchOrder").first
+                purchase = first.get_by_label("매입단가").first
+                purchase.fill("1200")
+                expect(first).to_contain_text("매입 직전 1,100원 · 2026-12-31 · +100원")
+                page.evaluate("window.priceConflict=true")
+                page.locator("#batchReview").click()
+                expect(first).to_contain_text("PAN · 팬 · A1")
+                expect(first).to_contain_text("매입 직전 3,257원 · 2026-12-31 · -2,157원")
+                expect(first).to_contain_text("매출 직전 10,000원 ÷ 3개")
+                expect(first.get_by_label("매입단가")).to_have_count(0)
+                page.evaluate("window.priceConflict=false; window.checkRates=true")
                 page.locator("#batchReview").click()
                 expect(summary).to_contain_text("선택 0건")
                 cards = page.locator(".dispatchOrder")
