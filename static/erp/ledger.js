@@ -16583,6 +16583,12 @@ export function calculatedAmountReview(rows,active,amounts,total,vat){
   return text?"적용 시 원본 대조 · "+text:"";
 }
 
+function pendingTaxNotice(f,terms){
+  if(!terms.taxBasis?.calcMode)return "";
+  const row={sku:f.sku?.value,qty:f.qty.value,price:f.price.value,tax:f.tax.value,taxBasis:terms.taxBasis};
+  return pendingProductTax(row,f.kind.value,f.costType?.value)?staleTaxLabel(row)+"을 확인하세요.":"";
+}
+
 function bindTotalCheck(form,batch,focusSlipField,taxFreeItems,terms){
   const f=form.elements;
   const singleLine=()=>({sku:f.sku.value,qty:f.qty.value,price:f.price.value,tax:f.tax.value,taxBasis:terms.taxBasis});
@@ -16820,7 +16826,12 @@ export function movementDueEditor(f,terms,taxFreeItems,finishAmount){
     return !invalid;
   }
   return {dueRows,canLeaveManualLine,
-    dueIssue:(rows=dueRows())=>dueEntryIssue(rows,f.date,f.party,exempt())};
+    dueIssue(rows=dueRows()){
+      const issue=dueEntryIssue(rows,f.date,f.party,exempt());
+      if(issue)return issue;
+      const message=pendingTaxNotice(f,terms);
+      return message?{index:0,field:"tax",message}:null;
+    }};
 }
 
 function bindDueDraft(form,payload,batch,db,currentInventory){
@@ -26158,7 +26169,8 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       // Use the current date and book limit for this input event.
       syncSettlement?.();
       const amountWarning=validateSlipAmounts(form.elements,gross);
-      const warning=returnWarning||amountWarning;
+      const pendingTax=pendingTaxNotice(form.elements,terms);
+      const warning=returnWarning||amountWarning||pendingTax;
       updateRepeatCash();
       if(copyBook){
         const id=form.elements.book.value;
@@ -26280,7 +26292,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         if(f.costType&&!f.party.value)$("gross").textContent="거래처 선택 후 합계를 확인하세요.";
         else if(warning||rounding?.error)$("gross").textContent=warning||"";
         else $("gross").innerHTML="합계 "+amountHTML(gross,true);
-        if(rounding){
+        if(rounding&&(!pendingTax||rounding.error)){
           const info=document.createElement("small");
           info.dataset.itemRounding="";
           info.className=rounding.error?"baljuWarning":"priceNote";
@@ -26432,7 +26444,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       if(repeatTrade){
         // Check every row even after moving to a different item.
         // A stock-ledger slip has one item and no batch editor. Compare its rounded preview too.
-        const rows=batch?.dueRows()??(movementEntry&&!rounding?.error?[{
+        const rows=batch?.dueRows()??(movementEntry&&!pendingTax&&!rounding?.error?[{
           sku:values.get("sku"),qty:values.get("qty"),price:values.get("price"),
           tax:values.get("tax"),manualStock:values.get("manualStock")
         }]:[]);
