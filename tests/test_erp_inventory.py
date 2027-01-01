@@ -6049,6 +6049,41 @@ class Inventory(unittest.TestCase):
         self.assertEqual(sum(bool(e["movement_id"]) for e in rows),1)
         self.assertEqual(self.state()["stock"],before)
 
+    def test_dispatch_combined_freight_first(self):
+        import workhub_booking as book
+        files = self.booking_files(shipment=False)
+        for source in files.values():
+            source.append(dict(source[0], uid=source[0]["uid"]+"-2"))
+        headers = {"X-Workhub-Source":"direct","X-Workhub-Dispatch":"[]","X-Workhub-Rows":"[0,1,2,3]"}
+        def review():
+            with erp.connect() as db:
+                preview = book.process(db,1,files,"preview",headers)
+            headers["X-Workhub-Review"] = preview["version"]
+            return preview
+        with patch.object(book,"product_freight",return_value={files["prices"][0]["sku"]:(False,3100,False)}):
+            for amount in (3900,0):
+                review()
+                headers["X-Workhub-Dispatch"] = f"[[0,{amount},true,[[2,7700,11000],[2,7700,11000]],false]]"
+                with erp.connect() as db:
+                    result = book.process(db,1,files,"apply",headers)
+                def active():
+                    return [e for e in self.ledger_state()["entries"] if e["booking_batch"]==result["batch"]]
+                charges = [e for e in active() if e["cost_type"]=="shipping"]
+                self.assertEqual(sorted((e["kind"],e["gross"]) for e in charges),
+                                 [("purchase",amount),("sale",amount)] if amount else [])
+                for charge in charges:
+                    self.write("discard",entry=str(charge["id"]))
+                goods = active()
+                self.assertEqual(len(goods),4)
+                self.assertTrue(all(e["state"]=="draft" and e["reviewed_freight"]==amount for e in goods))
+                self.assertTrue(review()["dispatch"][0]["issues"])
+                with self.assertRaises(erp.Invalid), erp.connect() as db:
+                    book.process(db,1,files,"apply",headers)
+                self.assertEqual(len(active()),4)
+                self.quantity(100,0,0,100)
+                for product in goods:
+                    self.write("discard",entry=str(product["id"]))
+
     def test_dispatch_combined_and_exclusive(self):
         import workhub_booking as book
         files = self.booking_files(shipment=False)

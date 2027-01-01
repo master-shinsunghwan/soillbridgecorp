@@ -20095,6 +20095,14 @@ function dispatchTargets(info){
   return info.siblings?.length?info.links.concat(info.siblings):info.links;
 }
 
+export function dispatchPostNote(info){
+  if(!info || info.row.state!=="draft" || info.row.cost_type || info.conflict || !info.fee)return "";
+  const fee=info.links[0];
+  const status=info.missing?"전표가 없습니다":fee?.reversal_id?"전표가 취소되었습니다":
+    fee?.state==="draft"?"전표는 초안으로 남습니다":"";
+  return status?"이 상품만 확정됩니다. 검토한 택배비 "+money(info.fee)+"원 "+status+". 정산 전에 택배비를 확인해 주세요.":"";
+}
+
 export function dispatchDiscardNote(info){
   if(info?.row.state!=="draft")return "";
   const only="선택한 초안만 폐기합니다. ";
@@ -23602,6 +23610,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       payload.entry=r.id;
       const dispatch=dispatchEvidence(r,db.finance.entries);
       const discardNote=op==="discard"?dispatchDiscardNote(dispatch):"";
+      const postNote=op==="post"?dispatchPostNote(dispatch):"";
       const blockers=op==="reverse"?returnReversalLimits(r,db.finance.entries):{};
       const impact=!blockers.blocked&&["post","reverse"].includes(op)?returnImpactHTML(r.kind,r.gross,r.tax,op==="reverse",
         r.quantity,db.finance.products.find(p=>p.id===r.sku_id)?.unit,entries.get(r.target_id)):null;
@@ -23611,6 +23620,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         ${slipNoteSummary(r)}
         ${dispatchHTML(dispatch,products)}${bookingAdjustment(r)}
         ${discardNote?'<p class="priceNote" data-dispatch-discard>'+esc(discardNote)+'</p>':""}
+        ${postNote?'<p class="baljuWarning" data-dispatch-post>'+esc(postNote)+'</p>':""}
         ${r.slip_category?`<p>거래범주　${esc(voucherLabels(r))}</p>`:""}
         ${impact?`<div class="totalCheck" data-decision-total><strong>${impact.total}</strong><small>${impact.detail}</small></div>`:
           `<p data-decision-total><strong>${r.receipt_group?"선택한 전표 배정액":"합계"} ${amountHTML(r.gross,true)}</strong>${r.book_id?"":"<small>세액 "+amountHTML(r.tax,true)+" 포함</small>"}</p>`}`;

@@ -1327,7 +1327,7 @@ import {tradeBasisDetails,tradeBasisNotice} from "../static/erp/ledger.js";
   }
   console.log("PASS F8 prior price keeps its original identity and only reviews returns for that verified line");
 }
-import {linkedTradeButton,linkedTradeRows,dispatchEvidence,dispatchDiscardNote,bookingAdjustment,tradeRoundingDifference} from "../static/erp/ledger.js";
+import {linkedTradeButton,linkedTradeRows,dispatchEvidence,dispatchDiscardNote,dispatchPostNote,bookingAdjustment,tradeRoundingDifference} from "../static/erp/ledger.js";
 import {dispatchDates,dispatchProduct,dispatchPostingDates} from "../static/erp/booking.js";
 import {audit as auditRoundedSale} from "../static/erp/balju.js";
 
@@ -1413,6 +1413,14 @@ import {audit as auditRoundedSale} from "../static/erp/balju.js";
   assert.match(dispatchDiscardNote(dispatchEvidence(item,[fee,{...fee,id:"duplicate"}])),/연결을 확인/);
   assert.match(dispatchDiscardNote(dispatchEvidence(item,[{...next,reversal_id:"rev"}])),/양쪽/);
   console.log("PASS dispatch draft discard preserves related vouchers");
+  assert.match(dispatchPostNote(siblingView),/3,200원 전표는 초안/);
+  assert.match(dispatchPostNote(dispatchEvidence(item,[next])),/전표가 없습니다/);
+  assert.match(dispatchPostNote(dispatchEvidence(item,[{...fee,state:"posted",reversal_id:"r"}])),/취소/);
+  assert.equal(dispatchPostNote(dispatchEvidence(item,[{...fee,state:"posted"}])),"");
+  assert.equal(dispatchPostNote(dispatchEvidence({...item,reviewed_freight:0},[])),"");
+  assert.equal(dispatchPostNote(dispatchEvidence(fee,[item])),"");
+  assert.equal(dispatchPostNote(null),"");
+  console.log("PASS dispatch product confirmation differentiates missing and zero freight");
   assert.deepEqual(dispatchEvidence(item,[item,next].map(e=>({...e,reviewed_freight:0}))).conflict,true);
   assert.deepEqual(dispatchEvidence({...item,reviewed_freight:0},[{...next,reviewed_freight:0}]).siblings,[{...next,reviewed_freight:0}]);
   assert.deepEqual(dispatchEvidence(fee,[item,next,...other]).links,[item,next]);
