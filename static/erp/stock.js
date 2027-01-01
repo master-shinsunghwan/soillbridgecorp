@@ -715,11 +715,14 @@ export function orderMatches(row,filter,today){
   }
 }
 
-export function reviewedOrderReturn(rows,{order,stock}){
+export function reviewedOrderReturn(rows,{order,stock},source){
   if(!order||!stock||!Array.isArray(rows))return null;
   const matches=rows.filter(r=>r?.id===order);
   const row=matches[0];
-  return matches.length===1&&row.stock_id===stock&&Number.isSafeInteger(row.shipped)&&
+  if(matches.length!==1||row.stock_id!==stock)return null;
+  if(source&&["id","stock_id","party_id","line_ref","balju_order","component_id","component_line","component_parent"]
+    .some(key=>row[key]!==source[key]))return null;
+  return Number.isSafeInteger(row.shipped)&&
     Number.isSafeInteger(row.returned)&&row.returned>=0&&row.shipped>=row.returned?row:null;
 }
 export function orderReturnLimit(row){

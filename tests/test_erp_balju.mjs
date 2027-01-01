@@ -34,6 +34,10 @@ import {orderReturnLimit,reviewedOrderReturn} from "../static/erp/stock.js";
   for(const rows of [null,[],[row,row],[{...row,id:"other"}],[{...row,stock_id:"wrong"}],
       [{...row,returned:11}],[{...row,returned:-1}],[{...row,shipped:"10"}],[{...row,returned:1.5}]])
     assert.equal(reviewedOrderReturn(rows,request),null);
+  const source={...row,party_id:"p",line_ref:"L",balju_order:"B",component_line:"C"};
+  assert.equal(reviewedOrderReturn([source],request,{...source,returned:2}),source);
+  for(const key of ["party_id","line_ref","balju_order","component_id","component_line","component_parent"])
+    assert.equal(reviewedOrderReturn([{...source,[key]:"other"}],request,source),null);
   console.log("PASS rejected stock returns require exactly the same order row and stock with valid quantities");
 }
 {

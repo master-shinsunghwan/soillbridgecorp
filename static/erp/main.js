@@ -2498,7 +2498,7 @@ function showOrderReturnBalance(row,unit){
     const message=!limit?"이 주문행은 출고분이 모두 반품되었습니다.":qty.valueAsNumber>limit?
       "반품 가능 수량 초과 · 최대 "+fmt(limit)+unit:"";
     qty.setCustomValidity(message);
-    qty.setAttribute("aria-invalid",String(!!message));
+    qty.setAttribute("aria-invalid",String(!qty.validity.valid));
     warning.hidden=!message;
     if(warning.textContent!==message)warning.textContent=message;
   };
@@ -2510,12 +2510,15 @@ function showOrderReturnBalance(row,unit){
   check();
 }
 
-// A rejected stock return can follow another operator's receipt. Review only
+// Keep the opened row independent of refreshed selections and the POST payload.
+let returnSource;
+// A manual check or rejection can follow another operator's receipt. Review only
 // the submitted reservation, even if the refreshed order list selects another.
 async function recheckOrderReturn(data){
   const retry=$("retryReturn"),qty=$("entry").elements.qty;
   if(!retry||!$("dialog").open||request.request!==data.request||retry.disabled)return;
   retry.disabled=$("save").disabled=true;
+  retry.textContent="조회 중…";
   qty.oninput=qty.onblur=null;
   qty.removeAttribute("max");
   qty.setCustomValidity("반품 가능 수량을 다시 확인하세요.");
@@ -2524,18 +2527,17 @@ async function recheckOrderReturn(data){
   $("returnWarning").hidden=true;
   const fresh=await refresh();
   if(!retry.isConnected||!$("dialog").open||request.request!==data.request)return;
-  const row=fresh&&reviewedOrderReturn(db.orders,data);
+  const row=fresh&&reviewedOrderReturn(db.orders,data,returnSource);
   const stock=row&&stockById.get(data.stock);
   retry.disabled=false;
+  retry.textContent="반품 가능 수량 다시 조회";
   if(!stock){
     $("returnBalance").textContent="해당 주문행의 반품 가능 수량을 확인하지 못했습니다.";
-    retry.hidden=false;
     retry.focus();
     return;
   }
   showOrderReturnBalance(row,stock.unit);
   const exhausted=orderReturnLimit(row)===0;
-  retry.hidden=!exhausted;
   $("save").disabled=exhausted;
   if(exhausted)retry.focus();
   else qty.focus();
@@ -2654,7 +2656,7 @@ function openEntry(op,skuMode){
     const itemLabel=escapeHTML(s.name+" · "+s.warehouse);
     if(op==="return"){
       html=`<p>${itemLabel}</p><p id="returnBalance" role="status"></p>
-        <button type="button" id="retryReturn" hidden>반품 가능 수량 다시 조회</button>`;
+        <button type="button" id="retryReturn">반품 가능 수량 다시 조회</button>`;
     }else if(["reserve","ship","cancel"].includes(op)){
       if(active==="holds"&&(r.status!=="approved"||db.holds===null))return;
       const label=active==="holds"?"확정 잔량":op==="reserve"?"판매가능":"미출고";
@@ -2810,6 +2812,7 @@ function openEntry(op,skuMode){
     };
   }
   if(op==="return"){
+    returnSource=r;
     showOrderReturnBalance(r,s.unit);
     const original=request;
     $("retryReturn").onclick=()=>recheckOrderReturn(original);
@@ -3119,6 +3122,8 @@ $("entry").onsubmit=async e=>{
     data.grades=grades.some(g=>g.price!==null||g.qty!==null)?grades:null;
     for(const k of ["qty","price","openingPrice"])data[k]=data[k]===""?null:Number(data[k]);
   }else for(const k of ["safety","qty","target"]) if(k in data)data[k]=Number(data[k]);
+  const retryReturn=data.op==="return"?$("retryReturn"):null;
+  if(retryReturn)retryReturn.disabled=true;
   $("save").disabled=$("dismiss").disabled=true;
   try{
     const result=await api(data);
@@ -3151,6 +3156,7 @@ $("entry").onsubmit=async e=>{
     $("error").textContent=err.message;
     if(data.op==="return"&&err.returnRejected){
       $("error").textContent="반품 입고가 저장되지 않았습니다. "+err.message;
+      retryReturn.disabled=false;
       await recheckOrderReturn(data);
     }else if(data.op==="item_profile"&&err.message==="다른 사용자가 품목 기본정보를 변경했습니다. 다시 조회하세요."){
       try{await compareProfileRevision(data);}
@@ -3162,7 +3168,8 @@ $("entry").onsubmit=async e=>{
   }
   finally{
     $("dismiss").disabled=false;
-    $("save").disabled=data.op==="return"&&$("retryReturn")?.hidden===false;
+    if(retryReturn)retryReturn.disabled=false;
+    $("save").disabled=!!retryReturn&&!(Number($("entry").elements.qty.max)>0);
   }
 };
 $("dialog").oncancel=e=>{if($("dismiss").disabled)e.preventDefault();};
