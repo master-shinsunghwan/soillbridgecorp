@@ -22906,7 +22906,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       const current=[...rows].reverse();
       return journalPrint(db,current,selected,{cash:true,from:view.from,to:view.to,
         cashSearch:!!view.query.trim()||Object.values(view.filters||{}).some(Boolean),
-        cashPeriod:printableCashPeriod(all,view,current,books.find(b=>b.id===view.scope))});
+        cashPeriod:(from,to,periodRows)=>printableCashPeriod(all,{...view,from,to},periodRows,books.find(b=>b.id===view.scope))});
     }
     if(op==="itemReport"&&!isCash())return itemReport(db,{party:view.scope,from:view.from,to:view.to});
     if(op==="bank"){

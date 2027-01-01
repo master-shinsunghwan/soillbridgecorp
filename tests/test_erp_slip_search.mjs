@@ -9606,7 +9606,7 @@ import {statementPrintOptions,journalArchive,journalBalances} from "../static/er
   console.log("PASS bill preferences retain only known item modes without dates or transaction data");
   console.log("PASS statement print preferences validate copy type and independent amount flags without document data");
 }
-import {rankQuote,gradeChanges,suggestedGrades,inOutColumns,inOutRows,inOutGroupName,inOutCell,slipBounds,slipRangeLabel,ledgerReportIssue,dayComparison,dayMessage,periodCashRows,cashReportStart,reportBookClass} from "../static/erp/desktop.js";
+import {rankQuote,gradeChanges,suggestedGrades,inOutColumns,inOutRows,inOutGroupName,inOutCell,slipBounds,slipRangeLabel,cashPrintRows,ledgerReportIssue,dayComparison,dayMessage,periodCashRows,cashReportStart,reportBookClass} from "../static/erp/desktop.js";
 {
   assert.equal(reportBookClass({name:"현금"}),"unclassified");
   assert.equal(reportBookClass({name:"현금",profile:{report_class:"deposit"}}),"deposit");
@@ -11530,6 +11530,9 @@ import {openingHistoryRows,openingBatchMatches,openingPrintRows} from "../static
   const books=[{id:2,opening_date:entry.trade_date}];
   const posted={id:1,factor:1,effective_on:entry.trade_date,cash:250};
   const undo={id:1,factor:-1,effective_on:entry.reversed_on,cash:-250};
+  assert.deepEqual(cashPrintRows([posted,undo],entry.reversed_on,entry.reversed_on),[undo]);
+  assert.deepEqual(cashPrintRows([posted,undo],"",entry.trade_date),[posted]);
+  assert.deepEqual(cashPrintRows([posted,undo],"2026-12-24",""),[]);
   const check=(e={},a={},b=books)=>ledgerReportIssue({entries:[{...entry,...e}],activity:[posted,{...undo,...a}],books:b});
   assert.equal(check(),"");
   for(const sign of [1,-1]){

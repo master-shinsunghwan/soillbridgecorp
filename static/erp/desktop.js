@@ -4667,6 +4667,10 @@ function bindJournalItemFormat(f,key,daily){
     }
   };
 }
+export function cashPrintRows(rows,from,to){
+  return rows.filter(row=>(!from||row.effective_on>=from)&&(!to||row.effective_on<=to));
+}
+
 export function journalPrint(db,rows,current,{cash=false,cashPeriod=null,cashSearch=false,checked=new Set(),from,to,currentOnly=false,arrangeNow=false,manual=false}={}){
   if(!db.finance||!rows.length||document.querySelector("dialog[open]"))return;
   const modal=document.createElement("dialog"),profiles=new Map((db.itemProfiles||[]).map(p=>[p.code,p]));
@@ -4692,6 +4696,8 @@ export function journalPrint(db,rows,current,{cash=false,cashPeriod=null,cashSea
     <label>인쇄자료<select name="scope"><option value="all">조회 결과 전체</option>
       ${cash?"":'<option value="selected">선택자료 ('+fmt(selected)+'행)</option>'}
       <option value="current">해당전표 · ${current?esc(printedVoucherNumber(current)):""}</option></select></label>
+    ${cash?["시작","종료"].map((label,i)=>`<label>출력 ${label}일<input type="date" name="${i?"cashTo":"cashFrom"}"
+      min="${esc(from||"0001-01-01")}" max="${esc(to||"9999-12-31")}" value="${esc((i?to:from)||"")}" ${(i?to:from)?"required":""}></label>`).join(""):""}
     <label>구분<select name="kind"><option value="">모든자료</option>
       <option value="in">${cash?"입금":"입고·입금"}</option><option value="out">${cash?"출금":"출고·출금"}</option></select></label>
     <label>정렬순서<select name="order"><option value="">거래별</option><option value="party">거래처순</option>
@@ -4745,14 +4751,21 @@ export function journalPrint(db,rows,current,{cash=false,cashPeriod=null,cashSea
   function resetOrder(){custom=null;orderEntry=current;draw();}
   const categories=cash?()=>({filtered:rows,condition:""}):reportCategoryFilter(form,rows,resetOrder);
   const cashIssue=cash?ledgerReportIssue(db.finance):"";
+  if(cash)f.cashFrom.oninput=f.cashTo.oninput=draw;
   const periodLabel=cash&&cashPeriod&&!cashSearch?document.createElement("label"):null;
   if(periodLabel)periodLabel.innerHTML='기간 잔액<select name="cashPeriodBalance"><option value="">표시 안 함</option><option value="show">이월·종료 잔액 표시</option></select>';
   function draw(){
     const options=new FormData(form),q=Object.fromEntries(options);
-    if(cashIssue){
+    const dateRange=cash&&q.scope==="all";
+    if(cash)for(const field of [f.cashFrom,f.cashTo]){
+      field.disabled=!dateRange;
+      field.parentElement.hidden=!dateRange;
+    }
+    const start=dateRange?f.cashFrom.value:from,end=dateRange?f.cashTo.value:to;
+    if(cashIssue||dateRange&&(!f.cashFrom.validity.valid||!f.cashTo.validity.valid||start&&end&&start>end)){
       print.disabled=true;
       form.querySelector("[data-xlsx]").disabled=true;
-      sheets.textContent=cashIssue+" 새로고침 후 장부 인쇄를 다시 여세요.";
+      sheets.textContent=!cashIssue?"장부 조회 기간 안에서 출력 시작일과 종료일을 확인하세요.":cashIssue+" 새로고침 후 장부 인쇄를 다시 여세요.";
       return;
     }
     const simpleCash=cash&&q.layout==="cashSimple";
@@ -4782,14 +4795,15 @@ export function journalPrint(db,rows,current,{cash=false,cashPeriod=null,cashSea
       " · "+(q.vouchers.map(v=>journalVoucherLabels[v]).join(" · ")||"전표 구분 미선택"):"")+
       (q.vouchers&&q.excludeNoProof?" · 증빙없음 표시 제외":"");
     const {filtered,condition}=categories();
-    const data=custom??journalReportRows(filtered,products,q,current,checked,cash,entries);
+    const source=dateRange?cashPrintRows(filtered,start,end):filtered;
+    const data=custom??journalReportRows(source,products,q,current,checked,cash,entries);
     const before=q.scope==="selected"?selected:q.scope==="current"?(current?1:0):rows.length;
     const range=before!==data.length?fmt(before)+"행 중 "+fmt(data.length)+"행 출력":"";
     const scopeLabel=range&&q.scope==="selected"?"선택자료":f.scope.selectedOptions[0].text;
     const direction=q.kind?f.kind.selectedOptions[0].text:"";
     const sorting=custom?"수동순서":(items||f.order.value)?f.order.selectedOptions[0].text:"";
     const scopeNote=[scopeLabel,range,direction,sorting,journalPartialNote(data,settlementHeads)].filter(Boolean).map(esc).join(" · ");
-    let scope=esc(from||"처음")+" ~ "+esc(to||"현재")+"　"+scopeNote+voucherNote+condition;
+    let scope=esc(start||"처음")+" ~ "+esc(end||"현재")+"　"+scopeNote+voucherNote+condition;
     if(q.scope==="current"&&data.length===1){
       const note=currentJournalContext(db.finance,data[0].entry,!!q.detail||items);
       const time=db.asOf?.slice(0,16).replace("T"," ");
@@ -4798,12 +4812,13 @@ export function journalPrint(db,rows,current,{cash=false,cashPeriod=null,cashSea
     }
     let periodNote="";
     if(periodLabel){
-      if(q.scope!=="all"||q.kind||(q.layout!=="list"&&!simpleCash)||data.length!==rows.length){
+      const balance=dateRange&&!q.kind&&(q.layout==="list"||simpleCash)&&data.length===source.length&&cashPeriod(start,end,source);
+      if(!balance){
         periodLabel.querySelector("select").value="";
         periodLabel.remove();
       }else{
         if(!periodLabel.isConnected)f.layout.closest("label").after(periodLabel);
-        if(q.cashPeriodBalance==="show")periodNote=`<p data-cash-period>${cashPeriod.openedDuring?"기간 중 개설잔액":"이월"} ${amountHTML(cashPeriod.opening,true)}　종료일 잔액 ${amountHTML(cashPeriod.closing,true)}</p>`;
+        if(q.cashPeriodBalance==="show")periodNote=`<p data-cash-period>${balance.openedDuring?"기간 중 개설잔액":"이월"} ${amountHTML(balance.opening,true)}　종료일 잔액 ${amountHTML(balance.closing,true)}</p>`;
       }
     }
     if(!cash){
