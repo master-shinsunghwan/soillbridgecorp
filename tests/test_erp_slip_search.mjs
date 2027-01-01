@@ -7285,6 +7285,14 @@ assert.doesNotMatch(slipSaveKeys(true,false),/연속 저장/);
   assert.match(quickCashChange(9850n,"10,000"),/거스름돈 .*150원/);
   console.log("PASS quick cash preview keeps keypad addition out of free text and compares exact tender to rounded total");
   {
+    const creditReview=(cash,card,credit)=>quickCashSplit(13030n,cash,"",card,credit);
+    assert.deepEqual(creditReview("20000","2000","3,030"),{minimum:6970n,tender:20000n,change:12000n,cash:8000n,card:2000n,credit:3030n,balance:0n});
+    assert.equal(creditReview("0","","13030").cash,0n);
+    assert.equal(creditReview("0","13030","0").credit,0n);
+    assert.equal(creditReview("0","13031","0").field,"card");
+    assert.equal(creditReview("3000","","10000").field,"credit");
+    for(const bad of ["-1","1.5","1,00","11031"])assert.equal(creditReview("20000","2000",bad).field,"credit");
+    assert.equal(quickCardRemainder(creditReview("20000","","3030")),null);
     const splitTender=(received,change,card)=>quickCashSplit(3260n,received,change,card);
     const allocation=splitTender("5,000","2,000","100");
     assert.equal(allocation.minimum,1740n);
