@@ -14030,7 +14030,7 @@ function purchaseLinks(db,api,fields,snapshot,onRefresh){
       if(!modal.open)return;
       onRefresh(null);
       records=[];
-      status.textContent=error.message;
+      status.textContent="조회 실패 · "+error.message;
     }finally{refresh.disabled=false;}
   };
   function render(offset){
@@ -14073,6 +14073,13 @@ function purchaseLinks(db,api,fields,snapshot,onRefresh){
     prev.disabled=!start;
     next.disabled=start+size>=found.length;
     const range=prev.hidden?"":" 중 "+(start+1)+"~"+Math.min(found.length,start+size)+"건";
+    if(!found.length){
+      list.replaceChildren();
+      status.textContent="0건 · "+historyTime(data.asOf)+" 기준 · "+(records.length?
+        "검색 조건에 맞는 전표가 없습니다. 이 거래처의 발주모아 연결 매입 전표는 "+money(records.length)+"건입니다.":
+        "이 거래처에 발주모아와 연결된 매입 전표가 없습니다.");
+      return;
+    }
     status.textContent=found.length+"건"+range+" · "+historyTime(data.asOf)+" 기준 · 검색 전체 전표액 · ";
     status.insertAdjacentHTML("beforeend",highlightWon(purchaseLinkTotals(found)+" · 반출 차감 전"+
       (found.some(r=>r.returns.length)?" · "+purchaseNet(found):""))+" · 선택하면 이력만 열립니다.");
@@ -15136,7 +15143,11 @@ function saleOrderLookup(db,api,context,snapshot,onRefresh,openShipment){
     next.hidden=page===pages-1;
     pageLabel.textContent=pages===1?"":(page+1)+" / "+pages;
     status.textContent=shown.length?"주문행 "+money(shown.length)+"건　·　"+historyTime(data.asOf)+" 기준":
-      "이 조건에 해당하는 수주가 없습니다.";
+      "0건 · "+historyTime(data.asOf)+" 기준 · "+(rows.length?
+        "이 조건에 해당하는 수주가 없습니다. 검색 전 주문행 "+money(rows.length)+"건":
+        !data.orders.some(o=>o.party_id===partyId)?"이 거래처에 등록된 수주가 없습니다.":
+        skuId?"선택 품목으로 조회할 수 있는 수주가 없습니다. 품목 선택을 해제하고 확인하세요.":
+        "이 거래처의 수주가 있으나 표시할 수 없습니다. 재고와 품목 연결을 확인하세요.");
     if(byMovement&&shown.length){
       const count=shown.reduce((n,row)=>n+row.events.length,0);
       add(status,"small"," · 해당 날짜의 출고·회수 "+money(count)+"건 · 주문 수량과 반품 잔량은 주문행 전체 기준");
