@@ -34,15 +34,17 @@ class SlipKeyboardTests(unittest.TestCase):
               const product = {id:"p", code:"PAN", name:"팬", unit:"개"};
               const entries = Array.from({length:12}, (_,i) => ({
                 id:i+1, kind:"sale", sku_id:"p", reference:"ORDER-"+i, party:"예시",
-                state:"posted", quantity:1, price:1000, gross:1000, tax:0
+                trade_date:"2026-12-"+(22-i), state:"posted", quantity:1, price:1000, gross:1000, tax:0
               }));
               const activity = entries.map(({id}, i) => ({id, effective_on:"2026-12-"+(22-i), factor:1}));
               const db = {finance:{entries:entries.slice(1), products:[product], activity}};
               window.restoreEntries = () => {db.finance.entries = entries;};
+              window.shiftPosting = day => {activity[0].effective_on = day;};
               window.mixedItems = () => {
                 entries.forEach((r,i) => r.kind = ["sale","purchase","sale_return","purchase_return"][i%4]);
-                activity.forEach((r,i) => r.effective_on = i<6 ? "2026-12-22" : "2026-12-21");
+                activity.forEach((r,i) => r.effective_on = entries[i].trade_date = i<6 ? "2026-12-22" : "2026-12-21");
                 entries[2].reversal_id = 99;
+                entries[2].reversed_on = entries[2].trade_date;
                 activity.unshift({...activity[2], factor:-1});
                 db.actor = "example";
               };
@@ -59,7 +61,13 @@ class SlipKeyboardTests(unittest.TestCase):
             page.keyboard.press("Escape")
             expect(warning).to_have_count(0)
             self.assertEqual(page.evaluate("picked"), [])
-            page.evaluate("restoreEntries(); search(false)")
+            page.evaluate("restoreEntries(); shiftPosting('2026-12-21'); search(false)")
+            expect(warning.get_by_role("alert")).to_contain_text("반영일")
+            expect(page.locator("#slipSearch")).to_have_count(0)
+            page.keyboard.press("Escape")
+            expect(warning).to_have_count(0)
+            self.assertEqual(page.evaluate("picked"), [])
+            page.evaluate("shiftPosting('2026-12-22'); search(false)")
             rows = page.locator("#slipSearch [data-hit]")
             count = page.locator("#slipSearch [name=count]")
             query = page.locator("#slipSearch [name=ref]")
@@ -364,7 +372,7 @@ class SlipKeyboardTests(unittest.TestCase):
           const {findJournalDate,daybook} = await import("/desktop.js");
           const date = "2026-12-23";
           const entry = {id:7, serial:"7", kind:"income", state:"posted", gross:1100, tax:100,
-            reference:"TX-02", book:"현금", memo:"시험", quantity:1, price:1000, reversal_id:8, trade_date:date};
+            reference:"TX-02", book:"현금", memo:"시험", quantity:1, price:1000, reversal_id:8, reversed_on:date, trade_date:date};
           const rows = [-1, 1].map(factor => ({id:7, factor, effective_on:date}));
           const db = {asOf:date, actor:"example", permissions:[], parties:[],
             finance:{products:[], books:[], entries:[entry], activity:rows}};

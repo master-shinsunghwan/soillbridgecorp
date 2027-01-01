@@ -11637,6 +11637,11 @@ import {openingHistoryRows,openingBatchMatches,openingPrintRows} from "../static
   assert.equal(check({reversed_on:entry.trade_date},{effective_on:entry.trade_date}),"");
   assert.match(check({},{effective_on:entry.trade_date}),/취소일/);
   assert.match(check({trade_date:"2026-12-21"}),/거래일/);
+  const saleReport=activity=>ledgerReportIssue({entries:[{...entry,kind:"sale",book_id:null}],books:[],
+    activity:activity.map(a=>({...a,cash:0}))});
+  assert.equal(saleReport([posted,undo]),"");
+  assert.match(saleReport([posted,{...undo,effective_on:entry.trade_date}]),/취소일/);
+  assert.match(saleReport([{...posted,effective_on:"2001-02-03"},undo]),/반영일/);
   for(const date of ["2026-12-21","2026-12-32","2027-02-29",""])
     assert.match(check({reversed_on:date},{effective_on:date}),/취소일/);
   assert.match(check({book_id:7}),/장부/);

@@ -2105,11 +2105,12 @@ export function historyBookSummary(found,q){
 
 function checkedSlipIndex(finance){
   const entries=journalEntryIndex(finance);
-  if(entries)return slipIndex(finance,entries);
+  const issue=entries?activityDateIssue(finance.activity,entries):journalMismatch;
+  if(!issue)return slipIndex(finance,entries);
   // A lookup can also open over an unsaved entry. Keep the editor and its focus.
   const warning=document.createElement("dialog");
   warning.setAttribute("aria-label","거래내역 확인 필요");
-  warning.innerHTML='<p role="alert">'+journalMismatch+'</p><p>입력 중인 내용을 확인한 뒤 장부를 다시 조회하세요.</p><form method="dialog"><button autofocus>닫기</button></form>';
+  warning.innerHTML='<p role="alert">'+esc(issue)+'</p><p>입력 중인 내용을 확인한 뒤 장부를 다시 조회하세요.</p><form method="dialog"><button autofocus>닫기</button></form>';
   warning.onclose=()=>warning.remove();
   document.body.append(warning);
   warning.showModal();
@@ -4810,7 +4811,8 @@ export function journalPrint(db,rows,current,{cash=false,cashPeriod=null,cashSea
   let custom=null,orderEntry=current;
   function resetOrder(){custom=null;orderEntry=current;draw();}
   const categories=reportCategoryFilter(form,rows,resetOrder);
-  const cashIssue=cash?ledgerReportIssue(db.finance):"";
+  const reportIssue=cash?ledgerReportIssue(db.finance):
+    entries?activityDateIssue(db.finance.activity,entries):journalMismatch;
   if(cash)f.cashFrom.oninput=f.cashTo.oninput=draw;
   const periodLabel=cash&&cashPeriod&&!cashSearch?document.createElement("label"):null;
   if(periodLabel)periodLabel.innerHTML='기간 잔액<select name="cashPeriodBalance"><option value="">표시 안 함</option><option value="show">이월·종료 잔액 표시</option></select>';
@@ -4822,10 +4824,10 @@ export function journalPrint(db,rows,current,{cash=false,cashPeriod=null,cashSea
       field.parentElement.hidden=!dateRange;
     }
     const start=dateRange?f.cashFrom.value:from,end=dateRange?f.cashTo.value:to;
-    if(cashIssue||dateRange&&(!f.cashFrom.validity.valid||!f.cashTo.validity.valid||start&&end&&start>end)){
+    if(reportIssue||dateRange&&(!f.cashFrom.validity.valid||!f.cashTo.validity.valid||start&&end&&start>end)){
       print.disabled=true;
       form.querySelector("[data-xlsx]").disabled=true;
-      sheets.textContent=!cashIssue?"장부 조회 기간 안에서 출력 시작일과 종료일을 확인하세요.":cashIssue+" 새로고침 후 장부 인쇄를 다시 여세요.";
+      sheets.textContent=!reportIssue?"장부 조회 기간 안에서 출력 시작일과 종료일을 확인하세요.":reportIssue+" 새로고침 후 장부 인쇄를 다시 여세요.";
       return;
     }
     const simpleCash=cash&&q.layout==="cashSimple";
@@ -6675,21 +6677,34 @@ export function dailyReportRows(rows,section,tradeKinds=dailyTradeKinds){
   }).join("");
 }
 
+function validReportDay(day){
+  return typeof day==="string"&&/^\d{4}-\d{2}-\d{2}$/.test(day)&&day>="0001-01-01"&&
+    Number.isFinite(Date.parse(day))&&new Date(day).toISOString().slice(0,10)===day;
+}
+
+// Check both sides before date filtering can hide a misplaced reversal.
+function activityDateIssue(activity,entries){
+  for(const a of activity){
+    const entry=entries.get(a.id);
+    if(!validReportDay(a.effective_on)||a.effective_on!==(a.factor===1?entry.trade_date:entry.reversed_on)||
+        a.effective_on<entry.trade_date||Boolean(entry.reversal_id)!==Boolean(entry.reversed_on))
+      return "전표 거래일·취소일과 장부 반영일을 확인하세요.";
+  }
+  return "";
+}
+
 export function ledgerReportIssue(finance){
   const entries=journalEntryIndex(finance);
   if(!entries||!Array.isArray(finance.books))return "전표 또는 장부 목록이 불완전합니다.";
-  const valid=day=>typeof day==="string"&&/^\d{4}-\d{2}-\d{2}$/.test(day)&&day>="0001-01-01"&&
-    Number.isFinite(Date.parse(day))&&new Date(day).toISOString().slice(0,10)===day;
+  const issue=activityDateIssue(finance.activity,entries);
+  if(issue)return issue;
   const books=new Map();
   for(const b of finance.books){
-    if(!b?.id||books.has(b.id)||!valid(b.opening_date))return "장부 번호 또는 개설일을 확인하세요.";
+    if(!b?.id||books.has(b.id)||!validReportDay(b.opening_date))return "장부 번호 또는 개설일을 확인하세요.";
     books.set(b.id,b.opening_date);
   }
   for(const a of finance.activity){
     const entry=entries.get(a.id);
-    if(!valid(a.effective_on)||a.effective_on!==(a.factor===1?entry.trade_date:entry.reversed_on)||
-        a.effective_on<entry.trade_date||Boolean(entry.reversal_id)!==Boolean(entry.reversed_on))
-      return "전표 거래일·취소일과 장부 반영일을 확인하세요.";
     if(a.cash!==0&&(!books.has(entry.book_id)||a.effective_on<books.get(entry.book_id)))
       return "입출금 장부 연결과 개설일을 확인하세요.";
   }
