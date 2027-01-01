@@ -5765,7 +5765,7 @@ import {returnBalanceText,returnRemainderText,originalReturns,originalReturnHist
   assert.equal(returnBalanceText(original,{...used,quantity:5}), "");
 }
 
-import {historyLineContext} from "../static/erp/ledger.js";
+import {historyLineContext,historyCopySource} from "../static/erp/ledger.js";
 {
   const result={reference:"Q",serial:1,date:"2026-12-30"};
   const row={id:"e",reference:"Q",serial:1,trade_date:result.date,kind:"sale",quick_entry:true,
@@ -5790,6 +5790,19 @@ import {historyLineContext} from "../static/erp/ledger.js";
     console.log("PASS copy history preserves voucher number and original item position");
     assert.match(label([{...source,reversal_id:"later"}]),/원본 취소$/);
     const current=copyOrigin=>historyLineContext({entries:[copied,source]},"e",{...result,copyOrigin});
+    const posted={...source,serial:7};
+    const target=(entries=[copied,posted],patch={},discarded)=>historyCopySource({entries},"e",
+      {...result,copyOrigin:{id:posted.id,canceled:false},...patch},discarded);
+    assert.equal(target(),posted);
+    assert.equal(target([posted],{},{...copied,copied:true}),posted);
+    for(const patch of [{serial:2},{date:"2026-01-01"},{reference:"other"},{copyOrigin:null},
+        {copyOrigin:{id:"other",canceled:false}},{copyOrigin:{id:posted.id,canceled:null}}])
+      assert.equal(target(undefined,patch),null);
+    for(const entries of [[posted],[copied,posted,posted],[copied,copied,posted],
+        [copied,{...posted,state:"draft"}],[copied,{...posted,reversal_id:"later"}]])
+      assert.equal(target(entries),null);
+    assert.equal(target(undefined,{copyOrigin:{id:posted.id,canceled:true}}),posted);
+    console.log("PASS copy history opens only the unique verified original");
     assert.match(current({id:source.id,canceled:true}),/원본 취소$/);
     assert.doesNotMatch(current({id:source.id,canceled:false}),/원본 취소|확인 필요/);
     for(const status of [null,{id:source.id,canceled:null},{id:"other",canceled:true}])

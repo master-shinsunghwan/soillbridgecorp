@@ -15730,7 +15730,7 @@ function quickSettlementContext(finance,line,html){
 
 export function historyLineContext(finance,id,result,html=false){
   const line=uniqueRecord(finance?.entries,id);
-  if(!line||line.reference!==result.reference||line.serial!==result.serial||line.trade_date!==result.date)return "";
+  if(!matchesHistory(line,result))return "";
   const cost=line.cost_type&&trades.includes(line.kind)?chargeHistoryContext(finance,line,null,html):"";
   if(line.copy_origin_id){
     const label="복사 원본 · "+copyOriginLabel(line,uniqueRecord(finance.entries,line.copy_origin_id),result);
@@ -15773,6 +15773,19 @@ export function historyLineContext(finance,id,result,html=false){
   return parts.join(" · ");
 }
 
+function matchesHistory(line,result){
+  return !!line&&line.reference===result.reference&&line.serial===result.serial&&line.trade_date===result.date;
+}
+
+export function historyCopySource(finance,entry,result,discarded){
+  const line=discarded||uniqueRecord(finance?.entries,entry),link=result.copyOrigin;
+  if(!matchesHistory(line,result)||line.id!==entry||(discarded&&!line.copied)||
+      !link?.id||link.id!==line.copy_origin_id||link.id===entry||typeof link.canceled!=="boolean")return null;
+  const source=uniqueRecord(finance?.entries,link.id);
+  return source?.state==="posted"&&source.reference&&source.trade_date&&source.serial!=null&&
+    (!source.reversal_id||link.canceled)?source:null;
+}
+
 export async function showEntryHistory(db,api,entry,initial,discarded){
   if(document.querySelector("#entryHistory[open]"))return;
   document.querySelector("#entryHistory:not([open])")?.remove();
@@ -15788,27 +15801,51 @@ export async function showEntryHistory(db,api,entry,initial,discarded){
   modal.onclose=()=>modal.remove();
   modal.showModal();
   const info=modal.querySelector("p"),body=modal.querySelector(".pickerList");
-  async function loadHistory(prefetched){
+  const jump=document.createElement("button"),retry=document.createElement("button");
+  jump.type=retry.type="button";
+  retry.textContent="다시 조회";
+  const title=modal.querySelector("h2");
+  async function loadHistory(prefetched,source=null){
+    const id=source?.id??entry;
+    const navigating=jump.isConnected||retry.isConnected;
+    if(navigating)close.focus({preventScroll:true});
+    title.textContent=source?"복사 원본 이력":"전표 이력";
+    modal.setAttribute("aria-label",title.textContent);
     info.textContent="이력을 조회하고 있습니다.";
+    body.replaceChildren();
+    body.scrollTop=body.scrollLeft=0;
+    retry.remove();
+    jump.remove();
+    if(source){
+      jump.textContent="사본 이력으로 돌아가기";
+      jump.onclick=()=>loadHistory();
+      jump.disabled=true;
+      close.before(jump);
+    }
     try{
-      const result=prefetched??await api({op:"entry_history",actor:db.actor,entry});
+      const result=prefetched??await api({op:"entry_history",actor:db.actor,entry:id});
       if(!modal.open)return;
-      const context=discarded?discardedHistoryContext(discarded,entry,result,db.finance):historyLineContext(db.finance,entry,result,true);
+      if(source&&!matchesHistory(source,result))throw new Error("복사 원본과 이력이 일치하지 않습니다. 다시 조회하세요.");
+      const context=!source&&discarded?discardedHistoryContext(discarded,id,result,db.finance):historyLineContext(db.finance,id,result,true);
       info.textContent=`${result.reference}　·　자료일자 ${result.date}　·　일련번호 ${result.serial}`;
       if(context)info.insertAdjacentHTML("beforeend","<br>"+context);
       body.innerHTML=entryHistoryTable(db,result.events);
+      const origin=!source&&historyCopySource(db.finance,entry,result,discarded);
+      if(origin){
+        jump.textContent="복사 원본 이력";
+        jump.onclick=()=>loadHistory(undefined,origin);
+        close.before(jump);
+      }
     }catch(err){
       if(!modal.open)return;
       info.textContent=err.message;
-      const retry=document.createElement("button");
-      retry.type="button";
-      retry.textContent="다시 조회";
-      retry.onclick=()=>{
-        retry.remove();
-        close.focus();
-        loadHistory();
-      };
+      retry.onclick=()=>loadHistory(undefined,source);
       close.before(retry);
+    }finally{
+      jump.disabled=false;
+      if(modal.open&&navigating&&document.activeElement===close){
+        (retry.isConnected?retry:jump.isConnected?jump:close).focus({preventScroll:true});
+      }
     }
   }
   await loadHistory(initial);
