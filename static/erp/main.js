@@ -1,6 +1,6 @@
 import {planEditor} from "./receivables.js";
 import * as lucide from "/lucide/dist/esm/lucide.js";
-import {orderInputLimit,checkedInventoryHolds,ledgerUI,setParentVouchers,ledgerEntryShortcut,copySelectedSlips,journalCopyBook,partyInfo,showEntryHistory,discardedPreview,movementTradeDefaults,slipMemos,privateSlipAction,warehouseKitCapacity,voucherStockLabels} from "./ledger.js";
+import {orderInputLimit,checkedInventoryHolds,ledgerUI,setParentVouchers,ledgerEntryShortcut,copySelectedSlips,journalCopyBook,partyInfo,showEntryHistory,discardedPreview,movementTradeDefaults,movementStatementLookup,movementCopySource,movementCopyError,slipMemos,privateSlipAction,warehouseKitCapacity,voucherStockLabels} from "./ledger.js";
 import {alignLedgerSelection,menus,tree,daybook,journalActionKey,focusJournalTree,setPeriod,bindSearchInput,bindColumns,columnRow,matchesColumns,slipSearch,productPrint,productTypeMatch,itemReport,checkedPartyBalances,productAliasIndex,productAliases,productBrandMatch,productCatalogMatch,openBookFavorites,ledgerMatcher,bindLookupSteps} from "./desktop.js";
 import {componentPreview,componentFulfilment,orderVouchers,voucherReview,journalVoucherReview,sortVoucherReview,voucherAmounts,shippingState,orderMatches,orderRowSearch,transferRowSearch,orderStatus,orderStateMarkup,orderReturnLimit,reviewedOrderReturn,sortOrderRows,copyOrder,
   movementPostingTone,movementPreferences,movementScope,reportMovement,movementPrintRows,movementFields,movementField,movementSortFields,movementSort,isMovementPrice,movementMeasure} from "./stock.js";
@@ -47,7 +47,7 @@ const shippingLabel=r=>dueLabels[shippingState(r,kst(db.asOf).slice(0,10))];
 const states = {pending:"승인 대기",approved:"확정",expired:"만료",released:"해제",used:"전환 완료"};
 const mobile = matchMedia("(max-width: 760px)");
 let approvedHoldCounts=new Map();
-let db, stockById, records, selected, active = "stock", version = 0, request;
+let db, stockById, movementStatement, records, selected, active = "stock", version = 0, request;
 let balances=new Map();
 let aliasIndex;
 let profiles=new Map();
@@ -616,7 +616,11 @@ function detail(r) {
     if(active==="moves"&&!view().transfers&&!view().losses)
       actions+=button("수불 작업",'data-move-menu aria-haspopup="dialog"');
     if(destination)actions+=button("이동창고 재고",'data-jump="transferTarget"');
-    if(r.entry_id&&db.finance)actions+=button("원전표 보기",`data-bill="${r.entry_id}"`);
+    if(r.entry_id&&db.finance){
+      const status=movementStatement?.(r);
+      if(status)desc+='<p data-movement-statement>개별 명세서 · '+escapeHTML(status)+'</p>';
+      actions+=button("원전표 보기",`data-bill="${r.entry_id}"`);
+    }
   }
   const kit=s&&stockView()?kitCapacityText(s,true):"";
   const summary = s ? `<div class="summary"><strong>${active==="products"?escapeHTML(s.code)+" · ":""}${escapeHTML(s.name)} · ${escapeHTML(s.warehouse)}</strong>
@@ -2127,6 +2131,31 @@ function showMovementActions(){
     };
     dialog.append(link);
   }
+  const snapshot=db,original=movementCopySource(snapshot,movement);
+  if(original){
+    const copy=document.createElement("button"),status=document.createElement("p");
+    copy.textContent="전표 복사";
+    status.setAttribute("role","status");
+    status.textContent=original.reference+" · 새 초안으로 복사합니다. 재고 반영은 다시 선택하세요.";
+    copy.onclick=async()=>{
+      copy.disabled=true;
+      status.textContent="수불 내역과 원전표 확인 중…";
+      let fresh;
+      try{fresh=await api();}catch{ /* Keep the menu open for retry. */ }
+      if(!dialog.open)return;
+      copy.disabled=false;
+      if(db!==snapshot||active!=="moves"||selected!==movement){
+        status.textContent="선택이 바뀌었습니다. 수불 내역을 다시 선택하세요.";
+        return;
+      }
+      const error=movementCopyError(snapshot,fresh,movement);
+      if(error){status.textContent=error;return;}
+      dialog.close();
+      go("ledger");
+      ledger.copyMovement(original,fresh,movement);
+    };
+    dialog.append(copy,status);
+  }
   const close=document.createElement("button");
   close.textContent="닫기";
   close.onclick=()=>dialog.close();
@@ -2665,6 +2694,7 @@ async function refresh(message="",resultMode,acceptSnapshot){
     aliasIndex=productAliasIndex(db);
     profiles=new Map((db.itemProfiles||[]).map(p=>[p.code,p]));
     categories=new Map((db.itemCategories?.rows||[]).map(r=>[r.code,r]));
+    movementStatement=db.finance?movementStatementLookup(db):null;
     stockById=new Map(db.stock.map(r=>[r.id,r]));
     if(initial){
       if(db.permissions.includes("erp_view"))Object.assign(labels,inventoryLabels);

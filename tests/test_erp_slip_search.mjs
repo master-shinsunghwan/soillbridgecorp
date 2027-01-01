@@ -7460,6 +7460,59 @@ import {recentStockKey,recentStockPreferences} from "../static/erp/ledger.js";
   assert.equal(movementTradeDefaults({...db,finance:null},v),null);
   console.log("PASS manual entry from stock keeps only the explicit party and single day, with write access");
 }
+import {movementCopySource,movementCopyError,movementStatementLookup} from "../static/erp/ledger.js";
+{
+  const move={action_id:"post1",entry_id:"e",stock_id:"w",operation:"post",quantity:3,delta:3,blocked_delta:0,
+    actor:2,created_at:"2026-12-25T10:00:00+09:00",party_id:"p",party:"유통",party_code:"P",line_ref:"P-1"};
+  const product={id:"i",code:"F",name:"팬",unit:"개"};
+  const stock={...product,id:"w",warehouse:"본창고"};
+  const party={id:"p",name:"유통",code:"P",trade_side:"purchase"};
+  const row={id:"e",decision_id:"post1",manual_stock_id:"w",state:"posted",reference:"P-1",party_id:"p",
+    party_code:"P",party:"유통",trade_date:"2026-12-25",kind:"purchase",sku_id:"i",quantity:3,
+    price:1000,tax:300,gross:3300,credit_amount:0};
+  const db={actor:5,permissions:["erp_view","erp_finance_view","erp_finance_write"],moves:[move],
+    parties:[party],stock:[stock],finance:{products:[product],entries:[row]},componentRecipes:{}};
+  const source=(changes={},data=db)=>movementCopySource({...data,finance:{...data.finance,entries:[{...row,...changes}]}},move);
+  assert.deepEqual(source(),row);
+  const sale={...row,kind:"sale",party_id:"s",party_code:"S"};
+  const sold={...move,delta:-3,party_id:"s",party_code:"S"};
+  const other={...db,parties:[party,{...party,id:"s",trade_side:"sale",code:"S"}],
+    moves:[sold],finance:{...db.finance,entries:[sale]}};
+  assert.equal(movementCopySource(other,sold),sale);
+  const ret={...sale,id:"ret",kind:"sale_return",target_id:"e",decision_id:"post2",reference:"R-1",
+    quantity:1,gross:1100,tax:100};
+  const received={...sold,entry_id:"ret",action_id:"post2",delta:1,blocked_delta:1,quantity:1,line_ref:"R-1"};
+  const version={sale_id:sale.id,revision:1,document:{party:sale.party,name:product.name,unit:product.unit,lines:[sale]}};
+  const viewer={...other,moves:[sold,received],permissions:["erp_view","erp_finance_view"],
+    finance:{...other.finance,entries:[sale,ret],revisions:[version]}};
+  const status=movementStatementLookup(viewer);
+  assert.equal(status(sold),"1차 보관 후 변경");
+  assert.equal(status(received),"원매출 1차 보관 후 변경 · 반입 미반영");
+  assert.equal(status({...received,entry_id:"e"}),"");
+  assert.equal(movementStatementLookup({...viewer,permissions:["erp_view"]})(sold),"");
+  assert.equal(movementStatementLookup({...viewer,moves:[sold,sold]})(sold),"");
+  assert.equal(movementStatementLookup({...viewer,finance:{...viewer.finance,revisions:[]}})(sold),"미보관");
+  assert.equal(movementCopySource(viewer,sold),null);
+  assert.equal(movementCopySource({...viewer,permissions:db.permissions},received),null);
+  console.log("PASS movement status distinguishes individual archived sales from subsequent returns without write access");
+  for(const patch of [{state:"draft"},{reversal_id:"rev"},{kind:"purchase_return"},{kind:"sale"},{manual_stock_id:"z"},
+      {sku_id:"x"},{reference:"P-2"},{decision_id:"post2"},{gross:3301},{quantity:4},{party_code:"S"},{party_id:"s"},
+      ...["balju_order","balju_line","balju_link","freight_key","booking_batch","movement_id","target_id",
+        "original_booking","source_shipped","manual_group","voucher_ref","bank_ref","cost_type"].map(key=>({[key]:"link"}))])
+    assert.equal(source(patch),null,JSON.stringify(patch));
+  for(const patch of [{operation:"reverse"},{operation:"receive"},{delta:-3},{delta:"3"},{quantity:4},
+      {reservation_id:"r"},{blocked_delta:1},{stock_id:"other"},{entry_id:"other"},{party_code:"S"}]){
+    const changed={...move,...patch};
+    assert.equal(movementCopySource({...db,moves:[changed]},changed),null,JSON.stringify(patch));
+  }
+  for(const patch of [{moves:[]},{moves:[move,move]},{moves:[move,{...move,action_id:"other"}]},
+      {stock:[stock,stock]},{stock:[{...stock,unit:"박스"}]},{stock:[{...stock,warehouse:"별도"}]},
+      {componentRecipes:{w:{parts:[{id:"x"}]}}},{parties:[party,party]},{finance:null},{actor:6},
+      {finance:{...db.finance,entries:[row,{...row,id:"other"}]}},
+      ...db.permissions.map(key=>({permissions:db.permissions.filter(p=>p!==key)}))])
+    assert.match(movementCopyError(db,{...db,...patch},move),/수불 내역/);
+  console.log("PASS movement copy accepts only unique posted manual sales and purchases with matching inventory and account");
+}
 import {continuedMovementDefaults} from "../static/erp/ledger.js";
 {
   const party={id:"p",code:"P1",name:"유통",trade_side:"purchase"};

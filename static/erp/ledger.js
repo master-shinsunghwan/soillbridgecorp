@@ -2040,6 +2040,73 @@ export function copyableSlip(r,cashView){
   return !copyBlockReason(r,cashView);
 }
 
+// Only follow the original, posted inventory decision. A matching reference
+// or party name is insufficient to identify a sale or a particular return.
+function linkedMovementTrade(db,move){
+  if(!move?.entry_id||move.operation!=="post"||!db?.actor||!db.finance||
+      !db.permissions?.includes("erp_finance_view")||!db.permissions.includes("erp_view"))return null;
+  const current=uniqueRecord(db.moves,move.action_id,"action_id");
+  if(!current||["entry_id","operation","stock_id","party_id","party_code","party","quantity","delta",
+      "blocked_delta","created_at","line_ref","actor"].some(key=>current[key]!==move[key])||
+      current.reservation_id||!Number.isSafeInteger(current.delta)||
+      uniqueRecord(db.moves,current.entry_id,"entry_id")!==current)return null;
+  const rows=db.finance.entries,row=uniqueRecord(rows,current.entry_id);
+  if(typeof row?.kind!=="string"||row.state!=="posted"||row.reversal_id||row.movement_id||row.balju_line||row.balju_link||
+      row.manual_stock_id!==current.stock_id||
+      row.decision_id!==current.action_id||uniqueRecord(rows,current.action_id,"decision_id")!==row||
+      row.party_id!==current.party_id||row.reference!==current.line_ref||row.quantity!==current.quantity||
+      !Number.isSafeInteger(row.quantity)||row.quantity<1||Math.abs(current.delta)!==row.quantity||
+      balanceSourceError(row))return null;
+  const stock=uniqueRecord(db.stock,current.stock_id),product=uniqueRecord(db.finance.products,row.sku_id);
+  const party=uniqueRecord(db.parties,row.party_id);
+  if(typeof stock?.warehouse!=="string"||!stock.warehouse.trim()||!product?.code||
+      stock.code!==product.code||stock.name!==product.name||
+      !party?.code||party.code!==current.party_code||party.name!==current.party||
+      !tradePartyMatches(db,db,row.party_id,row.kind.replace(/_return$/,""),true)||
+      !stockTradeMatches(row,party,stock,product,current.delta))return null;
+  return row;
+}
+
+// Use the same individual archive as the ledger. No inference about delivery,
+// grouped statements or tax invoices is made from this status.
+export function movementStatementLookup(db){
+  const lookup=statementStatusLookup(db.finance);
+  return move=>{
+    const row=linkedMovementTrade(db,move);
+    return row?lookup(row)?.label||"":"";
+  };
+}
+
+export function movementCopySource(db,move){
+  if(!db?.actor||priceAccessError(db,db)||!db.componentRecipes||
+      Array.isArray(db.componentRecipes)||typeof db.componentRecipes!=="object")return null;
+  const row=linkedMovementTrade(db,move);
+  if(!copyableSlip(row,false)||move.blocked_delta!==0||row.manual_group||row.voucher_ref||
+      row.voucher_line||row.voucher_count||row.cost_type||row.settlement_group)return null;
+  const recipe=db.componentRecipes[move.stock_id];
+  return recipe&&(!Array.isArray(recipe.parts)||recipe.parts.length)?null:row;
+}
+
+function movementCopyIssue(opening,fresh,move){
+  const source=movementCopySource(fresh,move);
+  if(!source||opening.actor!==fresh.actor||
+      uniqueRecord(opening.stock,move.stock_id)?.warehouse!==uniqueRecord(fresh.stock,move.stock_id)?.warehouse)
+    return "수불 내역과 원전표의 연결을 다시 확인하세요. 수불부를 새로 조회해 주세요.";
+  return "";
+}
+
+function copyOpeningError(snapshot,fresh,original,cash){
+  return fresh?copySourceError(fresh,snapshot,original,cash)||copyReviewError(snapshot,fresh,[original])||
+    entryListError(snapshot.finance,fresh.finance,{numbered:true})||(!cash&&proofListError(fresh)):
+    "원전표를 확인하지 못했습니다. 다시 시도하세요.";
+}
+
+export function movementCopyError(snapshot,fresh,move){
+  const original=movementCopySource(snapshot,move);
+  if(!original||!fresh)return "수불 내역을 확인하지 못했습니다. 다시 조회해 주세요.";
+  return movementCopyIssue(snapshot,fresh,move)||copyOpeningError(snapshot,fresh,original,false);
+}
+
 export function copiedChargeSummary(row){
   if(!row?.cost_type||!copyableSlip(row,false))return "";
   return costs[row.cost_type]+" · 공급가액 "+money(row.price)+"원 · 세액 "+money(row.tax)+"원 · 합계 "+money(row.gross)+"원";
@@ -8006,7 +8073,7 @@ function draftCopyError(opening,fresh,data,cash){
 
 // Recheck the displayed product and private terms at save as well as at
 // insertion. Never send picker metadata or the comparison price to the API.
-export function prepareDraftTermsCheck(opening,data,active,{lines=[],current=0,stock=opening}={}){
+export function prepareDraftTermsCheck(opening,data,active,{lines=[],current=0,stock=opening,copyMove}={}){
   if(data.op!=="draft"||data.replacesQuick)return;
   const origin=data.copyOrigin||data.favoriteOrigin;
   const copying=origin||data.statementSources;
@@ -8033,6 +8100,10 @@ export function prepareDraftTermsCheck(opening,data,active,{lines=[],current=0,s
           (saved.manual_stock_id||"")===(data.manualStock||"")&&
           (saved.copy_origin_id||"")===(origin||"")&&
           (!data.extraItems||manualDraftResult(fresh,data,{duplicate:true}).ok))return "";
+    }
+    if(copyMove){
+      const issue=movementCopyIssue(opening,fresh,copyMove);
+      if(issue)return issue;
     }
     if(copying){
       const problem=draftCopyError(opening,fresh,data,cash);
@@ -22390,9 +22461,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     if(!button.getClientRects().length||db!==snapshot||selected?.id!==original.id||
       writing||document.querySelector("dialog[open]"))return;
     if(held&&document.activeElement===document.body)button.focus({preventScroll:true});
-    const error=fresh?copySourceError(fresh,snapshot,original,cash)||copyReviewError(snapshot,fresh,[original])||
-      entryListError(snapshot.finance,fresh.finance,{numbered:true})||(!cash&&proofListError(fresh)):
-      "원전표를 확인하지 못했습니다. 다시 시도하세요.";
+    const error=copyOpeningError(snapshot,fresh,original,cash);
     if(error)return missingSource(error);
     openForm("copySlip",{original,copySnapshot:fresh});
   }
@@ -22431,7 +22500,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         target.focus({preventScroll:true});
     };
   }
-  function openForm(op,{shipment,shipmentDay,shipmentSnapshot,source,favorite,original,copySnapshot,selection,recoveryId,fromMoves,quickDay,quickPicker,dateNotice,historyReport,fastEntry,statementCopy,previousDraft,continuedAuto,previousFast}) {
+  function openForm(op,{shipment,shipmentDay,shipmentSnapshot,source,favorite,original,copySnapshot,copyMove,selection,recoveryId,fromMoves,quickDay,quickPicker,dateNotice,historyReport,fastEntry,statementCopy,previousDraft,continuedAuto,previousFast}) {
     if(op==="voucherSettle")return openVoucherSettlement();
     if(selected&&(op==="post"||op==="manualPost")){
       const group=selected.settlement_group?settlementRows(selected):
@@ -23951,7 +24020,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     if(batch||singleReview||copying){
       // Single copies, including cash and charges, have no multi-line editor.
       checkDraftTerms=data=>batch?batch.draftTermsCheck(data,stockData):
-        prepareDraftTermsCheck(copySnapshot||historyDb,data,terms.current,{stock:stockData});
+        prepareDraftTermsCheck(copySnapshot||historyDb,data,terms.current,{stock:stockData,copyMove});
     }
     if(batch||singleReview){
       checkTotal=bindTotalCheck(form,batch,focusSlipField,taxFreeItems,terms);
@@ -26297,5 +26366,10 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     next.scrollIntoView({block:"nearest",inline:"nearest"});
     alignLedgerSelection(list);
   };
-  return {start, open, openJournal, openJournalMovement, focusEntry, openMovement:fromMoves=>{if(!$("finRetry"))openForm("add",{fromMoves});}};
+  return {start, open, openJournal, openJournalMovement, focusEntry,
+    copyMovement(original,copySnapshot,copyMove){
+      if(!writing&&!$("finRetry")&&!document.querySelector("dialog[open]")&&entries.get(original.id)===original)
+        openForm("copySlip",{original,copySnapshot,copyMove});
+    },
+    openMovement:fromMoves=>{if(!$("finRetry"))openForm("add",{fromMoves});}};
 }

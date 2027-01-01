@@ -291,6 +291,8 @@ class SlipKeyboardTests(unittest.TestCase):
         code.fill("LID")
         expect(panel).to_have_count(0)
         dialog.locator("[data-close]").click()
+        # The native close event removes the previous search dialog asynchronously.
+        expect(dialog).to_have_count(0)
 
         # F8 may show opening stock even when there are no posted trades.
         page.evaluate("productHistory()")
