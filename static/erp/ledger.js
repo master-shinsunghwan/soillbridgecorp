@@ -9373,6 +9373,14 @@ export function decisionSelection(data,current){
   return data.entry||data.manualGroup||data.request;
 }
 
+// The server may encounter a different allocation first when locking a group.
+export function allocationRecovery(data,changed,entries){
+  const field=data.group?"receipt_group":"settlement_group",group=data.group||data.settlementGroup;
+  if(!group||!["post","reverse","discard"].includes(data.op)||!data.entry||
+      entries.get(data.entry)?.[field]!==group||entries.get(changed)?.[field]!==group)return changed;
+  return data.entry;
+}
+
 const decisionLabels={post:"확정",reverse:"취소",discard:"초안 폐기",voucher_settlement:"결제 초안 저장"};
 
 // entry_history also includes discarded drafts. Other 409s (e.g. a changed
@@ -26420,12 +26428,23 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     submitDraft(save,action==="continue");
   };
   function showChangedDecision(error){
-    const id=error.changedEntry,save=$("moneySubmit"),close=$("moneyClose");
+    const id=allocationRecovery(payload,error.changedEntry,entries),save=$("moneySubmit"),close=$("moneyClose");
     const reload=document.createElement("button");
     reload.id="moneyReload";
     reload.type="button";
     reload.className="primary";
     reload.textContent="장부 다시 조회";
+    const grouped=payload.group||payload.settlementGroup;
+    const reversal=error.uncertainDecision==="reverse"||grouped&&payload.op==="reverse";
+    if(grouped){
+      const cash=form.querySelector("[data-cash-preview]");
+      if(cash)cash.textContent="장부 다시 조회 후 잔액을 확인하세요.";
+      for(const hint of form.querySelectorAll("[data-allocation-balance]"))
+        hint.textContent="원전표 미결 잔액 재확인 필요";
+      for(const plan of form.querySelectorAll("[data-plan-comparison]"))plan.hidden=true;
+      const balance=form.querySelector("[data-refresh-cash-balance]");
+      if(balance)balance.disabled=true;
+    }
     const checkVoucher=error.uncertainDecision==="voucher_settlement"&&!error.duplicate&&form.querySelector("[data-check-voucher]");
     const controls=$("moneyFields").querySelectorAll(
       "input:enabled,select:enabled,textarea:enabled,button:enabled:not([data-review-history],[data-review-archive])");
@@ -26465,7 +26484,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         dialog.close();
         balju.redraw();
         // Discarded drafts have no ledger row. Show their history, never an unrelated draft.
-        if(entries.has(id))focusEntry(id,error.uncertainDecision==="reverse"&&entries.get(id).reversal_id?-1:1);
+        if(entries.has(id))focusEntry(id,reversal&&entries.get(id).reversal_id?-1:1);
         else showEntryHistory(db,api,id,history);
       }finally{
         writing=reload.disabled=close.disabled=false;

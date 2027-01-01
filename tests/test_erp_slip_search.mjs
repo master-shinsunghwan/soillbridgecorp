@@ -3438,12 +3438,17 @@ import {voucherSettlementDate} from "../static/erp/ledger.js";
   assert.equal(voucherSettlementDate(lines,[{...row,state:"discarded"},{...row,target_id:"z"}]).min,"2026-12-01");
   console.log("PASS full settlement date includes latest linked reversal on fully paid lines");
 }
-import {voucherScheduleText,voucherSchedules,voucherAppliedDetails,voucherDraftSummary,voucherSettlementBlock,settlementSourceBlock,settlementBooksMatch,cashBalanceSnapshot,copyPaymentSnapshot,allocationDecisionResult,reviewedCashRows} from "../static/erp/ledger.js";
+import {voucherScheduleText,voucherSchedules,voucherAppliedDetails,voucherDraftSummary,voucherSettlementBlock,settlementSourceBlock,settlementBooksMatch,cashBalanceSnapshot,copyPaymentSnapshot,allocationRecovery,allocationDecisionResult,reviewedCashRows} from "../static/erp/ledger.js";
 {
   const sources=["a","b"].map(id=>({id,kind:"sale",party_id:"S",state:"posted",reference:id,gross:300,remaining:300}));
   const rows=sources.map((s,i)=>({id:"r"+i,target_id:s.id,target:s.reference,party_id:"S",book_id:"B",
     receipt_group:"G",kind:"receipt",state:"draft",gross:i?100:200}));
   const posted=rows.map((row,i)=>({...row,state:"posted",decision_id:i?"request":"other",reviewer:1}));
+  const index=new Map(rows.map(r=>[r.id,r]));
+  const selected={entry:"r1",group:"G",op:"post"};
+  assert.equal(allocationRecovery(selected,"r0",index),"r1");
+  assert.equal(allocationRecovery(selected,"outside",index),"outside");
+  assert.equal(allocationRecovery({...selected,group:"other"},"r0",index),"r0");
   const data={group:"G",entry:"r0",actor:1,op:"post",request:"request"};
   const run=(parts,targets=sources,input=data,prior=rows)=>allocationDecisionResult(
     {actor:1,finance:{entries:[...parts,...targets]}},input,{saved:true},[...prior,...sources]).ok;
