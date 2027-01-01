@@ -4017,7 +4017,7 @@ class Inventory(unittest.TestCase):
         from workhub_documents import render_pdf
 
         sku = str(next(p["id"] for p in self.ledger_state()["products"] if p["code"] == self.code.upper()))
-        self.entry("sale", sku=sku, baljuOrder="PRIVATE-ORDER", baljuLine="PRIVATE-LINE",
+        self.entry("sale", sku=sku, baljuOrder="PRIVATE-ORDER", baljuLine="PRIVATE-LINE-PDF"+self.code,
                    baljuAmount=132000, memo="PRIVATE-MEMO")
         query = {"kind": "sales", "party": self.part, "from": "2026-02-01", "to": "2026-02-01"}
         doc, = self.document_list(query)["documents"]
@@ -4025,6 +4025,52 @@ class Inventory(unittest.TestCase):
         self.assertNotIn("PRIVATE-", str(doc))
         with pymupdf.open(stream=render_pdf(doc), filetype="pdf") as pdf:
             self.assertNotIn("PRIVATE-", pdf[0].get_text())
+
+    def test_statement_order_after_partial_return_and_rearchive(self):
+        from io import BytesIO
+        from openpyxl import load_workbook
+        from workhub_ledger import statement_workbook
+
+        def export(*rows):
+            with erp.connect() as db:
+                raw, _ = statement_workbook(db, {"rows": list(rows)})
+            sheet, = load_workbook(BytesIO(raw)).worksheets
+            self.assertNotIn("PRIVATE-", str(list(sheet.values)))
+            return [row[1:10] for row in list(sheet.values)[1:]]
+
+        sku = str(next(p["id"] for p in self.ledger_state()["products"] if p["code"] == self.code.upper()))
+        first = self.entry("sale", sku=sku, reference="REF-A"+self.code, qty=3, price=2961, tax=888,
+                           baljuOrder="PRIVATE-ORDER", baljuLine="PRIVATE-LINE"+self.code,
+                           baljuAmount=9771, memo="PRIVATE-MEMO")
+        second = self.entry("sale", False, sku=sku, reference="REF-B"+self.code, qty=8, price=880, tax=704,
+                            itemNote="PRIVATE-NOTE")
+        self.write("post", entry=second, basis=first, priceChecked="yes")
+        self.write("archive_statement", entry=first, lines=[first], version=0)
+        a = [first, 9770, 887, 9770, 1]
+        b = [second, 7740, 700, 7740, 0]
+        self.assertEqual([row[0] for row in export(b, a)], ["REF-B"+self.code, "REF-A"+self.code])
+        credit = self.entry("sale_return", target=first, qty=1, price=2961, tax=296)
+        with self.assertRaises(erp.Invalid):
+            export(b, a)
+        a = [first, 6513, 591, 6513, 1]
+        row, sibling = export(a, b)
+        self.assertEqual(row[3:], (5922, 591, 6513, 6513, "보관 후 변경", 1))
+        self.assertEqual(sibling[3:8], (7040, 700, 7740, 7740, "미보관"))
+        with self.assertRaisesRegex(erp.Invalid, "반품 내역"):
+            self.write("archive_statement", entry=first, lines=[credit, first], version=1, reason="순서 오류")
+        self.write("archive_statement", entry=first, lines=[first, credit], version=1, reason="부분 반입")
+        with self.assertRaises(erp.Invalid):
+            export(a, b)
+        a[4] = 2
+        self.assertEqual(export(b, a)[1][7:], ("보관 일치", 2))
+        versions = sorted((r for r in self.ledger_state()["revisions"] if str(r["sale_id"]) == first),
+                          key=lambda r: r["revision"])
+        self.assertEqual([[line["id"] for line in r["document"]["lines"]] for r in versions],
+                         [[first], [first, credit]])
+        for revision in versions:
+            for marker in ("PRIVATE-ORDER", "PRIVATE-LINE", "PRIVATE-NOTE"):
+                self.assertNotIn(marker, str(revision["document"]))
+        self.quantity(100, 0, 0, 100)
 
     def test_separate_party_pdfs(self):
         from workhub_documents import read, export, due

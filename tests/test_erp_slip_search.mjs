@@ -12966,6 +12966,18 @@ import {filterRecentPrices,recentVoucherLabel,recentSupplyPreview,recentBookKey,
   const first={sale_id:"s",revision:1,document};
   const register=(...revisions)=>statementRegisterRows({entries,products,revisions});
   {
+    const original={...sale,trade_date:"2026-02-01",memo:"PRIVATE-MEMO",item_note:"PRIVATE-NOTE",
+      balju_order:"PRIVATE-ORDER",balju_line:"PRIVATE-LINE",quantity:3,price:2961,tax:887,gross:9770};
+    const other={...original,id:"second",reference:"A2",quantity:8,price:880,tax:700,gross:7740,price_order:2};
+    const credit={...original,id:"credit",kind:"sale_return",target_id:original.id,reference:"RET",
+      quantity:1,tax:296,gross:3257,price_order:3};
+    const current=statementRegisterRows({entries:[other,credit,original],products,revisions:[]});
+    const [group]=groupedStatements(current);
+    assert.deepEqual(group.rows.map(r=>[r[1],r[4],r[7],r[8]]),[["A1",3,887,9770],["RET",-1,-296,-3257],["A2",8,700,7740]]);
+    assert.doesNotMatch(JSON.stringify(group.rows),/PRIVATE-/);
+    assert.deepEqual(current.map(r=>r.sale.id),["second","s"]);
+  }
+  {
     const status=(rows,revisions)=>{
       const lookup=statementStatusLookup({entries:rows,products,revisions});
       return row=>lookup(row)?.label??"";
