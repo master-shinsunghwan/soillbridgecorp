@@ -88,6 +88,31 @@ class Inventory(unittest.TestCase):
         self.quantity(100, 10, 20, 70)
         return str(self.state()["orders"][0]["id"]), hold
 
+    def test_picker_terms_are_separate_and_rejected_values_leave_no_sku(self):
+        code = self.code + "-terms"
+        data = dict(skuMode="new", code=code, name="신규", unit="개", warehouse="본창고",
+                    safety=0, taxFree=False)
+        terms = dict(purchasePrice=2220, purchaseQty=7, salePrice=3330, saleQty=4)
+        for bad in [None, {}, dict(terms, saleQty=0), dict(terms, purchaseQty=False),
+                    dict(terms, purchasePrice=-1), dict(terms, salePrice=10**12), dict(terms, grade=2)]:
+            with self.assertRaises(erp.Invalid):
+                self.write("sku", pickerTerms=bad, **data)
+        token = str(uuid4())
+        self.write("sku", request=token, pickerTerms=terms, **data)
+        self.assertTrue(self.write("sku", request=token, pickerTerms=terms, **data)["duplicate"])
+        for rights in (["erp_view"], ["erp_view", "erp_finance_view"]):
+            with erp.connect() as db:
+                rows = erp.snapshot(db, rights)["itemProfiles"]
+            profile = next(p for p in rows if p["code"] == code.upper())
+            self.assertEqual((profile["quantity"], profile["revision"]), (7, 1))
+            if "erp_finance_view" in rights:
+                self.assertEqual(profile["purchase_price"], 2220)
+                self.assertEqual(profile["grades"][0], {"price": 3330, "qty": 4})
+                self.assertEqual(profile["grades"][1:], [{"price": None, "qty": None}]*7)
+            else:
+                self.assertIsNone(profile["purchase_price"])
+                self.assertIsNone(profile["grades"])
+
     def test_picker_tax_profile_is_atomic_and_idempotent(self):
         code = self.code + "-tax"
         data = dict(skuMode="new", code=code, name="면세 테스트", unit="개", warehouse="본창고", safety=0)

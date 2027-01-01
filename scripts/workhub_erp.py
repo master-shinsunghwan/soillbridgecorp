@@ -296,6 +296,11 @@ def mutate(db, actor, data, staff=None, *, source_order=None, stock_allowed=True
         # Warehouse numbers and report positions are unique across all active warehouses.
         db.execute("SELECT pg_advisory_xact_lock(14001, 2)")
     new_profile = op == "sku" and data.get("skuMode") == "new" and "taxFree" in data
+    if op == "sku" and "pickerTerms" in data:
+        terms = data["pickerTerms"]
+        if not new_profile or not isinstance(terms, dict) or set(terms) != {
+                "purchasePrice", "purchaseQty", "salePrice", "saleQty"}:
+            raise Invalid("신규 품목의 매입·매출 단가와 표준수량을 확인하세요.")
     if op == "sku" and "taxFree" in data and (not new_profile or type(data["taxFree"]) is not bool):
         raise Invalid("새 품목의 과세구분을 확인하세요.")
     if op in ("item_category", "item_profile") or new_profile:
@@ -385,11 +390,18 @@ def mutate(db, actor, data, staff=None, *, source_order=None, stock_allowed=True
                 raise Invalid("이미 등록된 품목코드입니다. 품목대장에서 확인하세요.")
             created = db.execute("""INSERT INTO erp.stock_key(sku_id,warehouse)
                 VALUES (%s,%s) RETURNING id""", (product["id"], warehouse)).fetchone()
-            if data.get("taxFree"):
+            terms = data.get("pickerTerms", {})
+            if data.get("taxFree") or any(v is not None for v in terms.values()):
                 from uuid import uuid4
-                mutate(db, actor, {"op": "item_profile", "request": str(uuid4()),
-                                   "sku": str(product["id"]), "revision": 0, "alias": "", "brand": "",
-                                   "qty": None, "price": None, "taxFree": True}, staff)
+                profile = {"op": "item_profile", "request": str(uuid4()),
+                           "sku": str(product["id"]), "revision": 0, "alias": "", "brand": "",
+                           "qty": terms.get("purchaseQty"), "price": terms.get("purchasePrice"),
+                           "taxFree": data["taxFree"]}
+                if terms.get("salePrice") is not None or terms.get("saleQty") is not None:
+                    grades = [{"qty": None, "price": None} for _ in range(8)]
+                    grades[0] = {"qty": terms["saleQty"], "price": terms["salePrice"]}
+                    profile["grades"] = grades
+                mutate(db, actor, profile, staff)
             return {"saved": True, "stock": str(created["id"]), "sku": str(product["id"])}
         if "skuMode" in data:
             # Copy creates a new SKU, while an extra warehouse shares the same
@@ -689,7 +701,7 @@ def handle(handler, user, post=False):
                     and op not in ("bank_batch", "transfer_xlsx", "journal_xlsx", "statement_xlsx", "ledger_xlsx")):
                 raise Invalid("요청 크기를 확인하세요.")
             required = {"erp_finance_view", "erp_finance_write"} if op in FINANCE else {"erp_view", OPERATIONS[op]}
-            if op == "sku" and "taxFree" in data:
+            if op == "sku" and ("taxFree" in data or "pickerTerms" in data):
                 required.update({"erp_finance_view", "erp_finance_write"})
             if op in ("item_profile", "grade_settings"):
                 required.update({"erp_view", "erp_manage"})

@@ -25242,20 +25242,28 @@ export function ledgerUI({refresh,api,navigate,openPickerItem,openParty,showJour
                p.name!==data.name.trim()||p.unit!==data.unit.trim()||s.warehouse!==data.warehouse.trim()||
                !Array.isArray(fresh.itemProfiles)||products.has(p.id))return null;
             const profiles=fresh.itemProfiles.filter(row=>row.code===key);
-            if(data.taxFree?profiles.length!==1||profiles[0].revision!==1||profiles[0].tax_free!==true:profiles.length!==0)return null;
+            const terms=data.pickerTerms,profile=profiles[0];
+            if(data.taxFree||terms){
+              if(profiles.length!==1||profile.revision!==1||profile.tax_free!==data.taxFree||
+                 profile.quantity!==(terms?.purchaseQty??null)||profile.purchase_price!==(terms?.purchasePrice??null))return null;
+              const grade=profile.grades?.[0];
+              if((grade?.qty??null)!==(terms?.saleQty??null)||(grade?.price??null)!==(terms?.salePrice??null))return null;
+            }else if(profiles.length)return null;
             // Merge only the newly verified SKU. Existing price, order and tax bases stay frozen.
             const snapshots=new Set([db,historyDb,stockData]);
             for(const source of snapshots)if(!source||source.finance.products.some(row=>row.code===key||row.id===p.id)||
               source.stock.some(row=>row.code===key||row.id===s.id)||!Array.isArray(source.itemProfiles)||
               source.itemProfiles.some(row=>row.code===key))return null;
-            if(data.taxFree){
+            if(profile){
               for(const rows of new Set([...snapshots].map(source=>source.itemProfiles)))rows.push(profiles[0]);
-              taxFreeItems.add(p.id);
+              if(data.taxFree)taxFreeItems.add(p.id);
             }
             for(const rows of new Set([...snapshots].map(source=>source.finance.products)))rows.push(p);
             for(const rows of new Set([...snapshots].map(source=>source.stock)))rows.push(s);
             products.set(p.id,p.code+" · "+p.name+" ("+p.unit+")");
             skuCodes.set(p.id,p.code);
+            // The cached private-offer index predates this verified product.
+            privateSelection=undefined;
             batch?.replaceStock(stockData);
             f.sku.add(new Option(products.get(p.id),p.id));
             return p.id;

@@ -2697,6 +2697,14 @@ function openPickerItem(code,complete){
   $("caption").textContent="새 품목 등록";
   fields.name.closest("label").insertAdjacentHTML("afterend",`<label>과세구분<select name="taxFree" required>
     <option value="taxable">과세</option><option value="exempt">면세</option></select></label>`);
+  const terms=[["salePrice","매출 1등급 단가 (원)"],["saleQty","매출 1등급 표준수량"],
+    ["purchasePrice","매입단가 (원)"],["purchaseQty","매입 표준수량"]];
+  fields.unit.closest("label").insertAdjacentHTML("afterend",terms.map(([key,label])=>{
+    const quantity=key.endsWith("Qty");
+    return `<label>${label}<input name="${key}" data-picker-term type="number" inputmode="numeric"
+      step="1" min="${quantity?1:0}" max="${quantity?99999999:999999999999}" placeholder="선택" enterkeyhint="next"></label>`;
+  }).join(""));
+  $("fields").insertAdjacentHTML("beforeend","<p>단가와 수량은 품목대장 기준입니다. 거래처 전용단가는 변경하지 않습니다.</p>");
   $("fields").insertAdjacentHTML("beforeend","<p>저장하면 품목대장에 바로 등록됩니다. 입력 중인 거래는 저장되지 않습니다.</p>");
   fields.code.value=code;
   fields.code.dispatchEvent(new Event("input",{bubbles:true}));
@@ -3235,6 +3243,7 @@ function checkRegistration(){
   };
   for(const field of fields){
     if(!field.reportValidity())return false;
+    if(field.hasAttribute("data-picker-term")&&!field.value)continue;
     if(!field.value.trim())return fail(field,"공백만 입력할 수 없습니다.");
   }
   if(registrationCode().blocked)return fail(f.code,"이미 등록된 코드로는 저장할 수 없습니다.");
@@ -3339,6 +3348,12 @@ $("entry").onsubmit=async e=>{
       if(!["taxable","exempt"].includes(data.taxFree))throw new Error("새 품목의 과세구분을 확인하세요.");
       data.skuMode="new";
       data.taxFree=data.taxFree==="exempt";
+      const terms={};
+      for(const field of e.target.querySelectorAll("[data-picker-term]")){
+        terms[field.name]=field.value===""?null:field.valueAsNumber;
+        delete data[field.name];
+      }
+      if(Object.values(terms).some(v=>v!==null))data.pickerTerms=terms;
     }
     const result=await api(data);
     if(complete){
