@@ -707,6 +707,11 @@ function confirmPrint(modal,button,review){
   });
 }
 
+export function statementMemoCount(documents){
+  return documents.reduce((total,{rows,itemLabels})=>total+rows.filter(row=>
+    itemLabels?.get(row)===null&&String(row[3]??"").trim()).length,0);
+}
+
 function printStatement(documents,options={},actor,asOf){
   if(document.getElementById("statementPrint"))return;
   const defaultDay=documents[0]?.period?.byTrade?"거래처별 마지막 거래일":documents[0]?.period?"거래처별 마지막 매출일":"매출일";
@@ -740,6 +745,16 @@ function printStatement(documents,options={},actor,asOf){
     <button type="button" data-close>닫기</button><button type="button" class="primary" data-print>인쇄</button>
     </div><div class="statementPages"></div>`;
   const pages=modal.querySelector(".statementPages");
+  const memoCount=statementMemoCount(documents);
+  const memoHint=document.createElement("small");
+  memoHint.dataset.printMemoHint="";
+  memoHint.className="baljuWarning";
+  memoHint.style.gridColumn="1 / -1";
+  memoHint.hidden=true;
+  if(memoCount){
+    memoHint.textContent="품목명 없는 "+memoCount+"개 행은 적요가 인쇄됩니다. 거래처에 보여도 되는 내용인지 확인하세요.";
+    modal.querySelector(".buttons").prepend(memoHint);
+  }
   if(options.lineScope){
     const scope=document.createElement("strong");
     scope.textContent=options.lineScope;
@@ -880,6 +895,7 @@ function printStatement(documents,options={},actor,asOf){
   };
   function draw(){
     pages.replaceChildren();
+    memoHint.hidden=true;
     const hasStatement=type.value==="statement"||
       type.value==="multi"&&controls.some(c=>c.doc==="statement"&&c.check.checked);
     hideQuantity.closest("label").hidden=itemLines.closest("label").hidden=!hasStatement;
@@ -913,6 +929,7 @@ function printStatement(documents,options={},actor,asOf){
       status.textContent=count?`총 ${count*documents.length}부 · 금액과 합계 선택은 거래명세서에만 적용됩니다. 청구서·입금표는 금액을 표시하고 물류·사용자정의 양식은 숨깁니다.`:"인쇄할 양식을 선택하세요.";
     }else forms=[{doc:type.value,sets:Number(setsInput.value),which:copies.value,amounts:showAmounts.checked,total:showTotal.checked}];
     print.disabled=!forms.length;
+    memoHint.hidden=!forms.some(form=>form.doc!=="paymentProof");
     for(const {doc,sets,which,amounts,total,title} of forms){
       const proof=doc==="paymentProof";
       const omit=doc==="statement"&&hideQuantity.checked;

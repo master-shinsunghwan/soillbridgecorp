@@ -9800,7 +9800,7 @@ import {statementPrintScope,statementDateFor} from "../static/erp/reports.js";
   assert.equal(statementDateFor(null,[first]).value,"");
   console.log("PASS statement dates follow the exact open selection including explicit blanks and reset on a scope change");
 }
-import {statementOptions,statementStatusLookup,statementRegisterRows,statementLookupLines,statementLookupOrder,registerColumnMatch,printForms,registerTotals,groupedStatements,journalReceipt,journalStatementRows,journalStatementScope,statementSelectionNote,selectedBill,tradePeriodStatements,journalSalesOnly} from "../static/erp/reports.js";
+import {statementMemoCount,statementOptions,statementStatusLookup,statementRegisterRows,statementLookupLines,statementLookupOrder,registerColumnMatch,printForms,registerTotals,groupedStatements,journalReceipt,journalStatementRows,journalStatementScope,statementSelectionNote,selectedBill,tradePeriodStatements,journalSalesOnly} from "../static/erp/reports.js";
 {
   const rows=[["B10",2n,12,2],["B2",100n,5,3],["B1",12n,null,null]].map(([reference,subtotal,due,day])=>({
     sale:{reference,remaining:due},sheet:{subtotal,tax:0n},last:day?{saved_at:"2026-12-0"+day+"T09:00:00Z"}:null
@@ -12966,6 +12966,16 @@ import {filterRecentPrices,recentVoucherLabel,recentSupplyPreview,recentBookKey,
   const first={sale_id:"s",revision:1,document};
   const register=(...revisions)=>statementRegisterRows({entries,products,revisions});
   {
+    const raw={...sale,sku_id:null,memo:"별도 포장",item_note:"PRIVATE",trade_date:"2026-02-01"};
+    const [manual]=statementRegisterRows({entries:[raw],products,revisions:[]});
+    assert.equal(statementMemoCount([manual.sheet]),1);
+    assert.equal(statementMemoCount(groupedStatements([manual])),1);
+    assert.equal(manual.sheet.rows[0][3],"별도 포장");
+    assert.doesNotMatch(JSON.stringify(manual.sheet.rows),/PRIVATE/);
+    assert.equal(statementMemoCount(register().map(row=>row.sheet)),0);
+    assert.equal(statementMemoCount([{rows:[["2026-02-01","A"]]}]),0);
+  }
+  {
     const original={...sale,trade_date:"2026-02-01",memo:"PRIVATE-MEMO",item_note:"PRIVATE-NOTE",
       balju_order:"PRIVATE-ORDER",balju_line:"PRIVATE-LINE",quantity:3,price:2961,tax:887,gross:9770};
     const other={...original,id:"second",reference:"A2",quantity:8,price:880,tax:700,gross:7740,price_order:2};
@@ -13034,6 +13044,8 @@ import {filterRecentPrices,recentVoucherLabel,recentSupplyPreview,recentBookKey,
     const archive={...first,document:{party:sale.party,name:null,unit:null,code:null,cost_type,lines}};
     const data={entries:[original,credit],products,revisions:[archive]};
     const [row]=statementRegisterRows(data);
+    assert.equal(statementMemoCount([row.sheet]),2);
+    assert.equal(statementMemoCount([journalArchive(row).sheet]),2);
     assert.equal(statementStatusLookup(data)(credit).label,"원매출 1차 보관 일치 · "+label+" 감액 포함");
     assert.equal(statementReturnNote(row.sheet,[credit]),"현재 확정 "+label+" 감액 1건");
     const beforeCredit={...data,revisions:[{...first,document:{...archive.document,lines:lines.slice(0,1)}}]};
