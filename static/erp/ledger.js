@@ -23397,6 +23397,8 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       if(op==="credit"){
         // Recheck even when a previous refresh succeeded. Another operator can
         // reverse the voucher or reserve its remaining units during editing.
+        // Compare with the last verified input limits, including a manual reload.
+        const before=reviewedReturn;
         latest=await refreshReturnSource?.(reselect);
         if(!latest||!dialog.open||!reselect.isConnected||writing||reselect.disabled||
            document.querySelector("dialog[open]:not(#moneyDialog)"))return;
@@ -23404,9 +23406,9 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
           $("moneyError").textContent="조회 중 거래일이 변경되었습니다. 원전표 다시 선택을 재시도하세요.";
           return;
         }
-        availabilityChange=returnReselectNotice(r,returnRoom(r),latest.finance.entries,
-          r.movement_id?recovery().available(r.movement_id):null,latest.fulfilment,
-          r.tax-(returned.get(r.id)?.tax??0));
+        availabilityChange=returnReselectNotice(r,before.room,latest.finance.entries,
+          before.recovery,latest.fulfilment,
+          before.tax);
         catalogChange=voucherCatalogChange(r,db,latest);
         availabilityChange=catalogChange||availabilityChange;
       }else if(op==="settle"){
@@ -23660,7 +23662,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       };
       syncSettlement();
     }
-    let used,returnWarning="",exhausted=null,returnPlans=db.finance.plans,refreshRecovery,stockData=historyDb;
+    let reviewedReturn,used,returnWarning="",exhausted=null,returnPlans=db.finance.plans,refreshRecovery,stockData=historyDb;
     let rejectedReturn;
     function clearReturnRejection(){
       if(rejectedReturn&&$("moneyError").textContent===rejectedReturn.message)$("moneyError").textContent="";
@@ -23695,6 +23697,11 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       f.date.setAttribute("aria-describedby",[f.date.getAttribute("aria-describedby"),"returnDateHint"].filter(Boolean).join(" "));
       used=returned.get(r.id);
       const left=returnRoom(r);
+      function returnBaseline(moves){
+        return {room:r.quantity-(used?.quantity||0),tax:r.tax-(used?.tax??0),
+          recovery:r.movement_id?moves.available(r.movement_id):null};
+      }
+      reviewedReturn=returnBaseline(r.movement_id?recovery():null);
       f.qty.max=left;
       f.qty.value=Math.min(left,Number(f.qty.value));
       if(chargeReturn){
@@ -23961,6 +23968,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
             originalAmounts.hidden=false;
             if(sourceOrder)sourceOrder.hidden=false;
             showSlipBalance(balanceHint,r.party_id,false,null,"",fresh);
+            reviewedReturn=returnBaseline(refreshedMoves);
             if(!afterRejection)clearReturnRejection();
           }catch(error){
             if(!dialog.open||!reload.isConnected)return;
