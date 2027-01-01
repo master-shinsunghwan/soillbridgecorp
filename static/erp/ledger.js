@@ -17784,7 +17784,7 @@ function showManualOrder(initial,current,caption,slipNote,single,valid,kind,cata
     modal.close();
     // Showing the dialog can blur a tax field and refresh its line object.
     // Return the permutation of the original rows, not stale draft values.
-    apply(order.map(item=>initial.indexOf(item)));
+    apply(order.map(item=>initial.indexOf(item)),selected);
   };
   modal.onclose=()=>modal.remove();
   document.body.append(modal);
@@ -19090,13 +19090,16 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,{i
     // F5 and arrows move list focus without changing the line being edited.
     const focusedOrderLine=list.querySelector(".manualLine:focus-within button[data-line]");
     const selected=focusedOrderLine?Number(focusedOrderLine.dataset.line):current;
-    showManualOrder(items,selected,caption,f.slipNote?.value.trim(),single.checked,row=>valid(row)&&!needsQuantityTax(row),f.kind.value,catalog,stockById,order=>{
+    showManualOrder(items,selected,caption,f.slipNote?.value.trim(),single.checked,row=>valid(row)&&!needsQuantityTax(row),f.kind.value,catalog,stockById,(order,focusIndex)=>{
       if(!form.isConnected||!sort.isConnected||save.disabled)return;
       const active=order.indexOf(current);
       if(active<0||order.length!==lines.length)return;
       lines.splice(0,lines.length,...order.map(index=>lines[index]));
       edit(active);
-      list.scrollIntoView({block:"nearest"});
+      // The keyboard may be moving a different line from the one in the editor.
+      const target=focusedOrderLine&&list.querySelector(`button[data-line="${focusIndex}"]:not([data-remove])`);
+      target?.focus({preventScroll:true});
+      (target||list).scrollIntoView({block:"nearest"});
     });
   };
   function focusLineMemo(index){
