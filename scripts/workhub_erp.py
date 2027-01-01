@@ -167,7 +167,7 @@ def get(db, query, args):
     return row
 
 
-def snapshot(db, permissions=("erp_view",)):
+def snapshot(db, permissions=("erp_view",), *, viewer=None):
     db.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
     result = {
         "asOf": datetime.now(KST).isoformat(timespec="seconds"),
@@ -202,7 +202,7 @@ def snapshot(db, permissions=("erp_view",)):
             CASE WHEN %s THEN i.purchase_price END AS purchase_price
             FROM erp.item_profile i JOIN erp.sku s ON s.id=i.sku_id JOIN erp.action a ON a.id=i.id
             ORDER BY i.sku_id,i.revision DESC""", ("erp_finance_view" in permissions,)*3).fetchall(),
-        "orders": workhub_stock.order_rows(db),
+        "orders": workhub_stock.order_rows(db, viewer=viewer),
         "moves": db.execute(f"""
             SELECT m.*,a.actor,a.operation,a.created_at,p.name AS party,p.code AS party_code,
                    {workhub_stock.UNLINKED_TRANSFER_IN} AS unlinked_transfer_in,
@@ -752,7 +752,7 @@ def handle(handler, user, post=False):
                                     stock_allowed={"erp_view","erp_manage"} <= rights)
         else:
             with connect() as db:
-                result = snapshot(db, rights)
+                result = snapshot(db, rights, viewer=int(user["id"]))
             result.update(actor=int(user["id"]), permissions=user["permissions"],
                           name=user.get("display_name") or user["username"])
         handler.send_bytes(json.dumps(result, default=str, ensure_ascii=False).encode(),

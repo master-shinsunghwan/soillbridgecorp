@@ -361,7 +361,7 @@ function go(key, query, movementScope="allMoves",productSearch="both",selectedSt
   if(key==="products"&&query!==undefined)view().registrationOrigin=null;
   if(key==="products"&&query!==undefined)Object.assign(view(),{id:selectedStock,searchBy:productSearch,aliasScope:"",category:"",brandFilter:"",itemType:"",hasStock:false,limit:0,reportFilter:"",showItemDetail:false});
   if(key==="parties"&&query!==undefined)Object.assign(view(),{partySide:"",partySort:"name"});
-  if(key==="orders"&&query!==undefined)Object.assign(view(),{shipping:"",orderSort:"",orderCategory:"",reviewSelection:null});
+  if(key==="orders"&&query!==undefined)Object.assign(view(),{shipping:"",mineOnly:"",orderSort:"",orderCategory:"",reviewSelection:null});
   if(key==="moves"&&query!==undefined)Object.assign(view(),{transfers:movementScope==="transfers",losses:movementScope==="losses",showHiddenTransfers:false,printSelection:null,movementOrigin:null});
   $("search").value = view().query;
   $("title").textContent = labels[active];
@@ -986,6 +986,7 @@ function draw(){
       if((v.from&&day<v.from)||(v.to&&day>v.to)||(v.exactStock&&v.exactStock!==r.stock_id))return false;
     }
     if((active==="orders"||active==="holds")&&v.moveParty&&r.party_id!==v.moveParty)return false;
+    if(active==="orders"&&v.mineOnly==="1"&&r.reserved_by_me!==true)return false;
     if(active==="orders"&&v.orderCategory&&String(r.order_category??"none")!==v.orderCategory)return false;
     if(active==="orders"&&v.shipping&&!orderMatches(r,v.shipping,kst(db.asOf).slice(0,10)))return false;
     const displayed=fieldSelect?movementField(v.moveField).read(r,s,profileOf(s)):"";
@@ -1087,6 +1088,8 @@ function draw(){
       <optgroup label="처리 상태"><option value="received">접수 · 출고 전</option><option value="partial">부분 출고</option>
       <option value="shipped">전량 출고 이력</option><option value="cancelled">취소 포함</option>
       <option value="returned">반품 포함</option></optgroup></select>
+      <select id="orderOwner" aria-label="최초 예약 입력자 조회" title="최초 예약 입력자 기준입니다. 발주모아 출고 검토 담당자와는 별개입니다.">
+        <option value="">전체 입력자</option><option value="1">내가 예약한 수주</option></select>
       <select id="orderSort" aria-label="주문 정렬"><option value="">기본 정렬</option>
       <option value="newest">최근 등록순</option><option value="oldest">등록일순</option>
       <option value="lastShip">최근 출고일순</option><option value="due">출고요망일순</option><option value="line">주문행 번호순</option>
@@ -1104,6 +1107,8 @@ function draw(){
     }
     $("orderSort").value=v.orderSort||"";
     $("orderSort").onchange=e=>{v.orderSort=e.target.value;v.scroll=0;v.id=null;draw();};
+    $("orderOwner").value=v.mineOnly||"";
+    $("orderOwner").onchange=e=>{v.mineOnly=e.target.value;v.scroll=0;v.id=null;draw();};
     $("orderShipping").value=v.shipping||"";
     $("orderShipping").onchange=e=>{v.shipping=e.target.value;v.scroll=0;v.id=null;draw();};
     $("commands").insertAdjacentHTML("beforeend",button("수주내역 인쇄",'id="printOrders"'));
@@ -1854,6 +1859,7 @@ function orderReport(v,warehouses){
       <option value="category">분류별 수주 내역서 (내부용)</option>
       <option value="author">예약 입력자별 수주내역 (내부용)</option>
       <option value="mine">내가 입력한 수주내역 (내부용)</option></select></label>
+    <label>최초 예약 입력자<select name="mineOnly"><option value="">전체 입력자</option><option value="1">내가 예약한 수주</option></select></label>
     <label hidden>주문분류<select name="orderCategory" disabled><option value="">전체 주문분류</option>
       <option value="none">분류 미지정</option>
       ${(db.orderCategories?.rows||[]).map(r=>`<option value="${r.code}">${escapeHTML(r.name)}</option>`).join("")}
@@ -1881,21 +1887,26 @@ function orderReport(v,warehouses){
   fields.to.value=today;
   fields.warehouse.value=v.warehouse||"";
   fields.party.value=db.parties.find(p=>p.id===v.moveParty)?.code||"";
+  fields.mineOnly.value=v.mineOnly||"";
   if(v.orderCategory){
     fields.scope.value="category";
     fields.orderCategory.value=v.orderCategory;
   }
-  function syncCategory(){
+  function syncReportFields(){
+    const mine=fields.scope.value==="mine";
+    fields.mineOnly.disabled=mine;
+    fields.mineOnly.parentElement.hidden=mine;
     const enabled=fields.scope.value==="category";
     fields.orderCategory.disabled=!enabled;
     fields.orderCategory.parentElement.hidden=!enabled;
     modal.querySelector("[data-category-hint]").hidden=enabled||!v.orderCategory;
   }
-  fields.scope.onchange=syncCategory;
-  syncCategory();
+  fields.scope.onchange=syncReportFields;
+  syncReportFields();
   bindStockReport(modal,db.actor,"order",(q,range,report)=>{
     modal.querySelector("h2").textContent=report.title;
     return [fields.basis.selectedOptions[0].text,range,
+      q.mineOnly==="1"&&"내가 예약한 수주만",
       q.scope==="category"&&"주문분류 "+fields.orderCategory.selectedOptions[0].text,
       ["author","mine"].includes(q.scope)&&`최초 예약 입력자 기준 · 내 계정 #${db.actor}`,
       q.warehouse||"전체 창고",q.party&&"거래처 "+q.party,

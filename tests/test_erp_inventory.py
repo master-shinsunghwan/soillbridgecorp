@@ -631,6 +631,12 @@ class Inventory(unittest.TestCase):
                        line=self.code+str(actor), qty=2)
         orders = self.state()["orders"]
         self.assertTrue(all("reserved_by" not in row for row in orders))
+        for viewer in (2, 10, 3, None):
+            with erp.connect() as db:
+                rows = erp.snapshot(db, ["erp_view"], viewer=viewer)["orders"]
+            self.assertTrue(all("reserved_by" not in row for row in rows))
+            mine = [r["line_ref"] for r in rows if r["reserved_by_me"] and str(r["party_id"])==self.part]
+            self.assertEqual(mine, [self.code+str(viewer)] if viewer in (2,10) else [])
         target = next(row for row in orders if row["line_ref"]==self.code+"2")
         self.write("ship", actor=10, stock=self.stock, order=str(target["id"]), qty=1)
         view = report()
@@ -640,6 +646,14 @@ class Inventory(unittest.TestCase):
         self.assertEqual(report(scope="mine")["rows"], view["rows"][:1])
         self.assertEqual(report(scope="mine",actor=10)["rows"], view["rows"][1:])
         self.assertFalse(report(scope="mine",actor=3)["rows"])
+        for scope in ("open", "category", "daily", "party"):
+            filtered = report(scope=scope, mineOnly="1")
+            self.assertEqual([r[5] for r in filtered["rows"]], [self.code+"2"])
+            self.assertNotIn("예약 입력자", filtered["headers"])
+            with self.assertRaises(erp.Invalid):
+                report(scope=scope, mineOnly="1", actor=None)
+        with self.assertRaises(erp.Invalid):
+            report(scope="open", mineOnly="10")
         for invalid in (None, 0, -1, True, "2", 2**63):
             with self.assertRaises(erp.Invalid):
                 report(scope="mine",actor=invalid)

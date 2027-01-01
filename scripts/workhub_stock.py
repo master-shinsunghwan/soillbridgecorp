@@ -152,6 +152,7 @@ _ORDER_CATEGORY_JOIN = """
 
 # Keep the internal report column out of the general order snapshot.
 ORDER_ROWS_SQL = _ORDER_ROWS_QUERY.format(author_column=""",
+        coalesce(kit.reserved_by=%s::bigint,false) AS reserved_by_me,
         coalesce(memo.body,kit.order_memo) AS order_memo,memo.id AS memo_version,
         cat.code AS order_category,cat.id AS category_version""") + """
         LEFT JOIN (
@@ -257,11 +258,11 @@ def verified_order_parts(rows, parts, party):
     return units
 
 
-def order_rows(db, group=None):
+def order_rows(db, group=None, *, viewer=None):
     """Link to the original reservation, even after a recipe is changed or cleared."""
     rows = db.execute(ORDER_ROWS_SQL + """
         WHERE (%s::uuid IS NULL OR kit.group_id=%s)
-        ORDER BY r.created_at DESC,r.id""", (group,group)).fetchall()
+        ORDER BY r.created_at DESC,r.id""", (viewer,group,group)).fetchall()
     if group is None:
         # Match the order report's Korean business date. A return is not another shipment.
         dates = {m["reservation_id"]: m["last_shipped"].isoformat() for m in db.execute("""
@@ -776,8 +777,11 @@ def order_report(db, data):
         raise Invalid("주문분류를 확인하세요.")
     by_author = scope in ("author", "mine")
     # The handler checks the session actor. Never accept a separate staff ID.
-    owner = data.get("actor") if scope == "mine" else None
-    if scope == "mine" and (type(owner) is not int or not 0 < owner < 2**63):
+    if data.get("mineOnly", "") not in ("", "1"):
+        raise Invalid("예약 입력자 조건을 확인하세요.")
+    mine = scope == "mine" or data.get("mineOnly") == "1"
+    owner = data.get("actor") if mine else None
+    if mine and (type(owner) is not int or not 0 < owner < 2**63):
         raise Invalid("로그인 계정을 확인하세요.")
     # Select physical reservation lines only. Never expand today's recipe or re-open returns.
     date_filter = ("r.created_at >= %s AND r.created_at < %s" if basis == "created"
@@ -860,7 +864,7 @@ def order_report(db, data):
 
 def related_order_rows(db, selected, scope):
     """Find the original set children even if the recipe has changed since reservation."""
-    anchor = get(db, f"SELECT party_id,balju_order,component_id FROM ({ORDER_ROWS_SQL}) r WHERE id=%s", (selected,))
+    anchor = get(db, f"SELECT party_id,balju_order,component_id FROM ({ORDER_ROWS_SQL}) r WHERE id=%s", (None,selected))
     if scope == "source" and not anchor["balju_order"]:
         raise Invalid("발주모아 주문번호가 있는 예약만 묶어서 출력할 수 있습니다.")
     # Never infer related orders from names, dates, or a common line prefix.
