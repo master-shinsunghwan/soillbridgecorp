@@ -667,7 +667,7 @@ import {returnPickerReview,recoveryRegistration,shipmentRegistration,shipmentDat
   assert.equal(review(day,null,keep,[{...reversal,state:"discarded"}])(linked),"");
   console.log("PASS return picker reviews initial dates by source, recovery and closed trade period");
 }
-import {draftReturnReview,saleLookupAvailable,parentSaleBalance,linkedLedgerReturns,linkedReturnRoom,purchaseNet,saleLookupOrder,saleLookupDates,saleLookupMatcher,saleLookupQuery,saleOrderPeriod,saleOrderBounds,saleMovementDay,orderDetailIndex,orderDetailPrice,saleOrderIdentityMatcher,saleLookupTotals,saleReturnableUnits,saleReturnableText} from "../static/erp/ledger.js";
+import {draftReturnReview,saleLookupAvailable,parentSaleBalance,linkedLedgerReturns,linkedReturnRoom,purchaseNet,saleLookupOrder,saleLookupDates,saleLookupMatcher,saleLookupQuery,saleOrderPeriod,saleOrderBounds,saleMovementDay,orderDetailIndex,orderDetailPrice,saleOrderIdentityMatcher,saleOrderVouchers,saleLookupTotals,saleReturnableUnits,saleReturnableText} from "../static/erp/ledger.js";
 {
   const sale={id:"s",kind:"sale",state:"posted",party_id:"A",sku_id:"SKU",quantity:10,gross:11000,balju_order:"O",balju_line:"L"};
   const ret={id:"r",target_id:"s",kind:"sale_return",state:"posted",party_id:"A",sku_id:"SKU",quantity:2,gross:2200};
@@ -850,6 +850,9 @@ import {draftReturnReview,saleLookupAvailable,parentSaleBalance,linkedLedgerRetu
   const back={...sale,id:"return",kind:"sale_return",gross:3000};
   const row={setSale:{bills:[sale]},imported:[],events:[]};
   const linked={imported:[pending],events:[{bills:[back,{...sale,id:"void",reversal_id:"x"}]}]};
+  assert.deepEqual(saleOrderVouchers([row,row,linked,linked]).map(x=>x.bill.id),["parent","draft","return"]);
+  assert.equal(saleOrderVouchers([row,{...linked,imported:[{...sale,gross:12001}]}]),null);
+  assert.equal(saleOrderVouchers([{...row,order:{component_line:"KIT",line_ref:"PART"}}])[0].line,"KIT");
   const result=saleLookupTotals([row,row,linked,linked]);
   assert.equal(result,"연결 전표 3건 · 확정 매출 12,000원 · 반입 3,000원 · 순매출 9,000원 · 초안 매출 2,500원 · 반입 0원");
   assert.equal(saleLookupTotals([]),"");
