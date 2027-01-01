@@ -158,6 +158,17 @@ function auditDetail(cell,label,{entries,source}){
   }
 }
 
+// Compare the same quantity including tax. ERP unit prices exclude the line tax.
+export function linkLineReview(source,quantity,entry){
+  if(!source?.ok||![source.price,quantity,entry.quantity].every(n=>Number.isSafeInteger(n)&&n>0)||
+      !Number.isSafeInteger(source.amount)||!Number.isSafeInteger(entry.gross)||
+      BigInt(source.price)*BigInt(quantity)!==BigInt(source.amount))return null;
+  const expected=BigInt(source.price)*BigInt(entry.quantity);
+  const gap=expected-BigInt(entry.gross);
+  return {gap,text:"해당 수량 원본 "+fmt(expected)+"원 · 원본 − 전표 "+
+    (gap>0n?"+":"")+fmt(gap)+"원"};
+}
+
 // This is an arithmetic comparison, not evidence of how a posted voucher was made.
 // A split shipment can be rounded per voucher. Never use that to relax the link.
 export function linkComparison(source,quantity,entries){
@@ -177,6 +188,8 @@ export function linkComparison(source,quantity,entries){
   const diff=expected-amount;
   const match=entries.length>0&&entries.length<=100&&qty===quantity&&diff===0n;
   let hint="";
+  if(match&&entries.length>1&&entries.some(e=>linkLineReview(source,quantity,e)?.gap))
+    hint="합계는 일치하지만 전표별 차이가 서로 상쇄됩니다. 각 전표를 확인하세요.";
   if(compatible&&rounded&&qty===quantity&&diff!==0n){
     hint=(entries.length>1?"전표별 ":"")+"10원 반올림 계산과 일치 · "+fmt(expected)+"원 → "+fmt(amount)+
       "원. 원본 금액과 달라 연결할 수 없습니다. 새 초안을 만들기 전에 기존 전표를 확인하세요.";
@@ -430,7 +443,7 @@ export function baljuUI(getDb,openDraft,api,refresh,showDrafts){
     const refs=new Map((db.fulfilment||[]).map(m=>[m.action_id,m.line_ref]));
     const selected=new Map();
     el("linkSource").textContent=title[side]+" · "+(company||"거래처 확인")+" · "+row.order+" / "+row.uid+
-      "　"+sku.code+" "+sku.name+"　"+row.qty+sku.unit+" · "+fmt(row[side].amount)+"원";
+      "　"+sku.code+" "+sku.name+"　"+row.qty+sku.unit+" · 원본 단가 "+fmt(row[side].price)+"원 · 원본 합계 "+fmt(row[side].amount)+"원";
     selector.replaceChildren();
     add(selector,"option","선택").value="";
     db.parties.filter(p=>!p.trade_side||p.trade_side===side).forEach(p=>add(selector,"option",p.name+" · "+p.code).value=p.id);
@@ -442,9 +455,9 @@ export function baljuUI(getDb,openDraft,api,refresh,showDrafts){
       save.disabled=!match;
       const panel=el("linkTotals");
       panel.className=save.disabled?"baljuWarning":"priceNote";
-      panel.textContent="선택 "+selected.size+"건 · "+qty+sku.unit+" · "+fmt(amount)+"원　차이 "+
+      panel.textContent="선택 "+selected.size+"건 · "+qty+sku.unit+" · "+fmt(amount)+"원　원본 − 선택 전표 "+
         (row.qty-qty)+sku.unit+" / "+fmt(diff)+"원";
-      if(hint)add(panel,"div",hint);
+      if(hint)add(panel,"div",hint).className="baljuWarning";
     }
     function choices(){
       list.replaceChildren();
@@ -458,7 +471,11 @@ export function baljuUI(getDb,openDraft,api,refresh,showDrafts){
         tick.type="checkbox";tick.checked=selected.has(e.id);
         const info=add(line,"span",detail);
         add(info,"br","");
-        add(info,"small","단가 "+fmt(e.price)+"원 · 공급가 "+fmt(e.gross-e.tax)+"원 · 세액 "+fmt(e.tax)+"원");
+        add(info,"small","공급단가 "+fmt(e.price)+"원 · 공급가 "+fmt(e.gross-e.tax)+"원 · 세액 "+fmt(e.tax)+"원");
+        const review=linkLineReview(row[side],row.qty,e);
+        add(info,"br","");
+        const comparison=add(info,"small",review?.text||"원본 단가·수량 확인 필요");
+        if(!review||review.gap)comparison.className="baljuWarning";
         add(line,"strong",e.quantity+sku.unit+" · "+fmt(e.gross)+"원");
         tick.onchange=()=>{
           if(tick.checked)selected.set(e.id,e);else selected.delete(e.id);

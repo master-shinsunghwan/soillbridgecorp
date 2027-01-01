@@ -1,4 +1,4 @@
-import {audit,existingPriceIssue,linkComparison,linkSelectionError,fileLedgerReady,pricePartyMatch} from "../static/erp/balju.js";
+import {audit,existingPriceIssue,linkLineReview,linkComparison,linkSelectionError,fileLedgerReady,pricePartyMatch} from "../static/erp/balju.js";
 import assert from "node:assert/strict";
 import {orderRowSearch,transferRowSearch} from "../static/erp/stock.js";
 {
@@ -651,6 +651,14 @@ console.log("PASS linked splits, unrelated rows, fees, shipping refunds and corr
   console.log("PASS same-name customers and suppliers use a unique code within the requested trade side");
 }
 {
+  const source={ok:true,price:3257,amount:9771};
+  const compare=(quantity,gross)=>linkLineReview(source,3,{quantity,gross});
+  assert.match(compare(1,3260).text,/3,257원.*-3원/);
+  assert.match(compare(2,6510).text,/6,514원.*\+4원/);
+  assert.equal(compare(2,6514).gap,0n);
+  assert.equal(compare(0,0),null);
+  assert.equal(linkLineReview(source,2,{quantity:1,gross:3257}),null);
+  assert.equal(linkLineReview({...source,ok:false},3,{quantity:1,gross:3257}),null);
   const review=(qty,values,price=3257)=>linkComparison({price,amount:price*qty,ok:true},qty,
     values.map(([quantity,gross])=>({quantity,gross})));
   assert.equal(review(1,[[1,3257]]).match,true);
@@ -661,6 +669,10 @@ console.log("PASS linked splits, unrelated rows, fees, shipping refunds and corr
   assert.equal(review(2,[[1,3261],[1,3259]]).hint,"");
   assert.equal(review(2,[[1,3260]]).hint,"");
   assert.equal(review(2,[[2,6520]]).hint,"");
+  const offset=review(2,[[1,3250],[1,3270]],3260);
+  assert.equal(offset.match,true);
+  assert.match(offset.hint,/상쇄/);
+  assert.equal(review(2,[[1,3260],[1,3260]],3260).hint,"");
   assert.equal(review(101,Array(101).fill([1,3257])).match,false);
   assert.equal(review(1,[]).match,false);
   console.log("PASS exact posted links with advisory per-line rounding and no inferred matches");
