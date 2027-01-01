@@ -21758,7 +21758,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     const options=originalPartyOptions(db.parties,candidates);
     const bar=document.createElement("div");
     bar.className="originalParty";
-    bar.innerHTML='<button type="button" data-original-party aria-haspopup="dialog">거래처 찾기</button>'+
+    bar.innerHTML='<button type="button" data-original-party aria-haspopup="dialog" aria-keyshortcuts="F7">거래처 찾기 (F7)</button>'+
       '<button type="button" data-entry-favorite aria-haspopup="dialog" aria-label="거래처 즐겨찾기 (Ctrl+Z)" title="거래처 즐겨찾기 (Ctrl+Z)">★</button>'+
       '<button type="button" data-clear-party>조건 해제</button><small role="status"></small>';
     const find=bar.querySelector("[data-original-party]"),star=bar.querySelector("[data-entry-favorite]");
@@ -21807,7 +21807,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     payload=request;
     $("moneyTitle").textContent=title+(request.quickDay?" · "+request.quickDay:"");
     $("moneyFields").innerHTML='<label class="slipNote">원전표 검색 (F12)<input type="search" name="lookup" aria-keyshortcuts="F12" autocomplete="off" placeholder="전표 · 거래처 · 품목 · 주문번호 · 주문행"></label>'+
-      '<small>검색어를 띄어 쓰고 Enter 또는 ↓를 누르면 결과로 이동합니다. 한 건이면 선택 후 내용을 보여줍니다.</small>'+
+      '<small id="originalKeys">Enter 또는 ↓로 결과 이동 · 1건이면 자동 선택 · 전표 선택 후 Enter로 다음 버튼 이동 · F12로 다시 검색</small>'+
       '<details class="originalHelp"><summary>검색 조건과 예시</summary><small>정확히 찾으려면 대소문자를 구분해 거래처코드:S1 품목코드:PAN 전표번호:SB-01처럼 입력하세요. 다품목은 전표행:2 또는 엑셀의 전표행번호:SB-01-02, 발주모아는 주문번호:SO-01 주문행:ROW-10으로 좁힐 수 있습니다. 주문번호만 입력하면 연결된 택배비도 표시합니다. 운임은 배송비 또는 택배비로 찾을 수 있습니다. 주문행을 지정하면 품목만 표시합니다. '+
       '공백을 포함한 번호는 전표번호:"QA 123" 또는 전표행번호:"QA 123-02"처럼 입력하세요. '+
       (["sale_return","receipt"].includes(request.kind)?"출고 물류행은 물류행:SB-TEST-001로 찾을 수 있습니다. ":"")+
@@ -21832,6 +21832,8 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       $("moneyFields").prepend(scope);
     }
     const f=form.elements,info=$("originalInfo"),history=$("originalHistory");
+    f.lookup.setAttribute("aria-describedby","originalKeys");
+    f.original.setAttribute("aria-describedby","originalKeys");
     const productHistory=$("originalProductHistory");
     if(productHistory){
       productHistory.onclick=()=>{
@@ -26185,6 +26187,14 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
   }
   // Clicking a non-input area can leave focus on the dialog itself.
   dialog.onkeydown=async e=>{
+    if(dialog.open&&e.key==="F7"&&plainEntryKey(e,true)&&form.elements.original){
+      const party=form.querySelector("[data-original-party]");
+      if(party&&!party.hidden&&!party.disabled){
+        e.preventDefault();
+        if(!e.repeat&&!writing&&!form.inert&&!document.querySelector("dialog[open]:not(#moneyDialog)"))party.click();
+        return;
+      }
+    }
     if(dialog.open&&payload?.quickEntry&&(e.key==="F6"||e.key==="F7"||e.code==="NumpadAdd")){
       const action=quickItemShortcut(e,form.querySelector("[data-quick-item-keys]"));
       if(action){
