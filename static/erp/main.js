@@ -938,6 +938,13 @@ function draw(){
   if(active==="orders")$("search").title="수주 비고 검색 가능 · 공백으로 조건 조합 · 정확히 찾기 예시 거래처코드:S1 품목코드:P1 창고:본창고 주문번호:SO-1 주문행:UID-1 · 세트코드:SET1 예약행:UID-1#2 (대소문자 구분)";
   else if(active==="moves"&&v.transfers)$("search").title='조건 조합 예시 기존창고:본창고 이동창고:"제2 창고" 품목코드:PAN';
   else $("search").removeAttribute("title");
+  if(active==="orders"&&v.orderCategory&&v.orderCategory!=="none"&&
+      !db.orderCategories?.rows.some(row=>String(row.code)===v.orderCategory)){
+    v.orderCategory="";
+    v.id=null;
+    v.scroll=0;
+    $("notice").textContent="선택한 주문분류가 목록에서 제외되어 전체 분류를 조회합니다.";
+  }
   const missingHolds=active==="holds"&&db.holds===null;
   records=(stockView()?db.stock:missingHolds?[]:db[active]).filter(r=>{
     const s=item(r);
@@ -1476,6 +1483,7 @@ function orderHistory(row){
     <label>처리 구분<select name="kind"><option value="">전체 이력</option>
       <option value="reserve">예약</option><option value="due">출고요망일 변경</option>
       <option value="memo">수주 비고 이력</option>
+      <option value="category">주문분류 이력</option>
       <option value="ship">출고 확정</option><option value="cancel">예약 취소</option><option value="return">반품 입고</option>
     </select></label>
     <label>결과 검색<input type="search" name="query" placeholder="품목 · 날짜 · 처리 내용"></label>

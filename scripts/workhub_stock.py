@@ -887,6 +887,22 @@ def order_history(db, data, *, finance=False):
         events.append(dict(at=change["created_at"],kind="memo",label="수주 비고 "+action,
                            detail=f"처리자 #{change['actor']}"))
         has_memo = change["present"]
+    # Resolve the version selected at assignment time, not the current name or private memo.
+    previous = None
+    for change in db.execute("""SELECT a.created_at,a.actor,a.payload->>'code' AS code,
+                trim(c.payload->>'name') AS name
+        FROM erp.action a LEFT JOIN erp.action c ON c.operation='order_category'
+            AND c.payload->>'code'=a.payload->>'code'
+            AND c.payload->>'revision'=CASE WHEN a.operation='assign_order_category' AND a.payload->>'code' IS NOT NULL
+                THEN ((a.payload->>'revision')::int-1)::text END
+        WHERE a.operation='assign_order_category' AND a.payload->>'anchor'=%s
+        ORDER BY a.created_at,a.id""", (str(anchor),)):
+        code = change["code"]
+        current = f"{code} · {change['name'] or '이름 미확인'}" if code else None
+        action = "해제" if not current else "변경" if previous else "지정"
+        detail = f"{previous or '미지정'} → {current or '미지정'} · 처리자 #{change['actor']}"
+        events.append(dict(at=change["created_at"],kind="category",label="주문분류 "+action,detail=detail))
+        previous = current
     for change in db.execute("""SELECT created_at,payload->>'shipBy' AS due FROM erp.action
         WHERE operation='order_due' AND payload->>'anchor'=%s ORDER BY created_at,id""", (str(anchor),)):
         events.append(dict(at=change["created_at"],kind="due",label="출고요망일 변경",

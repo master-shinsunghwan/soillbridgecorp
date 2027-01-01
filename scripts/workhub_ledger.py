@@ -549,7 +549,7 @@ def validate_item_category(db, uid, data, *, orders=False):
     if type(code) is not int or not 1 <= code <= 99999999 or type(revision) is not int or revision < 0:
         raise Invalid(f"{title} 번호를 다시 확인하세요.")
     name, memo = text(data, "name"), text(data, "memo", 160, optional=True)
-    if type(data.get("retire")) is not bool or "memo" not in data or (orders and data["retire"]):
+    if type(data.get("retire")) is not bool or "memo" not in data:
         raise Invalid(f"{title} 입력을 확인하세요.")
     listing = item_categories(db, manager=True, skip=uid, orders=orders)
     current = next((r for r in listing["rows"] if r["code"] == code), None)
@@ -558,8 +558,16 @@ def validate_item_category(db, uid, data, *, orders=False):
         raise Invalid(f"{title}가 변경되었습니다. 다시 조회하세요.")
     if data["retire"]:
         if (current["name"], current["memo"]) != (name, memo):
-            raise Invalid("삭제할 품목분류를 다시 확인하세요.")
-        if db.execute("""SELECT 1 FROM (
+            raise Invalid(f"삭제할 {title}를 다시 확인하세요.")
+        if orders:
+            # One anchor covers a complete kit. Closed orders also retain their classification.
+            if db.execute("""SELECT 1 FROM (
+                SELECT DISTINCT ON (payload->>'anchor') payload->>'code' AS category
+                FROM erp.action WHERE operation='assign_order_category'
+                ORDER BY payload->>'anchor',created_at DESC,id DESC
+            ) latest WHERE category=%s LIMIT 1""", (str(code),)).fetchone():
+                raise Invalid("사용 중인 주문분류입니다. 연결된 수주 내역을 확인하세요.")
+        elif db.execute("""SELECT 1 FROM (
             SELECT DISTINCT ON (i.sku_id) a.payload->>'category' AS category
             FROM erp.item_profile i JOIN erp.action a ON a.id=i.id
             ORDER BY i.sku_id,i.revision DESC) latest WHERE category=%s LIMIT 1""", (str(code),)).fetchone():

@@ -699,6 +699,9 @@ class Inventory(unittest.TestCase):
         self.write("assign_order_category", request=request, **data)
         self.assertTrue(self.write("assign_order_category", request=request, **data)["duplicate"])
         self.assertEqual(read()["order_category"], code)
+        retire = dict(code=code, revision=1, name=self.code, memo="", retire=True)
+        with self.assertRaisesRegex(erp.Invalid, "사용 중인 주문분류"):
+            self.write("order_category", **retire)
         import workhub_stock
         day = datetime.now(erp.KST).date().isoformat()
         params = {"op":"order_report", "from":day, "to":day, "basis":"created", "scope":"category",
@@ -715,6 +718,14 @@ class Inventory(unittest.TestCase):
         with erp.connect() as db, self.assertRaises(erp.Invalid):
             workhub_stock.order_report(db, dict(params, op="order_xlsx", revision=report["revision"]))
         self.assertEqual(read()["remaining"], 2)
+        with erp.connect() as db:
+            history = workhub_stock.order_history(db, dict(order=order))
+            events = [e for e in history["events"] if e["kind"] == "category"]
+            self.assertEqual([e["label"] for e in events], ["주문분류 지정", "주문분류 해제"])
+            self.assertIn(self.code, events[1]["detail"])
+        self.write("order_category", **retire)
+        with self.assertRaisesRegex(erp.Invalid, "주문분류 목록"):
+            self.write("assign_order_category", **dict(data, version=str(read()["category_version"])))
 
     def test_internal_order_memo(self):
         import workhub_stock
@@ -4542,6 +4553,17 @@ class Inventory(unittest.TestCase):
             view = erp.snapshot(db, ["erp_view"])
             self.assertNotIn("memo", view["orderCategories"]["rows"][-1])
             self.assertNotIn(data["name"], [r["name"] for r in view["itemCategories"]["rows"]])
+        retired = dict(data, revision=2, memo="수정", retire=True)
+        for bad in (dict(revision=1), dict(memo="변조"), dict(name="다름")):
+            with self.assertRaises(erp.Invalid):
+                self.write("order_category", **dict(retired, **bad))
+        key = str(uuid4())
+        self.write("order_category", request=key, **retired)
+        self.assertTrue(self.write("order_category", request=key, **retired)["duplicate"])
+        self.assertNotIn(code, [row["code"] for row in catalog()["rows"]])
+        self.assertEqual(catalog()["nextCode"], code+1)
+        with self.assertRaises(erp.Invalid):
+            self.write("order_category", **data)
 
     def test_item_category(self):
         def catalog():

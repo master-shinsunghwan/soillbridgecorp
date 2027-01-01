@@ -1357,7 +1357,15 @@ export function categoryDialog(db,api,esc,refresh,select,orders=false){
   const modal=document.createElement("dialog"),actor=db.actor,{rows,nextCode}=orders?db.orderCategories:db.itemCategories;
   const title=orders?"주문분류":"품목분류";
   const counts=new Map();
-  if(!orders)for(const p of db.itemProfiles)if(p.category)counts.set(p.category,(counts.get(p.category)||0)+1);
+  if(orders){
+    const seen=new Set();
+    for(const row of db.orders){
+      const anchor=row.component_id||row.id;
+      if(!row.order_category||seen.has(anchor))continue;
+      seen.add(anchor);
+      counts.set(row.order_category,(counts.get(row.order_category)||0)+1);
+    }
+  }else for(const p of db.itemProfiles)if(p.category)counts.set(p.category,(counts.get(p.category)||0)+1);
   modal.id="tradePreview";
   modal.className="ioReport warehouseList itemCategories";
   modal.setAttribute("aria-label",title);
@@ -1365,20 +1373,20 @@ export function categoryDialog(db,api,esc,refresh,select,orders=false){
   modal.innerHTML=`<div class="buttons">
       <label>분류 검색<input type="search" placeholder="번호 · 분류명 · 비고"></label>
       <div><button data-close>닫기</button><button data-add>분류 추가</button></div>
-    </div><section><h2>${title}</h2><p class="guide">${orders?"내부용 주문분류 목록입니다. 등록해도 기존 주문이나 발주모아 원본은 변경되지 않습니다.":"분류명을 누르면 해당 품목을 조회합니다. 사용 중인 분류는 삭제할 수 없습니다."}</p>
+    </div><section><h2>${title}</h2><p class="guide">${orders?"세트는 한 건으로 셉니다. 출고가 끝난 수주도 연결된 분류는 삭제할 수 없습니다.":"분류명을 누르면 해당 품목을 조회합니다. 사용 중인 분류는 삭제할 수 없습니다."}</p>
     <div data-editor></div><div data-list></div></section>`;
   const find=q=>modal.querySelector(q),list=find("[data-list]"),editor=find("[data-editor]"),query=find("input");
   let busy=false;
   function draw(){
     const term=query.value.trim().toLowerCase();
     const shown=rows.filter(r=>[r.code,r.name,r.memo].join(" ").toLowerCase().includes(term));
-    const headers=orders?["번호","분류명","분류비고","관리"]:["번호","범주와 분류","분류비고","품목 수","관리"];
+    const headers=orders?["번호","분류명","분류비고","연결 수주","관리"]:["번호","범주와 분류","분류비고","품목 수","관리"];
     list.innerHTML=shown.length?`<table><thead><tr>${headers.map(h=>`<th>${h}</th>`).join("")}</tr></thead><tbody>${
       shown.map((r,i)=>{
         const count=counts.get(r.code)||0;
-        const cells=orders?[r.code,esc(r.name),esc(r.memo),`<button data-edit="${i}">수정</button>`]:
-          [r.code,`<button data-open="${i}">${esc(r.name)}</button>`,esc(r.memo),count,
-          `<button data-edit="${i}">수정</button> <button data-retire="${i}" ${count?"disabled":""}>삭제</button>`];
+        const controls=`<button data-edit="${i}">수정</button> <button data-retire="${i}" ${count?"disabled":""}>삭제</button>`;
+        const cells=orders?[r.code,esc(r.name),esc(r.memo),count,controls]:
+          [r.code,`<button data-open="${i}">${esc(r.name)}</button>`,esc(r.memo),count,controls];
         return "<tr>"+cells.map((c,j)=>`<td data-label="${headers[j]}">${c}</td>`).join("")+"</tr>";
       }).join("")}</tbody></table>`:"<p>조회된 분류가 없습니다.</p>";
     list.onclick=e=>{
@@ -1411,7 +1419,7 @@ export function categoryDialog(db,api,esc,refresh,select,orders=false){
       try{
         await api({op:orders?"order_category":"item_category",request:adjustmentKey(),actor,code:row.code,revision:row.revision,
           name:name.value.trim(),memo:memo.value.trim(),retire});
-        await refresh(retire?"품목분류 삭제 완료":title+" 저장 완료");
+        await refresh(title+(retire?" 삭제 완료":" 저장 완료"));
         modal.close();
       }catch(err){
         busy=false;
