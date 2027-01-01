@@ -4280,8 +4280,9 @@ export function inOutStatus(db,view,source,focused){
   modal.className="ioReport inOutStatus";
   modal.setAttribute("aria-label","입출현황");
   const books=db.finance.books,parties=db.parties,today=db.asOf.slice(0,10);
-  const entries=new Map(db.finance.entries.map(r=>[r.id,r]));
-  const records=db.finance.activity.map(a=>({...entries.get(a.id),...a}));
+  const issue=ledgerReportIssue(db.finance);
+  const entries=issue?new Map():new Map(db.finance.entries.map(r=>[r.id,r]));
+  const records=issue?[]:db.finance.activity.map(a=>({...entries.get(a.id),...a}));
   const cash=source==="cash"||source==="journal"&&(focused?.book_id||!parties.length);
   const remembered={party:focused?.party_id,cash:focused?.book_id};
   if(source!=="journal")remembered[source]=view.scope||remembered[source]||"";
@@ -4324,6 +4325,7 @@ export function inOutStatus(db,view,source,focused){
   const amount=value=>`<strong data-amount="${amountTone(value)}">${fmt(value)}</strong>`;
   function draw(){
     print.disabled=true;
+    if(issue){body.textContent=issue+" 새로고침 후 입출현황을 다시 여세요.";return;}
     const cash=f.mode.value==="cash",book=(cash?books:parties).find(p=>p.id===f.scope.value);
     if(!book){body.textContent=f.scope.options.length>1?"조회할 장부를 선택하세요.":"조회할 장부가 없습니다.";return;}
     const from=f.from.value,to=f.to.value,carry=f.carry.checked;
@@ -4382,6 +4384,11 @@ export function inOutStatus(db,view,source,focused){
   toggle.onclick=()=>{
     accounting=!accounting;
     toggle.textContent=accounting?"거래보기":"회계보기";
+    draw();
+  };
+  form.oninput=e=>{
+    if(e.target!==f.from&&e.target!==f.to)return;
+    group="";
     draw();
   };
   form.onchange=e=>{
