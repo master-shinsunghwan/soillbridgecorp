@@ -14489,7 +14489,7 @@ assert.equal(copyBlockReason(posted,false),"");
   assert.match(check({},{permissions:["erp_finance_view"]}),/권한/);
   console.log("PASS direct and favorite copies validate the current actor, source, linked order and exact party before copying");
 }
-import {copyReviewError,copyLineHTML} from "../static/erp/ledger.js";
+import {copyClosingConflict,copyReviewError,copyLineHTML} from "../static/erp/ledger.js";
 {
   const row={id:"trade",kind:"sale",sku_id:"pan",trade_date:"2026-12-21",party_id:"s",state:"posted",
     price:2961,quantity:10,tax:2960,gross:32570,credit_amount:0,party:"<업체>",party_code:"S1"};
@@ -14504,6 +14504,15 @@ import {copyReviewError,copyLineHTML} from "../static/erp/ledger.js";
   };
   assert.match(copyReviewError(db,{...db,finance:{entries:[row],closedPeriods:[],activity:[]}},[row]),/장부/);
   assert.equal(check([ret,draft]),"");
+  const period={party:"s",side:"sale",start:"2026-12-01",end:"2026-12-21"};
+  const later={...period,start:period.end,end:"2026-12-31"};
+  assert.ok(copyClosingConflict([period,later],row,period.end));
+  assert.ok(copyClosingConflict([period,period],{...row,cost_type:"shipping",sku_id:null},period.start));
+  assert.ok(!copyClosingConflict([period,later],row,later.end));
+  for(const diff of [{party:"other"},{side:"purchase"}])
+    assert.ok(!copyClosingConflict([period,{...period,...diff}],row,period.end));
+  assert.ok(!copyClosingConflict([period,period],{...row,kind:"income"},period.end));
+  console.log("PASS selected copy isolates overlapping close dates by party and side");
   const pan={id:row.sku_id,code:"P",unit:"개",name:"팬"},other={...pan,id:"lid",code:"L"};
   const base={actor:3,permissions:["erp_finance_view","erp_finance_write"],parties:[party],
     finance:{products:[pan,other],entries:[row],closedPeriods:[],activity:[{id:row.id,factor:1}]}};

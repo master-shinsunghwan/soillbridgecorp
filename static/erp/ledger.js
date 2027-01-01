@@ -12781,6 +12781,17 @@ export function copiedDraftsMatch(entries,prefix,date,rows,adjustments,actor){
 }
 
 // Compare the same original lines and units before displaying copy totals or return room.
+export function copyClosingConflict(periods,row,day){
+  if(!trades.includes(row.kind)||!row.party_id)return false;
+  let found=false;
+  for(const p of periods){
+    if(p.party!==row.party_id||p.side!==row.kind||day<p.start||day>p.end)continue;
+    if(found)return true;
+    found=true;
+  }
+  return false;
+}
+
 export function copyReviewError(db,fresh,rows){
   const error=linkReviewError(fresh.finance);
   if(error)return error;
@@ -12874,7 +12885,7 @@ export function copySelectedSlips(db,rows,api,refresh,navigate){
       "복사 불가 "+invalid.length+"건의 선택을 해제하세요. 수기 매입·매출과 기타 입출금만 복사할 수 있습니다.";
     submit.disabled=true;
   }
-  let busy=false,saved=false,checking=false,verified=true,retrying=false;
+  let busy=false,saved=false,checking=false,verified=false,retrying=false;
   let snapshot=db,linked=blocked?null:linkedEntriesBySku(db.finance.entries);
   const selectedBooks=new Set(rows.map(r=>r.book_id).filter(Boolean));
   const openingDay=books=>books.reduce((latest,b)=>
@@ -12936,8 +12947,10 @@ export function copySelectedSlips(db,rows,api,refresh,navigate){
       const fresh=await api();
       if(!modal.open)return;
       if(priceAccessError(db,fresh)||
-         !Array.isArray(fresh.finance?.closedPeriods)||!Array.isArray(fresh.finance.entries)||!Array.isArray(fresh.finance.books))
+         !Array.isArray(fresh.finance?.entries)||!Array.isArray(fresh.finance.books))
         throw Error("복사 권한과 장부 자료를 다시 확인하세요.");
+      if(!validClosingPeriods(fresh.finance.closedPeriods))
+        throw Error("정산 마감 기간을 확인하지 못했습니다. 복사 조건을 다시 확인하세요.");
       const entries=uniqueRowsById(fresh.finance.entries);
       const books=new Set(fresh.finance.books.map(b=>b.id));
       rows.forEach((row,i)=>{
@@ -12974,7 +12987,7 @@ export function copySelectedSlips(db,rows,api,refresh,navigate){
   };
   function previewDate(){
     if(blocked||busy||saved||!verified)return;
-    let conflicts=0,closed=0;
+    let conflicts=0,closed=0,ambiguous=false;
     items.forEach((item,i)=>{
       item.querySelector("[data-copy-conflict]")?.remove();
       item.querySelector("[data-more-conflicts]")?.remove();
@@ -12982,6 +12995,10 @@ export function copySelectedSlips(db,rows,api,refresh,navigate){
       const row=rows[i];
       if(!date.validity.valid)return;
       // Settlement closure applies to the destination date, including fee lines without a SKU.
+      if(copyClosingConflict(snapshot.finance.closedPeriods,row,date.value)){
+        ambiguous=true;
+        return;
+      }
       const review=tradeDateReview(snapshot.finance.closedPeriods,row.party_id,row.kind,date.value);
       if(review.period){
         closed++;
@@ -13012,6 +13029,7 @@ export function copySelectedSlips(db,rows,api,refresh,navigate){
     const tooEarly=date.value&&date.value<opening;
     dateWarning=[
       !date.validity.valid?(date.validity.rangeOverflow?"복사 일자는 오늘까지 선택할 수 있습니다.":"올바른 복사 일자를 입력하세요."):"",
+      ambiguous?"복사 일자에 정산 마감 기간이 겹칩니다. 복사 조건을 다시 확인하세요.":"",
       closed?"복사 일자가 정산 마감 기간에 해당하는 전표가 "+closed+"건 있습니다. 거래일과 선택 내역을 확인하세요.":"",
       tooEarly?"선택한 입출금 장부의 기초잔액 기준일("+opening+")부터 복사할 수 있습니다.":"",
       conflicts?"선택한 "+conflicts+"건은 복사 일자의 연결 전표와 중복됩니다. 품목별 10원 반올림을 포함해 확인했습니다. 해당 행의 이력을 확인하세요.":""
@@ -13019,8 +13037,8 @@ export function copySelectedSlips(db,rows,api,refresh,navigate){
     checkSettlements();
   }
   date.oninput=previewDate;
-  previewDate();
-  if(!blocked&&submit.disabled){submit.autofocus=false;date.autofocus=true;}
+  // checkSources disables the focused submit button synchronously on open.
+  // Its focus is restored only when the date and source checks pass.
   cancel.onclick=()=>modal.close();
   modal.oncancel=e=>{if(busy)e.preventDefault();};
   modal.onclose=()=>modal.remove();
