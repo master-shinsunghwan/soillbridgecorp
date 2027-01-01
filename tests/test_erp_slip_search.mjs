@@ -11615,9 +11615,16 @@ import {ledgerCategoryOptions,filterLedgerCategories,primaryCategoryOrder} from 
   assert.deepEqual(labels(),[]);
   console.log("PASS missing grade rates keep the assigned grade and never borrow a different rate");
 }
-import {bookPickerMatcher,itemPickerMatcher,itemPickerRetry} from "../static/erp/desktop.js";
+import {bookPickerMatcher,itemPickerMatcher,itemPickerRetry,itemRegistrationCandidate} from "../static/erp/desktop.js";
 {
   const options=[["a","PAN · 팬",["PAN","팬","전용팬"]],["b","LID · 유리 뚜껑"],["c","PAN2 · 팬 세트"]];
+  assert.deepEqual(itemRegistrationCandidate(options,"품목코드:pan"),{code:"PAN",existing:true});
+  assert.deepEqual(itemRegistrationCandidate(options,"lid"),{code:"LID",existing:true});
+  assert.deepEqual(itemRegistrationCandidate(options,"품목코드：팬-x"),{code:"팬-X",existing:false});
+  assert.deepEqual(itemRegistrationCandidate([],"pan"),{code:"PAN",existing:false});
+  for(const q of ["팬","품목코드:pan 세트","A".repeat(33),"품목코드:"])
+    assert.deepEqual(itemRegistrationCandidate(options,q),{code:"",existing:false});
+  console.log("PASS registration distinguishes exact visible codes from draft suggestions");
   assert.equal(itemPickerRetry([],"팬","contains",true),null);
   assert.equal(itemPickerRetry(options,"  ","prefix",false),null);
   assert.deepEqual(itemPickerRetry(options,"","contains",true),{kind:"filters",count:3});
