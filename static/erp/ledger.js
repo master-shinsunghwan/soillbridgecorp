@@ -20959,6 +20959,13 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       toggle.setAttribute("aria-pressed",String(!!amounts));
       toggle.textContent=amounts?"미수·미지급 증감 보기":"거래금액·결제액 보기";
     }
+    const linkedBooks=uniqueRowsById(acct?db.parties:books);
+    function connectedBook(row){
+      if(view.drafts||!row.party_id||!row.book_id)return "";
+      const linked=linkedBooks.get(acct?row.party_id:row.book_id);
+      const name=linked?.name?(acct?[linked.name,linked.code].filter(Boolean).join(" · "):bookLabel(linked)):"확인 필요";
+      return '<small data-connected-book><br>'+(acct?"거래처":"연결 장부")+" · "+esc(name)+"</small>";
+    }
     const match=acct?ledgerLineLookup(q,books,returnReference):partyLedgerLookup(q,db.parties,movementById,books,returnReference,statementStatus);
     const cells=r=>[r.effective_on,voucherNumber(r),ledgerCaption(r,entries),acct?r.book:r.party+" · "+r.party_code,
       r.memo+(r.credit_amount?" · "+modeName(r)+" "+money(r.credit_amount)+"원":""),...(view.drafts?[money(tradeDirection(r)*BigInt(r.gross))]:
@@ -21050,10 +21057,10 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         view.drafts?"확인할 초안이 없습니다.":acct&&!books.length?"장부 별칭과 기초잔액을 먼저 등록하세요.":"조회 기간과 조건에 해당하는 거래가 없습니다.")+"</div>";
     }else{
       list.innerHTML=top+listRows.map((r,i)=>`<tr data-record="${i}" tabindex="0">`+
-          cells(r).map((v,j)=>`<td class="${j>=5?"num":""}"${j===2?tradeAttribute(r.kind):""}>${j>=5?amountHTML(v)||esc(v):j===4?slipMemoCell(listMemo(r),v):esc(v)}</td>`).join("")+
+          cells(r).map((v,j)=>`<td class="${j>=5?"num":""}"${j===2?tradeAttribute(r.kind):""}>${j>=5?amountHTML(v)||esc(v):j===4?slipMemoCell(listMemo(r),v)+connectedBook(r):esc(v)}</td>`).join("")+
           "</tr>").join("")+"</tbody></table><div class='cards'>"+
         listRows.map((r,i)=>`<button data-record="${i}"><span>${internalMarks(r)}${tradeLabel(r.kind,ledgerCaption(r,entries))} · ${esc(r.party?r.party+" · "+r.party_code:r.book)}
-          <small>${esc(r.effective_on)} · ${esc(voucherNumber(r))}${r.displayLines?" · "+r.displayLines.length+"행":""}${r.return_mode?" · "+modeName(r):""}</small></span><b>${amounts?tradePaymentCard(r):amountHTML(view.drafts?tradeDirection(r)*BigInt(r.gross):acct?r.cash:r.ar||r.ap||
+          <small>${esc(r.effective_on)} · ${esc(voucherNumber(r))}${r.displayLines?" · "+r.displayLines.length+"행":""}${r.return_mode?" · "+modeName(r):""}</small>${connectedBook(r)}</span><b>${amounts?tradePaymentCard(r):amountHTML(view.drafts?tradeDirection(r)*BigInt(r.gross):acct?r.cash:r.ar||r.ap||
             (r.credit_amount?-sign(r)*r.credit_amount:r.cash??0),true)}</b></button>`).join("")+"</div>";
     }
     list.scrollTop=view.scroll;
