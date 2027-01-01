@@ -17603,6 +17603,14 @@ export function manualReviewTotals(completed){
   return {gross,html};
 }
 
+export function manualReviewCounts(items){
+  return {
+    quantity:items.filter(r=>r.qtyReminder).length,
+    price:items.filter(r=>r.priceReminder).length,
+    tax:items.filter(r=>changedTaxBasis(r.line)||(r.taxFree&&r.tax>0n)).length
+  };
+}
+
 function showManualOrder(initial,current,caption,slipNote,single,valid,kind,catalog,stocks,apply){
   const modal=document.createElement("dialog");
   modal.id="manualSort";
@@ -17610,8 +17618,8 @@ function showManualOrder(initial,current,caption,slipNote,single,valid,kind,cata
   const columns=Object.entries(manualOrderColumns);
   const completed=initial.filter(r=>valid(r.line));
   const totals=manualReviewTotals(completed);
-  const reviews=initial.filter(r=>changedTaxBasis(r.line)||(r.taxFree&&r.tax>0n)).length;
-  const qtyReviews=initial.filter(r=>r.qtyReminder).length;
+  const counts=manualReviewCounts(initial);
+
   modal.innerHTML=`<h2 id="manualSortTitle">업체 입출내역 순서 변경</h2>
     <p>${esc(caption)}</p>
     ${slipNote?`<details data-order-note>
@@ -17630,8 +17638,9 @@ function showManualOrder(initial,current,caption,slipNote,single,valid,kind,cata
     <p data-order-totals>
       ${completed.length<initial.length?"입력 완료 "+completed.length+"건만 합산 · ":""}
       ${totals.html}
-      ${qtyReviews?" · 수량 재확인 "+qtyReviews+"건":""}
-      ${reviews?" · 세액 재확인 "+reviews+"건":""}
+      ${counts.quantity?" · 수량 재확인 "+counts.quantity+"건":""}
+      ${counts.price?" · 단가 재확인 "+counts.price+"건":""}
+      ${counts.tax?" · 세액 재확인 "+counts.tax+"건":""}
       <span data-order-duplicate aria-live="polite" hidden></span>
     </p>
     <div data-order-splits></div>
@@ -17673,7 +17682,7 @@ function showManualOrder(initial,current,caption,slipNote,single,valid,kind,cata
       <span class="orderNote">${valid(r.line)?"":"<b>입력 중</b> "}${r.label?"<b>"+r.label+"</b> ":""}${r.taxReminder?"<b>"+esc(r.taxReminder)+"</b> ":""}
         ${r.adjustment?`<small data-line-adjustment data-internal-note>10원 반올림 · 세액 ${amountHTML((r.adjustment.delta>0?"+":"")+r.adjustment.delta,true)}</small>`:""}
         ${r.qtyReminder?"<b>"+esc(r.qtyReminder)+"</b> ":""}
-        ${r.reviewPrice?"<b>단가 재확인</b> ":""}
+        ${r.priceReminder?"<b>"+esc(r.priceReminder)+"</b> ":""}
         ${paired.has(i)?`<b data-order-pair>${paired.get(i)+1}번과 중복</b>`:""}
         ${r.stockWarning?`<b data-order-stock>${esc(r.stockWarning)}</b>`:""}
         ${r.holdHint?`<small data-line-hold>${esc(r.holdHint)}</small>`:""}
@@ -19064,7 +19073,7 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,{i
     const items=reviewItems();
     // Keep the warning on the displayed item, outside the saved line and sort keys.
     for(const item of items){
-      item.reviewPrice=reviewPrice(item.line);
+      item.priceReminder=reviewPrice(item.line)?priceReminder(item.line):"";
       item.taxReminder=item.roundingIssue?.message||taxReminder(item.line);
       const match=linkedMatch(item.line);
       item.unchecked=match===null;
@@ -19402,6 +19411,8 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,{i
     if(!issue)return true;
     if(issue.index!=null)edit(issue.index);
     else single.focus();
+    reviewError=issue.message;
+    $("moneyError").textContent=reviewError;
     form.reportValidity();
     return false;
   }
