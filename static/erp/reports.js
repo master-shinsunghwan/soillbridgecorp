@@ -2310,7 +2310,15 @@ export function statementRegister(db,view,api,refresh,ledgerRows=null,originHist
       for(const n of sheet.blocked?[null,null,null,null]:[sheet.subtotal,sheet.tax,sheet.subtotal+sheet.tax,sale.remaining]){
         markAmount(cell(n==null?"—":fmt(n)),n).className="num";
       }
-      cell(state);
+      const statusCell=cell(state);
+      if(write&&copySale?.history){
+        const history=add(statusCell,"button","전표 이력");
+        history.type="button";
+        history.dataset.saleHistory=sale.id;
+        history.setAttribute("aria-label",sale.reference+" 원매출 전표 이력");
+        history.setAttribute("aria-haspopup","dialog");
+        history.onclick=()=>copySale.history(sale.id);
+      }
       cell(last?last.revision+"차 · "+(archiveStamp(last)||"보관일 미상"):"—");
       focus?.attach(row,detail,r);
     }

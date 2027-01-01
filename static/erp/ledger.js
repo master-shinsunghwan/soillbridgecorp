@@ -23632,6 +23632,7 @@ export function ledgerUI({refresh,api,navigate,openPickerItem,openParty,showJour
     if(op==="profit"&&!isCash())return profitReport(db,view,focusEntry);
     if(op==="plan"&&selected)return planEditor(db,selected,api,refresh);
     if(op==="register"&&!isCash())return statementRegister(db,view,api,refresh,null,null,{
+      history:id=>showEntryHistory(db,api,id),
       prepare:sales=>canWrite()&&!isCash()&&statementCopySource(db,sales),
       verify:(before,fresh,lines)=>statementCopyError(before,fresh,lines)||
         entryListError(before.finance,fresh.finance,{automatic:lines.length>1,numbered:true})||(lines.length>1&&proofListError(fresh)),

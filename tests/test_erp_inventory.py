@@ -2446,6 +2446,18 @@ class Inventory(unittest.TestCase):
         self.assertEqual(sorted(r["gross"] for r in copies), [1100,3260])
         from workhub_ledger import entry_history, statement_copy_note
         with erp.connect() as db:
+            def copied_from(source):
+                return [e["note"] for e in entry_history(db, {"entry":source})["events"]
+                        if e["label"] == "명세서로 새 매출 초안 작성"]
+            for source in ids:
+                notes = copied_from(source)
+                self.assertEqual(len(notes), 1)
+                self.assertIn(key, notes[0])
+                self.assertIn("원본 2개 품목", notes[0])
+                self.assertIn("첫 전표 현재 상태 초안", notes[0])
+                self.assertNotIn(single, notes[0])
+            self.assertEqual(copied_from(key), [])
+            self.assertIn(single, copied_from(other)[0])
             for row in copies:
                 first = entry_history(db, {"entry":str(row["id"])})["events"][0]
                 self.assertEqual(first["label"], "명세서에서 새 매출로 복사")
@@ -2460,6 +2472,18 @@ class Inventory(unittest.TestCase):
         self.write("discard", entry=single)
         with erp.connect() as db:
             self.assertEqual(entry_history(db, {"entry":single})["events"][0], single_event)
+            self.assertEqual(len(copied_from(other)), 1)
+            self.assertIn("첫 전표 현재 상태 폐기", copied_from(other)[0])
+            self.assertIn(single, copied_from(other)[0])
+        lines = [dict(id=str(r["id"]), basis=source, priceChecked="yes")
+                 for r, source in zip(sorted(copies, key=lambda r: r["serial"]), ids)]
+        self.write("post", manualGroup=key, manualLines=lines, manualTotal=4360)
+        with erp.connect() as db:
+            self.assertIn("첫 전표 현재 상태 확정", copied_from(ids[1])[0])
+        self.write("reverse", manualGroup=key, manualLines=lines, manualTotal=4360,
+                   date="2026-02-02", reason="복사본 취소")
+        with erp.connect() as db:
+            self.assertIn("첫 전표 현재 상태 취소", copied_from(ids[0])[0])
         self.quantity(100,0,0,100)
 
     def test_one_voucher_header_protects_all_lines(self):

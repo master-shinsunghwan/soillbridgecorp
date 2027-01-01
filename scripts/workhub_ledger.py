@@ -1343,6 +1343,25 @@ def entry_history(db, data):
             FROM erp.statement_revision s JOIN erp.action a ON a.id=s.id
             WHERE s.sale_id=%s ORDER BY s.revision""", (entry,)):
         event(revision["saved_at"], revision["actor"], f"명세서 {revision['revision']}차 보관", revision["reason"])
+    if record["kind"] == "sale" and record["state"] == "posted":
+        # The parent action records the entire source voucher, even when copied
+        # lines were reordered or removed. Report creation once, not per output line.
+        for copy in db.execute("""SELECT a.created_at,a.actor,e.reference,e.trade_date,
+                   e.state,e.reversal_id,jsonb_array_length(a.payload->'statementSources') AS source_count
+                FROM erp.action a JOIN erp.ledger_entry e ON e.id=a.id
+                WHERE a.operation='draft' AND a.payload ? 'statementSources'
+                  AND a.payload->>'op'='draft' AND e.kind='sale'
+                  AND EXISTS (SELECT 1 FROM jsonb_array_elements_text(
+                      CASE WHEN jsonb_typeof(a.payload->'statementSources')='array'
+                           THEN a.payload->'statementSources' ELSE '[]'::jsonb END) AS src(value)
+                      WHERE lower(replace(trim(src.value),'-',''))=%s)
+                ORDER BY a.created_at,e.serial""", (entry.hex,)):
+            state = "취소" if copy["reversal_id"] else {
+                "draft": "초안", "posted": "확정", "discarded": "폐기"
+            }.get(copy["state"], "확인 필요")
+            event(copy["created_at"], copy["actor"], "명세서로 새 매출 초안 작성",
+                  f"원본 {copy['source_count']}개 품목 · 복사 당시 첫 전표 {copy['trade_date']} · "
+                  f"{copy['reference']} · 첫 전표 현재 상태 {state}")
     if record["canceled_at"]:
         event(record["canceled_at"], record["canceled_by"], "전표 취소",
               f"취소일 {record['reversed_on']} · {record['reason']}")
