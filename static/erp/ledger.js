@@ -20048,7 +20048,9 @@ export function dispatchEvidence(row,entries){
     }
   }
   const adjustment=posted||draft?{posted,draft,net:billed.gross-posted}:null;
-  return {row,own,fee,adjustment,order,missing:fee>0&&!freight,
+  // Sibling products are navigation targets, not freight or return allocations.
+  const siblings=product(row)&&row.combined_approved?related.filter(e=>product(e)&&e.id!==row.id):[];
+  return {row,own,fee,adjustment,order,siblings,missing:fee>0&&!freight,
     links:charge(row)?related.filter(product):freight?[freight]:[]};
 }
 
@@ -20089,6 +20091,10 @@ function dispatchReturnHTML(original,entries,products,showOrder=true){
     parts.filter(Boolean).join(" · ")+"</small>";
 }
 
+function dispatchTargets(info){
+  return info.siblings?.length?info.links.concat(info.siblings):info.links;
+}
+
 function dispatchHTML(info,products,navigate=false){
   if(!info)return "";
   if(info.conflict)return '<div class="finlines linkedTrades" data-dispatch-evidence><strong class="baljuWarning">'+dispatchConflict+'</strong></div>';
@@ -20119,9 +20125,9 @@ function dispatchHTML(info,products,navigate=false){
     parts.push("주문당 검토 택배비 "+amountHTML(fee,true),freightAdjustment(info));
     if(missing)parts.push('<strong class="baljuWarning">택배비 전표 없음</strong>');
   }
-  const related=links.map((e,i)=>{
+  const related=(navigate?dispatchTargets(info):links).map((e,i)=>{
     const product=e.cost_type?"택배비":dispatchProductLabel(e,products);
-    const label=product+(e.cost_type?" ":" · ")+(e.reversal_id?"취소":e.state==="draft"?"초안":"확정")+" "+amountHTML(e.gross,true);
+    const label=(i>=links.length?"합포 상품 · ":"")+product+(e.cost_type?" ":" · ")+(e.reversal_id?"취소":e.state==="draft"?"초안":"확정")+" "+amountHTML(e.gross,true);
     return navigate?'<button type="button" data-dispatch-link="'+i+'">'+label+' 열기</button>':"<span>"+label+"</span>";
   });
   return '<div class="finlines linkedTrades" data-dispatch-evidence><span>'+
@@ -21238,7 +21244,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     if(memoButton)memoButton.onclick=()=>showSlipMemo(combinedMemo,r,db.finance.products);
     for(const button of out.querySelectorAll("[data-dispatch-link]")){
       const i=Number(button.dataset.dispatchLink);
-      button.onclick=()=>visitEntry(r,dispatch.links[i],'[data-dispatch-link="'+i+'"]');
+      button.onclick=()=>visitEntry(r,dispatchTargets(dispatch)[i],'[data-dispatch-link="'+i+'"]');
     }
     for(const button of out.querySelectorAll("[data-linked-history]")){
       const link=links[Number(button.dataset.linkedHistory)];

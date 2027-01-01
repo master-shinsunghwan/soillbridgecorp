@@ -1401,6 +1401,13 @@ import {audit as auditRoundedSale} from "../static/erp/balju.js";
   assert.equal(dispatchEvidence(item,other).missing,true);
   assert.deepEqual(dispatchEvidence(item,[...other,fee]).links,[fee]);
   const next={...item,id:"j",balju_line:"2",state:"posted"};
+  const siblingView=dispatchEvidence(item,[item,next,fee,...other.map(e=>({...next,party_id:e.party_id,kind:e.kind,
+    booking_batch:e.booking_batch,state:e.state,freight_key:e.freight_key}))]);
+  assert.deepEqual(siblingView.links,[fee]);
+  assert.deepEqual(siblingView.siblings,[next]);
+  assert.deepEqual(dispatchEvidence(fee,[item,next]).siblings,[]);
+  assert.deepEqual(dispatchEvidence(item,[item,next].map(e=>({...e,reviewed_freight:0}))).conflict,true);
+  assert.deepEqual(dispatchEvidence({...item,reviewed_freight:0},[{...next,reviewed_freight:0}]).siblings,[{...next,reviewed_freight:0}]);
   assert.deepEqual(dispatchEvidence(fee,[item,next,...other]).links,[item,next]);
   assert.equal(dispatchEvidence({...item,exclusive_delivery:true,kind:"purchase"},[]).fee,null);
   assert.equal(dispatchEvidence({...item,exclusive_delivery:true},[]).fee,3200);
