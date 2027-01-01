@@ -1194,9 +1194,11 @@ function draw(){
         draw();
       };
       if(db.permissions.includes("erp_finance_write")){
-        $("movementReport").insertAdjacentHTML("beforebegin",button("거래 입력 (F2)",'id="moveTrade"',"primary"));
-        $("moveTrade").onclick=()=>{
-          const defaults=movementTradeDefaults(db,v);
+        $("movementReport").insertAdjacentHTML("beforebegin",
+          button("거래 입력 (F2)",'id="moveTrade"',"primary")+
+          button("종합거래",'id="moveTotalDeal" title="여러 품목을 한 전표로 입력" aria-haspopup="dialog"'));
+        const openTrade=totalDeal=>{
+          const defaults=movementTradeDefaults(db,v,totalDeal);
           if(!defaults){
             $("notice").classList.remove("success");
             $("notice").textContent="수불 거래처와 조회 기간을 다시 확인하세요.";
@@ -1205,6 +1207,8 @@ function draw(){
           go("ledger");
           ledger.openMovement(defaults);
         };
+        $("moveTrade").onclick=()=>openTrade(false);
+        $("moveTotalDeal").onclick=()=>openTrade(true);
       }
       $("commands").insertAdjacentHTML("beforeend",button("입출구분별 집계","data-slip-find")+button("입출품목 집계표","data-item-report"));
     }
@@ -2120,7 +2124,7 @@ function showMovementActions(){
   dialog.innerHTML='<h2 id="movementActionTitle">수불 작업</h2><p></p>';
   dialog.querySelector("p").textContent=[stock.code,stock.name,stock.warehouse,stamp(movement.created_at)].join(" · ");
   // Only offer the existing toolbar actions available for this user and view.
-  for(const selector of ["#moveTrade","[data-slip-find]","#printMoves","#stockRecalculate"]){
+  for(const selector of ["#moveTrade","#moveTotalDeal","[data-slip-find]","#printMoves","#stockRecalculate"]){
     const action=$("commands").querySelector(selector);
     if(!action||action.disabled||action.hidden)continue;
     const link=document.createElement("button");

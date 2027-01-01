@@ -7520,6 +7520,22 @@ import {continuedMovementDefaults} from "../static/erp/ledger.js";
   const data={op:"draft",date:"2026-12-17",party:"p",kind:"purchase",request:"r",sku:"x",manualStock:"w"};
   const row={id:"r",state:"draft",kind:data.kind,trade_date:data.date,party_id:"p",manual_stock_id:"w"};
   assert.deepEqual(continuedMovementDefaults(db,db,data,row),{party:"p",day:data.date});
+  const inventory={...db,permissions:[...db.permissions,"erp_view"]};
+  const initial={moveParty:"p",from:data.date,to:data.date,action_id:"post",stock_id:"w",sku_id:"x",
+    balju_order:"PO",balju_line:"L",reference:"prior",manual_group:"group",price:2000};
+  const expected={party:"p",day:data.date,totalDeal:true};
+  assert.deepEqual(movementTradeDefaults(inventory,initial,true),expected);
+  assert.deepEqual(movementTradeDefaults(inventory,{...initial,to:"2026-12-20"},true),{...expected,day:""});
+  assert.deepEqual(movementTradeDefaults(inventory,{...initial,moveParty:""},true),{...expected,party:""});
+  assert.deepEqual(continuedMovementDefaults(inventory,inventory,data,row,true),expected);
+  assert.equal(continuedMovementDefaults(inventory,db,data,row,true),null);
+  for(const change of [{transfers:true},{losses:true},{moveParty:"other"},{from:"2026-12-30"},
+      {from:"2026-02-30",to:"2026-02-30"}])
+    assert.equal(movementTradeDefaults(inventory,{...initial,...change},true),null);
+  for(const change of [{actor:null},{parties:[{...party,trade_side:null}]},{parties:[{...party,code:""}]},
+      {parties:[party,{...party,id:"other"}]},...inventory.permissions.map(p=>({permissions:inventory.permissions.filter(k=>k!==p)}))])
+    assert.equal(movementTradeDefaults({...inventory,...change},initial,true),null);
+  console.log("PASS inventory combined entry retains only explicit scope and day, including verified continuation");
   for(const patch of [{actor:2},{permissions:["erp_finance_view"]},{parties:[]},{finance:null},
       {parties:[{...party,code:"P2"}]},{parties:[party,{...party,id:"p2"}]},{parties:[{...party,trade_side:"sale"}]}])
     assert.equal(continuedMovementDefaults(db,{...db,...patch},data,row),null);
@@ -10427,6 +10443,14 @@ import {orderInputLimit,checkedInventoryHolds,gradeReference,manualItemReference
   const warehouseSplit=prepareDraftTermsCheck(db,{...draft,manualStock:"",extraItems:[rows[1]]},null);
   assert.match(warehouseSplit({...db,stock:[a]}),/2번째 품목 · LID 창고/);
   assert.equal(prepareDraftTermsCheck(db,{...draft,manualStock:""},null),undefined);
+  const typed={...draft,manualStock:"",extraItems:[{sku:"l",qty:3,price:2961,tax:887}]};
+  const verifyCombined=prepareDraftTermsCheck(db,typed,null,{totalDeal:true});
+  assert.equal(verifyCombined(db),"");
+  assert.match(verifyCombined({...db,permissions:["erp_finance_write","erp_finance_view"]}),/권한/);
+  assert.match(verifyCombined({...db,parties:[{id:"S",trade_side:"purchase"}]}),/거래처/);
+  assert.match(verifyCombined({...db,finance:{products:[item,{...lid,unit:"박스"}]}}),/2번째 품목 · LID/);
+  assert.match(verifyCombined({...db,finance:{products:[item,lid,{...lid,id:"other"}]}}),/2번째 품목 · LID/);
+  console.log("PASS typed inventory combined drafts check every item and party even without warehouse selection");
   console.log("PASS warehouse drafts recheck identity using the most recent stock review and preserve line numbers");
   const hold={id:"h1",stock_id:"a",party_id:"S",state:"approved",status:"approved",quantity:8,remaining:6};
   const stock=[{...a,held:6,available:6},b];

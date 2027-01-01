@@ -928,24 +928,29 @@ const money = n => BigInt(n ?? 0).toLocaleString("ko-KR");
 
 // A refresh can change the active account, the partner mapping or the saved draft.
 // Stop continuation instead of falling back to a different manual entry path.
-export function continuedMovementDefaults(before,fresh,data,entry){
+export function continuedMovementDefaults(before,fresh,data,entry,totalDeal=false){
   if(data.op!=="draft"||!data.party||!data.date||!data.request||entry?.id!==data.request||
       entry.state!=="draft"||entry.reversal_id||returnStockSource(entry)==="연동"||
       entry.kind!==data.kind||entry.party_id!==data.party||entry.trade_date!==data.date||
       !tradeLinkSnapshotMatches(before,fresh,data.party,"",data.kind))return null;
-  return {party:data.party,day:data.date};
+  return movementTradeDefaults(fresh,{moveParty:data.party,from:data.date,to:data.date},totalDeal);
 }
 
 // A stock report is not a source voucher. Only explicit filters can seed a new manual entry.
-export function movementTradeDefaults(db,view){
+export function movementTradeDefaults(db,view,totalDeal=false){
   if(!db.finance||!db.permissions.includes("erp_finance_write")||view.transfers||view.losses)return null;
+  if(totalDeal&&(!db.actor||!db.permissions.includes("erp_view")||!db.permissions.includes("erp_finance_view")||
+      [view.from,view.to].some(day=>day&&!tradeWeekday(day))))return null;
   const party=view.moveParty||"";
   if(party){
     const selected=uniqueRecord(db.parties,party);
     if(!selected||!tradePartyMatches(db,db,party,selected.trade_side))return null;
+    if(totalDeal&&(!trades.includes(selected.trade_side)||!selected.code?.trim()))return null;
   }
   if(view.from&&view.to&&view.from>view.to)return null;
-  return {party,day:view.from&&view.from===view.to?view.from:""};
+  const defaults={party,day:view.from&&view.from===view.to?view.from:""};
+  if(totalDeal)defaults.totalDeal=true;
+  return defaults;
 }
 const slipNoteInput = '<label class="slipNote"><span>참고사항<br><small>내부용</small></span>'+
   '<textarea name="slipNote" rows="2" maxlength="1000" placeholder="거래명세서에 표시되지 않습니다"></textarea></label>';
@@ -8073,7 +8078,7 @@ function draftCopyError(opening,fresh,data,cash){
 
 // Recheck the displayed product and private terms at save as well as at
 // insertion. Never send picker metadata or the comparison price to the API.
-export function prepareDraftTermsCheck(opening,data,active,{lines=[],current=0,stock=opening,copyMove}={}){
+export function prepareDraftTermsCheck(opening,data,active,{lines=[],current=0,stock=opening,copyMove,totalDeal=false}={}){
   if(data.op!=="draft"||data.replacesQuick)return;
   const origin=data.copyOrigin||data.favoriteOrigin;
   const copying=origin||data.statementSources;
@@ -8081,7 +8086,9 @@ export function prepareDraftTermsCheck(opening,data,active,{lines=[],current=0,s
   const product=trades.includes(data.kind)&&data.sku&&!data.costType;
   if(!product&&!copying)return;
   const rows=product?[data,...(data.extraItems||[])]:[];
-  const bulk=rows.some((row,i)=>row.sku&&lines[i]?.pickedSku===row.sku);
+  // The combined inventory form displays the reference for every product,
+  // including typed prices on ledger-only lines. Recheck those comparisons too.
+  const bulk=totalDeal||rows.some((row,i)=>row.sku&&lines[i]?.pickedSku===row.sku);
   const reviewed=rows.map((row,i)=>batchDraftLine(data,row,i===current?active:lines[i]?.appliedTerms));
   // Only an explicit stock selection depends on warehouse identity. Keep
   // ledger-only lines out of stock checks without changing row numbers.
@@ -8101,6 +8108,8 @@ export function prepareDraftTermsCheck(opening,data,active,{lines=[],current=0,s
           (saved.copy_origin_id||"")===(origin||"")&&
           (!data.extraItems||manualDraftResult(fresh,data,{duplicate:true}).ok))return "";
     }
+    if(totalDeal&&(!fresh?.permissions?.includes("erp_view")||priceAccessError(opening,fresh)))
+      return "수불부 또는 전표 입력 권한이 변경되었습니다. 다시 조회하세요.";
     if(copyMove){
       const issue=movementCopyIssue(opening,fresh,copyMove);
       if(issue)return issue;
@@ -18091,6 +18100,7 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,{i
   }
   const add=$("addManualItem"),list=$("manualItemList"),f=form.elements;
   const quickPartyKey=form.querySelector("[data-quick-item-keys]");
+  const reviewQuantityTax=!!quickPartyKey||f.kind.dataset.totalDeal==="true";
   const updateKeys=quickPartyKey&&bindQuickItemKeys(quickPartyKey,f);
   const deleteHint=quickPartyKey?'aria-keyshortcuts="Delete" title="Delete로 이 품목 삭제 확인"':"";
   const unitFor=sku=>{
@@ -18544,7 +18554,7 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,{i
     optionalShortcut(close,"Alt+X","확인 후 닫기"):null;
   // The split option is hidden for one item and can retain an earlier unchecked state.
   const oneVoucher=()=>lines.length===1||single.checked;
-  const needsQuantityTax=row=>quickPartyKey&&!f.costType.value&&trades.includes(f.kind.value)&&staleQuantityTax(row);
+  const needsQuantityTax=row=>reviewQuantityTax&&!f.costType.value&&trades.includes(f.kind.value)&&staleQuantityTax(row);
   const focusTaxReview=()=>(terms.reviewTax&&!terms.reviewTax.hidden?terms.reviewTax:f.tax).focus();
   function reviewItems(){
     catalog??=new Map(db.finance.products.map(p=>[p.id,p]));
@@ -18961,7 +18971,7 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,{i
   }
   function collect(data){
     if(!review())return false;
-    const index=quickPartyKey?(lines.length===1?[read()]:lines).findIndex(needsQuantityTax):-1;
+    const index=reviewQuantityTax?(lines.length===1?[read()]:lines).findIndex(needsQuantityTax):-1;
     if(index>=0){
       if(index!==current)edit(index);
       reviewError=(index+1)+"번째 품목 · 수량 변경 전 세액입니다. 세액을 다시 계산하거나 확인 후 ‘현재 세액 유지’를 선택하세요.";
@@ -19012,7 +19022,7 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,{i
     }));
   };
   const dueIssue=(rows=dueRows())=>dueEntryIssue(rows,f.date,f.party,tradeExempt());
-  const draftTermsCheck=(data,stock)=>prepareDraftTermsCheck(opening,data,terms.current,{lines,current,stock});
+  const draftTermsCheck=(data,stock,totalDeal)=>prepareDraftTermsCheck(opening,data,terms.current,{lines,current,stock,totalDeal});
   return {update,review,collect,draftTermsCheck,edit,replaceStock,showChecks,canLeaveManualLine,appendFromShortcut,currentIndex:()=>current,dueRows,reviewRows,dueIssue,deferTaxReview,lookupContext};
 }
 
@@ -22636,6 +22646,10 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     const manual=draft&&!source&&!shipment&&!fromMoves&&(!copying||multiCopy)&&op!=="settle";
     const bookFirst=quickPayment||(manual&&op==="add");
     const movementEntry=Boolean(fromMoves)&&op==="add";
+    // Combined trades keep the inventory input order and use the ledger's multi-line editor.
+    const totalDeal=movementEntry&&fromMoves.totalDeal===true;
+    const singleMovement=movementEntry&&!totalDeal;
+    const quantityShortcut=quickDay||totalDeal;
     // Number stock ledger choices too, without moving the party ahead of the direction.
     const quickChoices=(bookFirst||movementEntry)&&choices.length>1?
       [...choices].sort((a,b)=>tradeNumber(a)-tradeNumber(b)):[];
@@ -22680,7 +22694,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     const manualAmountsEntry=manual||movementEntry;
     // Use the same identity checks for the initial stock filter and both lists on a direction change.
     const partyOptions=side=>partners(side,movementEntry?db:entrySnapshot);
-    const singleReview=copyReview||movementEntry;
+    const singleReview=copyReview||singleMovement;
     const reviewTradeLinks=manualAmountsEntry&&!connected&&!needsBook;
     const protectInput=movementEntry||manual||quickPayment||copyDate||statementCopy||Boolean(shipment||source);
     const journalDay=direct&&view.journalEntry&&!quickDay&&view.journalDay;
@@ -22825,7 +22839,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       if(allowStock&&manualAmountsEntry&&op==="add")html+='<details class="priceNote" data-kit-requirements hidden><summary>세트 구성품별 소요량 · 현재 품목</summary><div class="stockPreview"></div></details>';
       if(!allowStock&&!needsBook)html+="<p>장부만 반영합니다. 재고는 물류에서 관리합니다.</p>";
       if(!quickDay)html+=total;
-      if((manual||singleReview)&&op==="add"&&!needsBook)html+='<details class="totalCheck">'+
+      if((manualAmountsEntry||copyReview)&&op==="add"&&!needsBook)html+='<details class="totalCheck">'+
         '<summary>'+(copyReview?"새 거래 원본 합계 대조":"원본 합계 대조")+' <span>선택</span></summary>'+
         '<label>세액 포함 총액<input data-slip-review inputmode="numeric" placeholder="원본 금액 (원)" autocomplete="off" aria-describedby="totalCheckHelp"></label>'+
         '<small id="totalCheckHelp">총액, 세액 합계, 품목별 공급가를 따로 대조합니다. 빈칸은 건너뛰며 원본 금액은 저장하지 않습니다.</small>'+
@@ -22835,12 +22849,13 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         '<label hidden><span data-supply-label></span><input data-supply-review inputmode="numeric" placeholder="품목 공급가 (원)" autocomplete="off" aria-describedby="totalCheckHelp supplyCheckResult"></label>'+
         '<small id="supplyCheckResult" data-supply-result aria-live="polite"></small></details>';
       if(op==="add"&&!source&&!shipment&&(!copying||multiCopy)){
+        if(totalDeal)html+='<small class="slipKeys">Insert 품목 추가　·　여러 품목에서 F5 목록 이동, F11 결제 설정　·　F9 명세 미리보기</small>';
         // F9 uses its own input order but needs the same source checks as the journal.
         if(!needsBook)html+='<button type="button" id="lookupSaleStatements" aria-haspopup="dialog" hidden>거래명세서 내역</button> '+
           '<button type="button" id="lookupPurchaseLinks" aria-haspopup="dialog" hidden>발주모아 매입 연결 내역</button> ';
         if(!needsBook&&saleLookupAvailable(db))
           html+='<button type="button" id="lookupSaleOrders" aria-haspopup="dialog" hidden>수주·출고 내역</button> ';
-        if(!needsBook&&!fromMoves)html+='<button type="button" id="addManualItem" aria-keyshortcuts="Insert" title="품목 입력란·목록 또는 결제방법·결제장부에서 Insert">다음 품목 추가 (Insert)</button> '+
+        if(!needsBook&&!singleMovement)html+='<button type="button" id="addManualItem" aria-keyshortcuts="Insert" title="품목 입력란·목록 또는 결제방법·결제장부에서 Insert">다음 품목 추가 (Insert)</button> '+
           '<button type="button" id="bulkManualItems" aria-haspopup="dialog" aria-keyshortcuts="F2 F5 F12" title="전표 공통 입력란 또는 품목 목록에서 F2로 품목 추가 · 단가·세액에서는 F12도 가능 · 여러 품목일 때 F5로 목록 이동">품목 일괄등록</button> '+
           '<button type="button" id="sortManualItems" aria-haspopup="dialog" aria-keyshortcuts="Control+Backspace" title="품목 선택·목록에서 Ctrl+Backspace" hidden>순서 변경</button>'+
           '<button type="button" id="clearManualItems" aria-keyshortcuts="Alt+N" title="저장하지 않은 품목 목록 초기화 (Alt+N)" hidden>품목 목록 초기화</button>'+
@@ -22848,13 +22863,13 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
           '<label class="priceCheck" hidden><input type="checkbox" id="manualVoucher" checked>한 전표로 저장 · 해제하면 품목별로 분리</label>'+
           '<div id="manualLineDisplay" role="group" aria-label="품목 목록 표시" hidden><strong></strong><span data-slip-display></span></div>'+
           itemNoteControls+
-          (manual&&!quickDay&&!connected?stockMemoFields:"")+
+          ((manual||totalDeal)&&!quickDay&&!connected?stockMemoFields:"")+
           '<button type="button" data-exempt-notes hidden title="품목대장 면세 표시 중 세액이 비어 있거나 0원인 행만 적용합니다. 세액과 기존 비고는 유지합니다."></button>'+
           '<button type="button" data-blank-taxes="round" hidden title="품목별 계산 · 면세 표시와 입력된 세액은 유지합니다."></button>'+
           '<button type="button" data-blank-taxes="truncate" hidden title="품목별 계산 · 면세 표시와 입력된 세액은 유지합니다."></button>'+
           '<button type="button" data-blank-taxes="zero" hidden title="품목대장 면세 표시 중 빈 세액만 0원으로 채웁니다. 기존 세액과 비고는 유지합니다."></button>'+
           '<section id="manualItemList" hidden aria-label="품목별 초안" aria-keyshortcuts="F2 F5"></section>';
-        if(movementEntry&&!needsBook)html+=itemNoteControls+stockMemoFields;
+        if(singleMovement&&!needsBook)html+=itemNoteControls+stockMemoFields;
         html+='<div data-repeat-options><label class="priceCheck"><input type="checkbox" data-continue-entry'+(quickDay?' data-quick-repeat':'')+'>초안 저장 후 연속 입력</label>'+
           '<small>거래일·구분·'+(isCash()?"장부":"거래처")+'를 이어 받습니다. 전표번호는 매번 새로 지정합니다. 적요와 고정 상태는 다음 전표로 이어지지 않습니다.'+
           (allowStock?' 다음 전표의 품목과 재고 반영 창고는 다시 선택하세요.':'')+'</small>'+
@@ -23151,7 +23166,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     if(quickDay&&draft&&!recoveries.length)$("moneyTitle").textContent="빠른전표입력";
     if(quickDay&&draft)$("moneyFields").append(quickTodayButton(db,api,()=>form.elements.date.value));
     if(regular)form.elements.date.dataset.manualDay="";
-    const movementCaption=movementEntry?"재고 수불부 · 수기 거래 입력":"";
+    const movementCaption=totalDeal?"재고 수불부 · 종합거래":movementEntry?"재고 수불부 · 수기 거래 입력":"";
     const applyBookCategory=form.elements.slipCategory&&bindVoucherCategories(form.elements.slipCategory,entryFinance,()=>showRepeatWarning(),async()=>{
       if(writing)return null;
       const fresh=await api();
@@ -23781,6 +23796,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     }
     $("moneySubmit").textContent=action;
     if(movementEntry)form.elements.kind.dataset.movementEntry="true";
+    if(totalDeal)form.elements.kind.dataset.totalDeal="true";
     bindDraftControls(draft,protectInput,movementEntry||bookFirst||op==="settle"||(Boolean(source)&&op==="add"),movementEntry||(manual&&op==="add"));
     if(form.querySelector("[data-quick-item-keys]")){
       const dateButton=form.querySelector("[data-date-digits]");
@@ -24019,7 +24035,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       multiCopy?statementCopy.slice(1):[],refreshInput,verifyPrice,verifyTax,finishAmount,open=>prepareQuantityPreview(open));
     if(batch||singleReview||copying){
       // Single copies, including cash and charges, have no multi-line editor.
-      checkDraftTerms=data=>batch?batch.draftTermsCheck(data,stockData):
+      checkDraftTerms=data=>batch?batch.draftTermsCheck(data,stockData,totalDeal):
         prepareDraftTermsCheck(copySnapshot||historyDb,data,terms.current,{stock:stockData,copyMove});
     }
     if(batch||singleReview){
@@ -24194,7 +24210,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         if(e.repeat||writing||!dialog.open||form.inert||document.querySelector("dialog[open]:not(#moneyDialog)"))return;
         findCatalog(query);
       });
-      // Only a quick-entry detour from the SKU has a return destination.
+      // Keypad edits in quick entry and combined inventory trades return to the SKU.
       // Normal quantity entry still advances to the price.
       let returnSku=null,quickTaxError="";
       function clearQuickTaxError(){
@@ -24237,7 +24253,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         },{once:true});
       }
       const preview=$("previewManualItems");
-      if(quickDay&&preview){
+      if(quantityShortcut&&preview){
         // Mouse and touch clicks normally blur the quantity before click is dispatched.
         preview.addEventListener("mousedown",event=>{
           if(returnSku&&document.activeElement===qty&&event.button===0)event.preventDefault();
@@ -24270,7 +24286,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
           else delete payload.privateBasis;
           form.oninput();
         }
-        returnSku=quickDay&&e.target===sku?quickQuantityEdit(f,index,terms,payload.privateBasis):null;
+        returnSku=quantityShortcut&&e.target===sku?quickQuantityEdit(f,index,terms,payload.privateBasis):null;
         focusSlipField(e.target===sku?qty:sku);
       };
       qty.addEventListener("blur",()=>{returnSku=null;});
@@ -24383,14 +24399,14 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     const planDb=form.elements.planBook&&entrySnapshot?copyPaymentSnapshot(db,entrySnapshot.finance):db;
     const updatePayment=form.elements.planBook?bindPaymentFields(true,null,planDb):null;
     const planBalance=form.querySelector("[data-plan-balance]");
-    if($("setDuePlan"))dueEditor=movementEntry?
+    if($("setDuePlan"))dueEditor=singleMovement?
       movementDueEditor(form.elements,terms,taxFreeItems,finishAmount):batch;
     // Resolve the same verified warehouse list as the picker when Ctrl+M opens.
     const updateDue=dueEditor?bindDueDraft(form,payload,dueEditor,db,()=>stockData):null;
-    const movementNote=movementEntry&&!needsBook?bindItemNote(form):null;
+    const movementNote=singleMovement&&!needsBook?bindItemNote(form):null;
     const setMemoScope=movementNote&&bindStockMemos(form);
     const movementTax=movementNote?bindItemTax(form,movementNote,taxFreeItems,verifyTax):null;
-    const movementPhrase=movementEntry?source=>selectMemoSource(form.elements.memo,historyDb,source):null;
+    const movementPhrase=singleMovement?source=>selectMemoSource(form.elements.memo,historyDb,source):null;
     const updateDescription=$("findDescription")?
       bindDescription(form,historyDb,api,terms,reviewSide,movementPhrase):null;
     if(copying&&!multiCopy){
@@ -24805,9 +24821,9 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
           findItem.textContent=missing?(f.kind.value==="sale"?"매출처 먼저 선택":"매입처 먼저 선택"):"품목 찾기";
           f.sku.title=f.qty.title=findItem.hidden||missing?"":"품목 찾기 (F12)";
           if(manualAmountsEntry&&f.sku.title&&f.sku.value){
-            f.sku.title+=quickDay?" · 숫자 키패드 ÷ 수량으로 이동 후 Enter로 품목 복귀 · 10% 계산을 적용한 과세 품목은 수량 변경 시 세액 재계산":" · 숫자 키패드 ÷ 수량으로 이동";
+            f.sku.title+=quantityShortcut?" · 숫자 키패드 ÷ 수량으로 이동 후 Enter로 품목 복귀 · 10% 계산을 적용한 과세 품목은 수량 변경 시 세액 재계산":" · 숫자 키패드 ÷ 수량으로 이동";
             f.qty.title+=" · 숫자 키패드 ÷ 품목으로 이동";
-            if(quickDay)f.qty.title+=" · 품목에서 ÷로 이동했다면 Enter로 적용, 다시 ÷로 수량 변경 취소";
+            if(quantityShortcut)f.qty.title+=" · 품목에서 ÷로 이동했다면 Enter로 적용, 다시 ÷로 수량 변경 취소";
           }
           if(form.querySelector("[data-quick-item-keys]")&&f.sku.title&&!f.sku.disabled){
             f.sku.title+=" · 품목코드 입력으로 찾기";
@@ -25493,7 +25509,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         const f=form.elements;
         if(writing||!dialog.open||!orders.isConnected||payload!==originalPayload||
            f.kind.value!=="sale"||!f.party.value)return;
-        // A stock ledger lookup never replaces the single-item draft with a linked shipment.
+        // A stock ledger lookup never replaces the manual draft with a linked shipment.
         const empty=!movementEntry&&!f.sku.value&&!f.party.disabled&&!f.costType.value&&$("manualItemList").hidden&&
           $("dueSummary").hidden&&signature()===initialFields;
         const draft={party:f.party.value,sku:f.sku.value,qty:f.qty.value,price:f.price.value,tax:f.tax.value};
@@ -25511,6 +25527,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     }
     dialog.showModal();
     if(op==="book")form.elements.name.focus();
+    else if(totalDeal)form.elements.party.focus();
     else if(copying||journalDay||lastDay||chargeReturn||(op==="credit"&&form.elements.date.validity.rangeUnderflow))form.elements.date.focus();
     else if(bookFirst&&quickDay)(form.elements.book||form.elements.party).focus();
     else if(source){
@@ -26037,6 +26054,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     const continuedAuto=form.querySelector("[data-auto-reference]")?.checked;
     const nextFocus=nextDraftFocus(data,repeat,shortcutContinue,continuedAuto);
     const movementBefore=nextFocus&&form.elements.kind?.dataset.movementEntry==="true"?db:null;
+    const totalDeal=movementBefore&&form.elements.kind.dataset.totalDeal==="true";
     const savedView=view;
     const savedSelection=decisionSelection(data,view.id);
     const linkedDraft=data.op==="draft"&&data.movement&&["sale","sale_return"].includes(data.kind);
@@ -26181,7 +26199,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
           if(isCash()&&fastDraft)openForm("quickTrade",{quickDay:data.date,previousFast:previousDraft});
           return;
         }
-        const fromMoves=movementBefore&&continuedMovementDefaults(movementBefore,db,data,previousDraft);
+        const fromMoves=movementBefore&&continuedMovementDefaults(movementBefore,db,data,previousDraft,totalDeal);
         if(movementBefore&&!fromMoves)return;
         openForm(data.kind,{fromMoves,quickDay:nextFocus==="date"?data.date:undefined,previousDraft,continuedAuto});
         const again=form.querySelector("[data-continue-entry]");
