@@ -4968,7 +4968,7 @@ export function quickHistoryError(db,fresh){
   const issue=quickSnapshotError(db,fresh);
   if(issue)return issue;
   const {asOf,finance:{entries}}=fresh;
-  if(!validLedgerTimestamp(asOf))return "조회 시각을 확인할 수 없습니다. 다시 조회하세요.";
+  if(!ledgerServerDay(asOf))return "조회 시각을 확인할 수 없습니다. 다시 조회하세요.";
   if(!uniqueEntryIds(entries))return invalidEntryIds;
   for(const row of entries){
     if(row.quick_entry!==true||row.author!==db.actor||row.state==="discarded")continue;
@@ -5862,7 +5862,7 @@ function quickHistoryReport(db,refresh,navigate){
 function quickHistoryLauncher(db,api,day,{onSaved,onReport,report=quickHistoryReport(db),inputDay}={}){
   // Capture the parent date once per opening, independently of later report filters.
   function open(drafts){
-    const initial=day();
+    const initial=day(report);
     report.error??=quickHistoryError(db,db);
     quickHistory(db,initial,onSaved,api,report,inputDay?inputDay():initial,drafts,onReport);
   }
@@ -5885,7 +5885,7 @@ function quickTodayButton(db,api,inputDay){
   button.setAttribute("aria-haspopup","dialog");
   button.title="오늘 내가 저장한 빠른전표 조회";
   button.textContent="오늘거래 내역 · 내 빠른전표";
-  button.onclick=quickHistoryLauncher(db,api,kstDate,{inputDay});
+  button.onclick=quickHistoryLauncher(db,api,report=>ledgerServerDay(report.asOf),{inputDay});
   return button;
 }
 // Preserve the existing favorite shortcut on posted rows. Draft actions
@@ -5942,7 +5942,8 @@ function bindQuickDraftActions(tr,row,link,edit,enter,editable){
 
 function quickHistory(db,day,onSaved,api,report,inputDay,drafts,onReport){
   if($("tradePreview"))return;
-  const modal=document.createElement("dialog"),today=kstDate();
+  const reportDay=()=>ledgerServerDay(report.asOf);
+  const modal=document.createElement("dialog"),today=reportDay();
   modal.id="tradePreview";
   modal.className="journalPrint quickHistory";
   modal.setAttribute("aria-label","빠른전표 발행내역");
@@ -6005,19 +6006,21 @@ function quickHistory(db,day,onSaved,api,report,inputDay,drafts,onReport){
       group("오늘 기준",choices.filter(r=>r.key!=="previous"))+group("조회 기간 이동",shifts(day));
   }
   const originalDay=form.querySelector("[data-history-input-day]");
-  const validInput=!!tradeWeekday(inputDay)&&inputDay<=today;
+  const validInput=!!tradeWeekday(inputDay);
   if(validInput)originalDay.querySelector("time").textContent=inputDay;
   let refreshFavorites;
   function draw(restore=false){
     refreshFavorites=null;
-    const limit=kstDate();
-    updatePeriods(limit);
+    const limit=reportDay();
+    form.querySelector("[data-history-today]").disabled=!limit||loading;
+    if(period)period.disabled=!limit||loading;
+    if(limit)updatePeriods(limit);
     f.from.max=f.to.max=limit;
     originalDay.hidden=!validInput||inputDay>=limit;
     const from=f.from.value,to=f.to.value;
     print.disabled=true;
-    month.disabled=!f.from.validity.valid;
-    reload.disabled=loading||!form.checkValidity()||from>to;
+    month.disabled=!limit||!f.from.validity.valid;
+    reload.disabled=loading||(limit&&(!form.checkValidity()||from>to));
     enter.hidden=!canEnter();
     const basis=report.error?"":historyTime(report.asOf)+" 기준";
     section.toggleAttribute("data-history-unverified",!!report.printIssue);
@@ -6431,6 +6434,7 @@ function quickHistory(db,day,onSaved,api,report,inputDay,drafts,onReport){
         report.parties=fresh.parties;
         report.itemProfiles=fresh.itemProfiles;
         report.asOf=fresh.asOf;
+        if(!f.from.value&&!f.to.value)f.from.value=f.to.value=reportDay();
       }
     }catch{
       if(!modal.open)return;
@@ -6450,7 +6454,7 @@ function quickHistory(db,day,onSaved,api,report,inputDay,drafts,onReport){
   };
   form.oninput=e=>{if(e.target!==period)draw();};
   if(period)period.onchange=()=>{
-    const now=kstDate();
+    const now=reportDay();
     const range=[...presets(now),...shifts(now)].find(r=>r.key===period.value);
     period.value="";
     if(range)setPeriod(range.from,range.to);
@@ -6461,11 +6465,11 @@ function quickHistory(db,day,onSaved,api,report,inputDay,drafts,onReport){
     draw();
   }
   month.onclick=()=>{
-    const range=quickHistoryMonth(f.from.value,kstDate());
+    const range=quickHistoryMonth(f.from.value,reportDay());
     if(range)setPeriod(range.from,range.to);
   };
   originalDay.onclick=()=>{if(validInput)setPeriod(inputDay);};
-  form.querySelector("[data-history-today]").onclick=()=>setPeriod(kstDate());
+  form.querySelector("[data-history-today]").onclick=()=>setPeriod(reportDay());
   form.onsubmit=e=>{
     e.preventDefault();
     draw();
@@ -6474,7 +6478,7 @@ function quickHistory(db,day,onSaved,api,report,inputDay,drafts,onReport){
     window.print();
     lastQuickPreview=requested;
     presetKey=null;
-    updatePeriods(kstDate());
+    updatePeriods(reportDay());
   };
   form.querySelector("[data-close]").onclick=()=>modal.close();
   if(onSaved)window.addEventListener("storage",sync);
@@ -12837,13 +12841,14 @@ export function copyLineHTML(row,product){
 }
 
 export function copyDateError(asOf,day){
-  const today=copyServerDay(asOf);
+  const today=ledgerServerDay(asOf);
   if(!today)return "서버 기준일을 확인하지 못했습니다. 다시 조회하세요.";
   if(!tradeWeekday(day)||day>today)return "복사 일자는 "+today+"까지 입력하세요.";
   return "";
 }
 
-export function copyServerDay(asOf){
+export {ledgerServerDay as copyServerDay};
+export function ledgerServerDay(asOf){
   if(!validLedgerTimestamp(asOf))return "";
   const day=historyTime(asOf).slice(0,10);
   return tradeWeekday(day)?day:"";
@@ -12869,7 +12874,7 @@ export function copySelectedSlips(db,rows,api,refresh,navigate){
   modal.id="copySelected";
   modal.className="ledgerPicker";
   modal.setAttribute("aria-labelledby","copyTitle");
-  const initialDay=copyServerDay(db.asOf);
+  const initialDay=ledgerServerDay(db.asOf);
   let dateChosen=false;
   modal.innerHTML=`<form>
     <h2 id="copyTitle">선택 전표 복사 · ${rows.length}건</h2>
@@ -12968,7 +12973,7 @@ export function copySelectedSlips(db,rows,api,refresh,navigate){
       if(priceAccessError(db,fresh)||
          !Array.isArray(fresh.finance?.entries)||!Array.isArray(fresh.finance.books))
         throw Error("복사 권한과 장부 자료를 다시 확인하세요.");
-      const today=copyServerDay(fresh.asOf);
+      const today=ledgerServerDay(fresh.asOf);
       if(!today)throw Error("서버 기준일을 확인하지 못했습니다. 복사 조건을 다시 확인하세요.");
       date.max=today;
       // A recheck across midnight must not change the date already reviewed.
@@ -23450,7 +23455,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     // Protect linked drafts too, without enabling manual overrides on imported lines.
     // Copies opened from a ledger use the same protected entry path as the daybook.
     const copyDate=copying&&!favorite;
-    const copyToday=copyDate?copyServerDay(copySnapshot?.asOf):"";
+    const copyToday=copyDate?ledgerServerDay(copySnapshot?.asOf):"";
     if(copyDate&&!copyToday)return missingSource("서버 기준일을 확인하지 못했습니다. 다시 조회하세요.");
     // F9 keeps its own date and entry order but shares the single-item checks.
     // Multi-line statements already use the manual item editor.

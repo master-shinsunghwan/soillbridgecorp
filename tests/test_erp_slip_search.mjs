@@ -14491,7 +14491,9 @@ assert.equal(copyBlockReason(posted,false),"");
   assert.match(check({},{permissions:["erp_finance_view"]}),/권한/);
   console.log("PASS direct and favorite copies validate the current actor, source, linked order and exact party before copying");
 }
-import {copyServerDay,copyDateError} from "../static/erp/ledger.js";
+import {ledgerServerDay,copyServerDay,copyDateError} from "../static/erp/ledger.js";
+assert.deepEqual(quickHistoryMonth("2028-02-01",ledgerServerDay("2028-02-28T15:00:00Z")),{from:"2028-02-01",to:"2028-02-29"});
+console.log("PASS quick history caps month at Korean snapshot day");
 {
   assert.equal(copyDateError("2026-12-31T15:00:00Z","2027-01-01"),"");
   assert.equal(copyDateError("2026-12-31T15:00:00Z","2026-12-30"),"");
