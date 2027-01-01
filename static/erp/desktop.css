@@ -2218,7 +2218,7 @@ body:has(#moneyDialog[open] #moneyClose[aria-keyshortcuts],#slipMemos[open] form
  #setFulfilment .buttons{padding-bottom:calc(12px + env(safe-area-inset-bottom))}
 }
 @media print{.orderMemo{display:none!important}}
-#detail .orderMemo{white-space:pre-wrap;overflow-wrap:anywhere}
+:is(#detail,#saleOrderLookup) .orderMemo{white-space:pre-wrap;overflow-wrap:anywhere}
 label.orderMemo{grid-column:1/-1;min-width:0}
 .orderMemo textarea{width:100%;min-width:0;box-sizing:border-box;resize:vertical;font:inherit;padding:6px;color:inherit}
 [data-due-actions]{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:5px;justify-content:flex-end;margin:4px 0 8px}

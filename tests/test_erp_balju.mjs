@@ -225,6 +225,12 @@ import {saleOrderRows} from "../static/erp/stock.js";
     fulfilment:[{operation:"ship",action_id:"act",reservation_id:"o1",quantity:6,sku_id:"PAN",
       moved_on:"2026-12-01",line_ref:"UID",party_id:"S1"}]};
   const select=(orders,sku="")=>saleOrderRows({...db,orders},"S1",sku);
+  const notes=select([{...pan,order_memo:"포장\n재확인"},{...lid,order_memo:"별도"}]);
+  assert.equal(notes.length,2);
+  for(const row of notes){
+    assert.ok(row.search.includes(row.order.order_memo));
+    assert.ok(!row.search.includes(row.order.order_memo==="별도"?"포장\n재확인":"별도"));
+  }
   {
     const orders=[{...pan,remaining:3,returned:0,component_version:"A"},{...lid,returned:0,component_version:"A"}];
     const before={...db,actor:7,permissions:["erp_view","erp_manage"],orders};

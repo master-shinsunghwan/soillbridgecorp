@@ -394,7 +394,7 @@ function parentSale(order,skuId,bills,linkCounts){
 export function saleOrderSearchFields({order,stock,sku,parent,imported,setSale,events}){
   const billFields=e=>[e.reference,e.trade_date,e.memo];
   const fields=[order.line_ref,order.component_line,order.balju_order,stock.warehouse,
-    sku.code,sku.name,sku.unit,parent?.code,parent?.name,order.ship_by,...imported.flatMap(billFields)];
+    sku.code,sku.name,sku.unit,parent?.code,parent?.name,order.ship_by,order.order_memo,...imported.flatMap(billFields)];
   if(setSale)fields.push(...setSale.bills.flatMap(billFields));
   for(const {move,bills} of events)fields.push(move.moved_on,...bills.flatMap(billFields));
   return fields;

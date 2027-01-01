@@ -14750,7 +14750,7 @@ function saleOrderLookup(db,api,context,snapshot,onRefresh,openShipment){
         ${compareDay?'<option value="orderDayDiff">수주일 다름</option><option value="shipDayDiff">출고일 다름</option><option value="returnDayDiff">회수일 다름</option><option value="dateDiff">전표일 다름</option>':""}
       </select></label>
       <label>정렬<select name="order"><option value="">기본 정렬</option></select></label>
-      <label class="lookupQuery">주문번호 · 주문행 · 처리 상태 · 품목 · 단위 · 창고 · 전표번호 · 전표일 · 적요<input type="search" maxlength="100" placeholder="수주일 20261225 · 예정일자 20261226 · 출고일 · 회수일" autofocus></label>
+      <label class="lookupQuery">주문번호 · 주문행 · 처리 상태 · 품목 · 단위 · 창고 · 전표번호 · 전표일 · 적요 · 수주 비고<input type="search" maxlength="100" placeholder="수주일 20261225 · 예정일자 20261226 · 출고일 · 회수일" autofocus></label>
       <button type="button" data-refresh>다시 조회</button>
       <label>발주모아 주문번호<input name="baljuOrder" type="search" placeholder="전체 번호 일치" autocomplete="off"></label>
       <label>원주문행<input name="baljuLine" type="search" placeholder="세트는 본품 번호" autocomplete="off"></label>
@@ -15166,6 +15166,7 @@ function saleOrderLookup(db,api,context,snapshot,onRefresh,openShipment){
       add(article,"small",[stock.warehouse,"수주일 "+(ordered||"미확인")+(differs(ordered)?" (거래일과 다름)":""),
         order.ship_by&&"요망일 "+order.ship_by,order.balju_order&&"발주모아 "+order.balju_order,
         order.component_line&&"세트 "+order.component_line,parent?.name].filter(Boolean).join(" · "));
+      if(order.order_memo)add(article,"p","수주 비고 (내부용)\n"+order.order_memo).className="orderMemo";
       if(item.composition){
         const {per,lots,open,back}=item.composition;
         const part=add(article,"p","세트당 "+money(per)+sku.unit+" × 최초 "+money(lots)+"세트 = "+money(order.quantity)+sku.unit);
