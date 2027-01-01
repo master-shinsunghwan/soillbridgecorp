@@ -26764,7 +26764,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     const search=row===$("finSearch");
     if(!search&&!row.matches("#finList [data-record]"))return;
     if(search&&e.key==="Escape"&&plainEntryKey(e)&&!row.value&&!document.querySelector("dialog[open]")){
-      const returnLink=area.querySelector("[data-ledger-return]")||$("journalBack");
+      const returnLink=area.querySelector("[data-ledger-return]")||$("journalBack")||$("ledgerMovementBack");
       if(returnLink){
         e.preventDefault();
         e.stopPropagation();

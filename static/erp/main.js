@@ -27,6 +27,7 @@ const ledger = ledgerUI({refresh,api,navigate,openParty:()=>openEntry("party"),
   onLedgerReady:state=>{
     if(journalDestination===state&&view()===state)offerJournalReturn();
     if(productDestination===state&&view()===state)offerProductReturn();
+    if(movementReturn?.destination===state&&view()===state)offerMovementReturn();
   },
   showJournalDraft:(tab,state)=>{
     if(active!=="journal")return;
@@ -135,6 +136,36 @@ function command(op, primary=false, label=operations[op]) {
 // Retain the return path across data refreshes, only for this visit to the ledger.
 let journalDestination=null;
 let productDestination=null;
+let movementReturn=null;
+function offerMovementReturn(){
+  const search=$("finSearch"),context=movementReturn;
+  if(!search||!context||$("ledgerMovementBack")||tabs.get("moves")!==context.source)return;
+  const back=document.createElement("button");
+  back.id="ledgerMovementBack";
+  back.type="button";
+  back.textContent="입출구분별 집계로 돌아가기";
+  back.title="빈 검색창에서 Esc · 이전 조회가 있으면 먼저 복귀";
+  back.onclick=()=>{
+    if(context!==movementReturn||tabs.get("moves")!==context.source||db.actor!==context.actor||
+       !db.finance||!db.permissions.includes("erp_view")||document.querySelector("dialog[open]"))return;
+    go("moves");
+    $("commands").querySelector("[data-slip-find]")?.focus({preventScroll:true});
+    openMovementSlips(context.resume);
+  };
+  search.after(back);
+}
+function openMovementSlips(resume=null){
+  const source=view(),actor=db.actor;
+  const party=db.parties.find(p=>p.id===source.moveParty);
+  const code=stockById.get(source.exactStock)?.code||"";
+  slipSearch(db,(row,target,selection)=>{
+    go(target??(row.book_id&&!row.party_id?"cash":"ledger"));
+    ledger.focusEntry(row.id,row.factor,{fromSearch:true});
+    movementReturn={source,actor,destination:view(),resume:selection};
+    offerMovementReturn();
+  },code,{from:source.from,to:source.to,moveParty:source.moveParty,partyCode:party?.code,resume},
+  null,source,null,"moves",api);
+}
 function offerProductReturn(){
   const search=$("finSearch");
   if(!search||!tabs.has("products")||$("ledgerProductBack"))return;
@@ -255,6 +286,8 @@ function go(key, query, movementScope="allMoves",productSearch="both",selectedSt
   if (!Object.hasOwn(labels,key)) return;
   journalDestination=null;
   productDestination=null;
+  movementReturn=null;
+  $("ledgerMovementBack")?.remove();
   $("ledgerProductBack")?.remove();
   $("journalBack")?.remove();
   $("productLedgerBack")?.remove();
@@ -3164,15 +3197,14 @@ document.addEventListener("click",e=>{
   }
   if(d.slipFind!==undefined&&db.finance){
     const origin=active;
+    if(origin==="moves")return openMovementSlips();
     const [side,partyId]=(origin==="products"&&view().searchBy==="alias"?view().aliasScope||"":"").split("/");
     const party=partyId&&db.parties.find(p=>p.id===partyId);
     slipSearch(db,(r,target)=>{
       go(target??(r.book_id&&(origin==="cash"||!r.party_id)?"cash":"ledger"));
       ledger.focusEntry(r.id,r.factor,{fromSearch:true});
       if(origin==="products")offerProductReturn();
-      },origin==="products"?item(selected).code:origin==="moves"?stockById.get(view().exactStock)?.code||"":"",
-        origin==="moves"?{from:view().from,to:view().to,moveParty:view().moveParty,
-          partyCode:db.parties.find(p=>p.id===view().moveParty)?.code}:null,party?{side,party}:null,view(),null,origin,api);
+      },origin==="products"?item(selected).code:"",null,party?{side,party}:null,view(),null,origin,api);
     return;
   }
   if(d.creditSale&&d.recovery&&active==="orders"&&selected&&db.permissions.includes("erp_finance_write")){

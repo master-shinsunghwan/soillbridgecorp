@@ -3279,7 +3279,8 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
     const r=shown[Number(hit.dataset.hit)];
     if(!r||alternate&&(!r.party_id||!r.book_id))return;
     modal.close();
-    pick(r,alternate?otherTab:undefined);
+    const resume=moves?{query:Object.fromEntries(new FormData(form)),id:r.id,factor:r.factor,open:stats.open}:null;
+    pick(r,alternate?otherTab:undefined,resume);
   }
   selectSlip.onclick=()=>openSelected(false);
   otherBook.onclick=()=>openSelected(true);
@@ -3344,8 +3345,33 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
     for(const button of form.querySelectorAll("[data-slip-mode]"))button.onclick=()=>setMode(button.dataset.slipMode);
     form.querySelector("[data-find-sku]").onclick=chooseProduct;
     setMode(mode);
+  }else if(moves?.resume){
+    const {query,open}=moves.resume;
+    for(const field of form.elements){
+      if(!field.name)continue;
+      if(field.type==="checkbox")field.checked=Object.hasOwn(query,field.name);
+      else if(Object.hasOwn(query,field.name))field.value=query[field.name];
+    }
+    limitMode();
+    draw();
+    stats.open=open;
   }else draw();
   modal.showModal();
+  if(moves?.resume){
+    // A refresh can reorder or remove the original posting. Never fall back to a different slip.
+    const {id,factor}=moves.resume;
+    const hits=shown.filter(r=>r.id===id&&r.factor===factor);
+    if(hits.length===1){
+      const hit=out.querySelector(`[data-hit="${shown.indexOf(hits[0])}"]`);
+      highlight(hit);
+      focusHit(hit);
+    }else{
+      highlight(null);
+      summary.append(" · 기존 전표를 찾을 수 없습니다. 다시 선택하세요.");
+      firstField.focus();
+    }
+    return;
+  }
   if(firstField.value&&document.activeElement===firstField)firstField.select();
 }
 
