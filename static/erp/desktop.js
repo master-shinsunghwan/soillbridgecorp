@@ -6583,10 +6583,31 @@ export function dailyReportRows(rows,section,tradeKinds=dailyTradeKinds){
   }).join("");
 }
 
+export function dailyReportIssue(finance){
+  const entries=journalEntryIndex(finance);
+  if(!entries||!Array.isArray(finance.books))return "전표 또는 장부 목록이 불완전합니다.";
+  const valid=day=>typeof day==="string"&&/^\d{4}-\d{2}-\d{2}$/.test(day)&&day>="0001-01-01"&&
+    Number.isFinite(Date.parse(day))&&new Date(day).toISOString().slice(0,10)===day;
+  const books=new Map();
+  for(const b of finance.books){
+    if(!b?.id||books.has(b.id)||!valid(b.opening_date))return "장부 번호 또는 개설일을 확인하세요.";
+    books.set(b.id,b.opening_date);
+  }
+  for(const a of finance.activity){
+    const entry=entries.get(a.id);
+    if(!valid(a.effective_on)||a.effective_on!==(a.factor===1?entry.trade_date:entry.reversed_on)||
+        a.effective_on<entry.trade_date||Boolean(entry.reversal_id)!==Boolean(entry.reversed_on))
+      return "전표 거래일·취소일과 장부 반영일을 확인하세요.";
+    if(a.cash!==0&&(!books.has(entry.book_id)||a.effective_on<books.get(entry.book_id)))
+      return "입출금 장부 연결과 개설일을 확인하세요.";
+  }
+  return "";
+}
+
 function dayReport(db,v){
   if(!db.finance||document.querySelector("dialog[open]"))return;
   const today=db.asOf.slice(0,10),modal=document.createElement("dialog");
-  const initial=dailyReportDate(v,today);
+  const initial=dailyReportDate(v,today),issue=dailyReportIssue(db.finance);
   modal.id="tradePreview";
   modal.className="ioReport dailyReport";
   modal.setAttribute("aria-label","일일 거래 보고");
@@ -6614,7 +6635,7 @@ function dayReport(db,v){
     preview.querySelector("[name=splitBooks]").disabled=!options.books||!current?.bookGroups.length;
     message.value=current?dayMessage(current,day.value,options):"";
     select.disabled=!message.value;
-    hint.textContent=!current?"보고 기준일을 확인하세요.":!message.value?"항목을 선택하세요.":
+    hint.textContent=issue?issue:!current?"보고 기준일을 확인하세요.":!message.value?"항목을 선택하세요.":
       options.compact?"절댓값 1만 원 초과 시 반올림 · 발송 안 함":"원 단위 · 발송 안 함";
   }
   preview.onchange=updateMessage;
@@ -6624,9 +6645,9 @@ function dayReport(db,v){
       <tbody>${dailyReportRows(current[section],section,current.tradeKinds)}</tbody></table></div>`;
   function draw(){
     print.disabled=back.disabled=true;
-    current=day.validity.valid?dayComparison(db.finance,day.value):null;
+    current=!issue&&day.validity.valid?dayComparison(db.finance,day.value):null;
     updateMessage();
-    if(!current){body.textContent="오늘까지의 보고 기준일을 입력하세요.";return;}
+    if(!current){body.textContent=issue?issue+" 새로고침 후 일일 보고를 다시 여세요.":"오늘까지의 보고 기준일을 입력하세요.";return;}
     const report=current;
     body.innerHTML=`<h2>일일 거래 보고　${esc(day.value)}</h2>
       <p>전일 ${esc(report.prior)}　·　당일 ${esc(day.value)}　·　전체 확정 전표 기준　·　원</p>

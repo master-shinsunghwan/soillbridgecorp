@@ -9604,7 +9604,7 @@ import {statementPrintOptions,journalArchive,journalBalances} from "../static/er
   console.log("PASS bill preferences retain only known item modes without dates or transaction data");
   console.log("PASS statement print preferences validate copy type and independent amount flags without document data");
 }
-import {rankQuote,gradeChanges,suggestedGrades,inOutColumns,inOutRows,inOutGroupName,inOutCell,slipBounds,slipRangeLabel,dayComparison,dayMessage,periodCashRows,cashReportStart,reportBookClass} from "../static/erp/desktop.js";
+import {rankQuote,gradeChanges,suggestedGrades,inOutColumns,inOutRows,inOutGroupName,inOutCell,slipBounds,slipRangeLabel,dailyReportIssue,dayComparison,dayMessage,periodCashRows,cashReportStart,reportBookClass} from "../static/erp/desktop.js";
 {
   assert.equal(reportBookClass({name:"현금"}),"unclassified");
   assert.equal(reportBookClass({name:"현금",profile:{report_class:"deposit"}}),"deposit");
@@ -11521,6 +11521,23 @@ import {openingHistoryRows,openingBatchMatches,openingPrintRows} from "../static
   for(const invalid of ["","0","01","-1","1.5","9999","15:1","abc"])assert.equal(favoriteKey(1,false,invalid),null);
   assert.equal(favoriteKey(null,true,"14"),null);
   console.log("PASS quick trade slot format, actor and ledger isolation");
+}
+
+{
+  const entry={id:1,state:"posted",gross:250,trade_date:"2026-12-22",book_id:2,reversal_id:3,reversed_on:"2026-12-23"};
+  const books=[{id:2,opening_date:entry.trade_date}];
+  const posted={id:1,factor:1,effective_on:entry.trade_date,cash:250};
+  const undo={id:1,factor:-1,effective_on:entry.reversed_on,cash:-250};
+  const check=(e={},a={},b=books)=>dailyReportIssue({entries:[{...entry,...e}],activity:[posted,{...undo,...a}],books:b});
+  assert.equal(check(),"");
+  assert.equal(check({reversed_on:entry.trade_date},{effective_on:entry.trade_date}),"");
+  assert.match(check({},{effective_on:entry.trade_date}),/취소일/);
+  assert.match(check({trade_date:"2026-12-21"}),/거래일/);
+  for(const date of ["2026-12-21","2026-12-32","2027-02-29",""])
+    assert.match(check({reversed_on:date},{effective_on:date}),/취소일/);
+  assert.match(check({book_id:7}),/장부/);
+  assert.match(check({},{},books.concat(books)),/장부/);
+  assert.match(check({},{},[{id:2,opening_date:entry.reversed_on}]),/개설일/);
 }
 
 {
