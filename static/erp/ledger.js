@@ -18243,6 +18243,10 @@ export function quickCashChange(total,input){
   return cashChangeResult(quickCashSplit(total,input),false);
 }
 
+export function previewTaxEnabled(kind,costType,roundTrade){
+  return trades.includes(kind)&&!costType&&roundTrade===true;
+}
+
 // Reconcile each line against its own rounding record, even if opposite
 // adjustments happen to cancel out on the voucher.
 export function quickTaxReview(rows){
@@ -18293,8 +18297,8 @@ function previewManualLines(items,heading,caption,conflict,form,categories,catal
   modal.style.overflowWrap="anywhere";
   const completed=[],readyRows=[];
   const combined=form.elements.kind?.dataset.totalDeal==="true";
-  const reviewEnabled=combined||!!form.querySelector("[data-quick-item-keys]");
-  const taxReview=reviewEnabled&&trades.includes(kind)&&!form.elements.costType?.value&&form.elements.tax?.hasAttribute("data-round-trade");
+  const paymentReview=combined||!!form.querySelector("[data-quick-item-keys]");
+  const taxReview=previewTaxEnabled(kind,form.elements.costType?.value,form.elements.tax?.hasAttribute("data-round-trade"));
   const rows=items.map(({line,code,name,unit,spec,qty,price,amount,tax:vat,taxFree,warning,stockLabel,stockWarning,projection,holdHint,recent,privateLabel,kitLines},i)=>{
     const issue=manualLineIssue(line)||items[i].roundingIssue||items[i].quantityTaxIssue;
     if(!issue){
@@ -18329,7 +18333,7 @@ function previewManualLines(items,heading,caption,conflict,form,categories,catal
   let pendingIndex=0;
   const complete=completed.length,quantities=manualQuantityReview(completed,catalog,kind);
   const dateIssue=entryDateWarning(date.validity,date.max)||date.validationMessage;
-  const ready=reviewEnabled&&single&&items.length&&!dateIssue&&!conflict&&complete===items.length;
+  const ready=paymentReview&&single&&items.length&&!dateIssue&&!conflict&&complete===items.length;
   const cash=ready&&payment&&payment===planBook&&paymentMethod.value==="cash"&&planBook.value;
   const taxTotals=taxReview&&quickTaxReview(readyRows);
   const description=check?.target?"quickCashReference quickChangeResult":"quickChangeResult";
@@ -18347,7 +18351,7 @@ function previewManualLines(items,heading,caption,conflict,form,categories,catal
       ${check.target?'<button type="button" data-review-reference>원본 금액 확인</button>':""}</p>`:""}
     ${kind==="sale"&&!conflict&&complete===items.length?sharedPartPreview(manualSharedParts(items,stocks,recipes)):""}
     ${dateIssue?`<p class="baljuWarning">${esc(dateIssue)} <button type="button" data-review-date>거래일 확인</button></p>`:""}
-    ${taxReview?`<div data-preview-modes role="group" aria-label="${combined?"종합거래":"빠른전표"} 검토 방식">
+    ${taxReview?`<div data-preview-modes role="group" aria-label="${combined?"종합거래":paymentReview?"빠른전표":"수기 거래"} 검토 방식">
       <button type="button" data-preview-mode="trade" aria-keyshortcuts="F4" aria-pressed="true">거래명세 (F4)</button>
       <button type="button" data-preview-mode="tax" aria-keyshortcuts="F5" aria-pressed="false">세액 검산 (F5)</button>
     </div>`:""}

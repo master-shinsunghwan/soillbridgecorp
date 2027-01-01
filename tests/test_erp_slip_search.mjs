@@ -2118,7 +2118,7 @@ import {voucherTaxComparison,lineTaxComparison,blankTradeTaxes,blankTaxButtonHTM
   assert.deepEqual(voucherTaxComparison(1004n,101n),{truncate:100n,round:100n,vsTruncate:1n,vsRound:1n});
   assert.equal(voucherTaxComparison(999999999995n,0n).vsRound,-100000000000n);
 }
-import {reviewedTradeRow,manualResetSummary,manualReviewCounts,manualReviewIndices,nextManualReviewIndex,manualReviewSummary,manualReviewTotals,quickTaxReview,quickCardRemainder,manualLineBreakdown,manualOrderRows,sortManualOrder,manualQuantityReview,manualQuantityParts,manualWarehouseSplits,manualStockProjections,manualLineHoldHints} from "../static/erp/ledger.js";
+import {reviewedTradeRow,manualResetSummary,manualReviewCounts,manualReviewIndices,nextManualReviewIndex,manualReviewSummary,manualReviewTotals,previewTaxEnabled,quickTaxReview,quickCardRemainder,manualLineBreakdown,manualOrderRows,sortManualOrder,manualQuantityReview,manualQuantityParts,manualWarehouseSplits,manualStockProjections,manualLineHoldHints} from "../static/erp/ledger.js";
 {
   const product=new Map([["pan",{code:"PAN",name:"팬"}]]);
   const item=Object.freeze({sku:"pan",memo:"거래",qty:"1",price:"2961",tax:"296"});
@@ -2155,6 +2155,13 @@ import {reviewedTradeRow,manualResetSummary,manualReviewCounts,manualReviewIndic
   assert.equal(manualReviewSummary([{line:changed}]),"");
   mixed[0].priceReminder="";
   assert.deepEqual(manualReviewCounts(mixed.reverse()),{quantity:1,price:1,tax:2});
+  for(const kind of ["sale","purchase"]){
+    assert.ok(previewTaxEnabled(kind,"",true));
+    assert.equal(previewTaxEnabled(kind,"shipping",true),false);
+    assert.equal(previewTaxEnabled(kind,"",false),false);
+    assert.equal(previewTaxEnabled(kind+"_return","",true),false);
+  }
+  console.log("PASS manual product previews offer tax checks independently of cash settlement");
   const upTax=quickTaxReview([up]);
   assert.deepEqual(upTax,{before:296n,delta:3n,after:299n,exempt:0n});
   assert.deepEqual(quickTaxReview([down]),{before:301n,delta:-2n,after:299n,exempt:0n});
