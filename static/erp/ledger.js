@@ -22842,6 +22842,12 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         <b data-group-amount="${esc(e.id)}">${e.remaining?name+" "+amountHTML(e.remaining,true):"미결 없음"}</b>
       </section>`}).join("")}</div>
       ${groupAmountTotal(name+" 합계",voucher.remaining)}
+      ${plan?`<details hidden data-settlement-change data-internal-note>
+        <summary>현금 거스름돈 계산</summary>
+        <label>${r.kind==="sale"?"받은 돈":"준 돈"}<input data-settlement-tender type="text" inputmode="numeric" autocomplete="off"></label>
+        <div role="status" data-settlement-result></div>
+        <small>검산 전용 · 저장할 ${name} 합계는 바뀌지 않습니다.</small>
+      </details>`:""}
       <button type="button" data-check-voucher>장부·미결 잔액 다시 조회</button>
       <p data-voucher-result role="status" hidden></p>
       <p>확정한 반품과 결제를 뺀 잔액입니다. 초안은 장부 확정 후에 반영하며 재고 변동과 실제 이체는 없습니다.</p>`;
@@ -22912,6 +22918,27 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         payload.kind,payload.parts,payload.amount):"";
       showSlipBalance(balanceHint,balanceDb?book.value:"",true,book,preview,balanceDb||db);
     };
+    const changePanel=form.querySelector("[data-settlement-change]");
+    const tender=changePanel?.querySelector("[data-settlement-tender]");
+    const showChange=()=>{
+      if(!changePanel)return;
+      changePanel.hidden=!balanceDb||form.elements.paymentMethod.value!=="cash";
+      if(changePanel.hidden){
+        changePanel.open=false;
+        tender.value="";
+      }
+      changePanel.querySelector("[data-settlement-result]").innerHTML=quickCashChange(voucher.remaining,tender.value);
+    };
+    tender?.addEventListener("input",event=>{
+      event.stopPropagation();
+      showChange();
+    });
+    tender?.addEventListener("keydown",event=>{
+      if(event.key==="Enter"){
+        event.preventDefault();
+        event.stopPropagation();
+      }
+    });
     form.oninput=()=>{
       reviewReference(payload.parts.length);
       syncSlipWeekday(form.elements.date);
@@ -22927,6 +22954,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         comparison.className=method!==plan.method||book.value!==plan.book?"baljuWarning":"priceNote";
       }
       showBalance();
+      showChange();
       $("moneySubmit").disabled=writing||!balanceDb||!form.elements.date.validity.valid;
     };
     form.oninput();
@@ -22945,6 +22973,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       clearLineDetails();
       let changes="";
       balanceDb=null;
+      showChange();
       refreshSettlementParty(r.party_id,null);
       bookPickerSources.set(form.elements.book,cashBalanceSnapshot(db,null));
       showBalance();
