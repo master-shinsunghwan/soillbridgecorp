@@ -26,7 +26,7 @@ const inFinance = () => Object.hasOwn(financeLabels,active);
 const ledger = ledgerUI({refresh,api,navigate,openParty:()=>openEntry("party"),
   onLedgerReady:state=>{
     if(journalDestination===state&&view()===state)offerJournalReturn();
-    if(productDestination===state&&view()===state)offerProductReturn();
+    if(lookupReturn?.destination===state&&view()===state)offerLookupReturn();
     if(movementReturn?.destination===state&&view()===state)offerMovementReturn();
   },
   showJournalDraft:(tab,state)=>{
@@ -135,7 +135,7 @@ function command(op, primary=false, label=operations[op]) {
 }
 // Retain the return path across data refreshes, only for this visit to the ledger.
 let journalDestination=null;
-let productDestination=null;
+let lookupReturn=null;
 let movementReturn=null;
 function offerMovementReturn(){
   const search=$("finSearch"),context=movementReturn;
@@ -192,18 +192,25 @@ function openMovementSlips(resume=null){
   },code,{from:source.from,to:source.to,moveParty:source.moveParty,partyCode:party?.code,resume},
   null,source,null,"moves",api);
 }
-function offerProductReturn(){
+function offerLookupReturn(){
+  const context=lookupReturn;
+  if(!context||tabs.get(context.origin)!==context.source)return;
+  const {origin}=context;
+  const products=origin==="products";
+  const id=products?"ledgerProductBack":"ledgerSourceBack";
   const search=$("finSearch");
-  if(!search||!tabs.has("products")||$("ledgerProductBack"))return;
-  productDestination=view();
+  if(!search||$(id))return;
+
   const back=document.createElement("button");
-  back.id="ledgerProductBack";
+  back.id=id;
   back.type="button";
-  back.textContent="품목대장으로 돌아가기";
+  back.textContent=(products?"품목대장으로":origin==="cash"?"입출금 장부로":"거래처원장으로")+" 돌아가기";
+  if(!products)back.title="빈 검색창에서 Esc · 이전 조회가 있으면 먼저 복귀";
   back.onclick=()=>{
-    if(!tabs.has("products")||!db.permissions.includes("erp_view"))return;
-    go("products");
-    const target=$("detail")?.querySelector("[data-slip-find]")||$("search");
+    if(context!==lookupReturn||tabs.get(origin)!==context.source||context.actor!==db.actor||
+       (products?!db.permissions.includes("erp_view"):!db.finance))return;
+    go(origin);
+    const target=$(products?"detail":"finance")?.querySelector("[data-slip-find]")||$(products?"search":"finSearch");
     target?.focus({preventScroll:true});
     target?.scrollIntoView({block:"nearest",inline:"nearest"});
   };
@@ -311,7 +318,8 @@ function showWarehouses(){
 function go(key, query, movementScope="allMoves",productSearch="both",selectedStock=null) {
   if (!Object.hasOwn(labels,key)) return;
   journalDestination=null;
-  productDestination=null;
+  lookupReturn=null;
+  $("ledgerSourceBack")?.remove();
   movementReturn=null;
   $("ledgerMovementBack")?.remove();
   $("ledgerProductBack")?.remove();
@@ -3226,10 +3234,15 @@ document.addEventListener("click",e=>{
     if(origin==="moves")return openMovementSlips();
     const [side,partyId]=(origin==="products"&&view().searchBy==="alias"?view().aliasScope||"":"").split("/");
     const party=partyId&&db.parties.find(p=>p.id===partyId);
+    const source=view(),actor=db.actor;
     slipSearch(db,(r,target)=>{
       go(target??(r.book_id&&(origin==="cash"||!r.party_id)?"cash":"ledger"));
       ledger.focusEntry(r.id,r.factor,{fromSearch:true});
-      if(origin==="products")offerProductReturn();
+      if(origin==="journal")offerJournalReturn();
+      else if(origin!==active&&["products","ledger","cash"].includes(origin)){
+        lookupReturn={origin,source,actor,destination:view()};
+        offerLookupReturn();
+      }
       },origin==="products"?item(selected).code:"",null,party?{side,party}:null,view(),null,origin,api);
     return;
   }
