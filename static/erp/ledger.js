@@ -7,7 +7,7 @@ import {normalizePriceRate,returnAllocations,returnProgress,slipSearch,currentPr
 import {columns,compare,renderComparison} from "./reconcile.js";
 import {batchLimitAlert,bindSearchInput,bindLookupSteps,journalRowStep,journalMenuKey,lookupOrder,bindLineVisibility,mirrorSlipDisplay,tradeTarget,returnSource,returnReferenceLookup,allocationLabel} from "./desktop.js";
 import {downloadStockSheet as downloadSheet,orderMatches,orderStatus,orderStateMarkup,orderReturnLimit,saleOrderRows,saleOrderSearchFields,movementMeasure} from "./stock.js";
-import {internalSearchValues,journalEntryIndex,showJournalRetry,tradeDirection,bindTradeNumbers,tradeNumber,tradeNumberKey,bindColumns,columnRow,matchesColumns,itemReport,journalPrint,manualPrintRows,statementVoucherRows,periodCashReport,findJournalDate,findLedgerRow,ledgerMatcher,searchMode,inOutStatus,bookLabel,categoryKind,categoryLabel,voucherCategories,voucherLabels,chooseCategories,reportCategoryFilter,slipLineTable,slipQuantities,bindSlipDisplay,markOutsideLine,appliedPrivateName,priorityText,proofText,internalMarks,slipMemoCell,showSlipMemo,voucherDetails,selectedReturn,voucherNumber,printedVoucherNumber,plannedTrade,voucherListRows,rowLines,matchingSlipLine,rowContains,listMemo} from "./desktop.js";
+import {internalSearchValues,journalEntryIndex,activityDateIssue,showJournalRetry,tradeDirection,bindTradeNumbers,tradeNumber,tradeNumberKey,bindColumns,columnRow,matchesColumns,itemReport,journalPrint,manualPrintRows,statementVoucherRows,periodCashReport,findJournalDate,findLedgerRow,ledgerMatcher,searchMode,inOutStatus,bookLabel,categoryKind,categoryLabel,voucherCategories,voucherLabels,chooseCategories,reportCategoryFilter,slipLineTable,slipQuantities,bindSlipDisplay,markOutsideLine,appliedPrivateName,priorityText,proofText,internalMarks,slipMemoCell,showSlipMemo,voucherDetails,selectedReturn,voucherNumber,printedVoucherNumber,plannedTrade,voucherListRows,rowLines,matchingSlipLine,rowContains,listMemo} from "./desktop.js";
 import {activeClosingPeriods,validClosingPeriods,openClosing} from "./closing.js";
 import {statement,statementStatusLookup,statementRegister,journalStatementRows,journalStatements,journalArchive,showTradePeriod} from "./reports.js";
 import {profitReport} from "./profit.js";
@@ -21132,6 +21132,13 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     if(view.drafts||!rows.length){
       $("notice").classList.remove("success");
       $("notice").textContent="확정 내역에서 인쇄할 거래를 조회하세요.";
+      return;
+    }
+    // Check all posting dates before narrowing by counterparty or report period.
+    const issue=activityDateIssue(db.finance.activity,journalEntryIndex(db.finance));
+    if(issue){
+      $("notice").classList.remove("success");
+      $("notice").textContent=issue+" 새로고침 후 거래처원장 인쇄를 다시 여세요.";
       return;
     }
     const preview=document.createElement("dialog");

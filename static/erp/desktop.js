@@ -2105,7 +2105,7 @@ export function historyBookSummary(found,q){
 
 function checkedSlipIndex(finance){
   const entries=journalEntryIndex(finance);
-  const issue=entries?activityDateIssue(finance.activity,entries):journalMismatch;
+  const issue=activityDateIssue(finance.activity,entries);
   if(!issue)return slipIndex(finance,entries);
   // A lookup can also open over an unsaved entry. Keep the editor and its focus.
   const warning=document.createElement("dialog");
@@ -4812,7 +4812,7 @@ export function journalPrint(db,rows,current,{cash=false,cashPeriod=null,cashSea
   function resetOrder(){custom=null;orderEntry=current;draw();}
   const categories=reportCategoryFilter(form,rows,resetOrder);
   const reportIssue=cash?ledgerReportIssue(db.finance):
-    entries?activityDateIssue(db.finance.activity,entries):journalMismatch;
+    activityDateIssue(db.finance.activity,entries);
   if(cash)f.cashFrom.oninput=f.cashTo.oninput=draw;
   const periodLabel=cash&&cashPeriod&&!cashSearch?document.createElement("label"):null;
   if(periodLabel)periodLabel.innerHTML='기간 잔액<select name="cashPeriodBalance"><option value="">표시 안 함</option><option value="show">이월·종료 잔액 표시</option></select>';
@@ -6683,9 +6683,11 @@ function validReportDay(day){
 }
 
 // Check both sides before date filtering can hide a misplaced reversal.
-function activityDateIssue(activity,entries){
+export function activityDateIssue(activity,entries){
+  if(!entries||!Array.isArray(activity))return journalMismatch;
   for(const a of activity){
-    const entry=entries.get(a.id);
+    const entry=entries.get(a?.id);
+    if(!entry)return journalMismatch;
     if(!validReportDay(a.effective_on)||a.effective_on!==(a.factor===1?entry.trade_date:entry.reversed_on)||
         a.effective_on<entry.trade_date||Boolean(entry.reversal_id)!==Boolean(entry.reversed_on))
       return "전표 거래일·취소일과 장부 반영일을 확인하세요.";

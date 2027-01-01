@@ -9695,7 +9695,7 @@ import {statementPrintOptions,journalArchive,journalBalances} from "../static/er
   console.log("PASS bill preferences retain only known item modes without dates or transaction data");
   console.log("PASS statement print preferences validate copy type and independent amount flags without document data");
 }
-import {rankQuote,gradeChanges,suggestedGrades,inOutColumns,inOutRows,inOutGroupName,inOutCell,slipBounds,slipRangeLabel,cashPrintRows,ledgerReportIssue,dayComparison,dayMessage,periodCashRows,cashReportStart,reportBookClass} from "../static/erp/desktop.js";
+import {rankQuote,gradeChanges,suggestedGrades,inOutColumns,inOutRows,inOutGroupName,inOutCell,slipBounds,slipRangeLabel,cashPrintRows,ledgerReportIssue,activityDateIssue,dayComparison,dayMessage,periodCashRows,cashReportStart,reportBookClass} from "../static/erp/desktop.js";
 {
   assert.equal(reportBookClass({name:"현금"}),"unclassified");
   assert.equal(reportBookClass({name:"현금",profile:{report_class:"deposit"}}),"deposit");
@@ -11624,6 +11624,10 @@ import {openingHistoryRows,openingBatchMatches,openingPrintRows} from "../static
   assert.deepEqual(cashPrintRows([posted,undo],"2026-12-24",""),[]);
   const check=(e={},a={},b=books)=>ledgerReportIssue({entries:[{...entry,...e}],activity:[posted,{...undo,...a}],books:b});
   assert.equal(check(),"");
+  const invoiceIndex=new Map([[entry.id,entry]]);
+  assert.equal(activityDateIssue([posted,undo],invoiceIndex),"");
+  assert.match(activityDateIssue([posted,{...undo,effective_on:posted.effective_on}],invoiceIndex),/취소일/);
+  assert.match(activityDateIssue([posted],null),/확정·취소/);
   for(const sign of [1,-1]){
     const finance={entries:[{...entry,kind:sign===1?"receipt":"payment"}],
       books:[{...books[0],opening:50000,name:"검증 장부"}],
