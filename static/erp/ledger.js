@@ -20943,12 +20943,15 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     $("finList").querySelector(matchMedia("(max-width:760px)").matches?".cards .active":"tr.selected")
       ?.scrollIntoView({block:"nearest"});
   }
+  // Keep only view snapshots while following related vouchers in this ledger.
+  const linkedViews=new WeakMap();
   function visitEntry(r,target,selector){
     if(isCash())return navigate("ledger","entry",target.id,1);
     const previous=ledgerSnapshot(r);
+    const trail=linkedViews.get(area.querySelector("[data-ledger-return]"))||[];
     focusEntry(target.id,1);
     if(selected?.id!==target.id)return;
-    offerLedgerReturn(previous,selector,voucherNumber(r));
+    offerLedgerReturn(previous,selector,voucherNumber(r),trail);
   }
   const draftOrigins=new WeakMap();
   // A local return lookup does not refresh the underlying ledger snapshot.
@@ -20977,17 +20980,22 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     const next=neighbors.find(key=>visibleLines.has(key));
     if(next)choose(visibleLines.get(next));
   }
-  function offerLedgerReturn(previous,selector,reference){
+  function offerLedgerReturn(previous,selector,reference,trail=[]){
     const back=document.createElement("button");
     back.type="button";
     back.dataset.ledgerReturn="";
+    // Limit repeated hops while retaining the initial filtered search.
+    const frames=trail.length>=20?[trail[0],...trail.slice(-18)]:trail;
+    linkedViews.set(back,[...frames,{previous,selector,reference}]);
     back.textContent="이전 조회로";
     back.title="검색 조건과 선택 행 복귀"+(reference?" · "+reference:"")+" · 빈 검색창에서 Esc";
     back.onclick=()=>{
       const {neighbors=[],earlierSearch,...snapshot}=previous;
       Object.assign(view,snapshot);
       start(db,mode,view);
-      if(earlierSearch)offerLedgerReturn(earlierSearch);
+      const prior=frames.at(-1);
+      if(prior)offerLedgerReturn(prior.previous,prior.selector,prior.reference,frames.slice(0,-1));
+      else if(earlierSearch)offerLedgerReturn(earlierSearch);
       // An explicitly chosen allocation can differ from the first search hit.
       const pos=visibleLines.get(lineKey(previous.id,previous.factor));
       if(pos!=null)choose(pos,previous.id);
