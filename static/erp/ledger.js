@@ -13881,6 +13881,42 @@ function previewPurchaseLinks(party,source,filterLabel){
   modal.showModal();
 }
 
+// Keep Enter on a voucher reserved for its history. Right opens the related
+// order; Left or Escape returns to the precise row even after sorting.
+function bindOrderDetails(list,busy){
+  const targets=new WeakMap();
+  let origin=null;
+  list.addEventListener("focusout",event=>{
+    if(event.target.matches("summary"))origin=null;
+  });
+  list.addEventListener("keydown",event=>{
+    if(!plainEntryKey(event,true)||busy())return;
+    const summary=event.target.closest("summary");
+    const detail=summary?.parentElement||targets.get(event.target);
+    if(!detail?.matches("[data-order-detail],[data-purchase-order-detail]"))return;
+    if(event.key==="ArrowRight"){
+      event.preventDefault();
+      if(!summary)origin=event.target;
+      detail.open=true;
+      detail.querySelector("summary").focus();
+    }else if(summary&&detail.open&&(event.key==="Escape"||event.key==="ArrowLeft")){
+      event.preventDefault();
+      event.stopPropagation();
+      detail.open=false;
+      const back=origin&&targets.get(origin)===detail?origin:summary;
+      origin=null;
+      back.focus();
+      back.scrollIntoView({block:"nearest"});
+    }
+  });
+  return (button,detail)=>{
+    if(!detail)return;
+    targets.set(button,detail);
+    button.setAttribute("aria-keyshortcuts","ArrowRight");
+    detail.querySelector("summary").title="→ 주문 상세 열기 · ← 또는 Esc 상세 닫기";
+  };
+}
+
 function purchaseLinks(db,api,fields,snapshot,onRefresh){
   const party=db.parties.find(p=>p.id===fields.party.value);
   if(!party||party.trade_side==="sale"||fields.kind.value!=="purchase"||
@@ -14042,7 +14078,7 @@ function purchaseLinks(db,api,fields,snapshot,onRefresh){
       (found.some(r=>r.returns.length)?" · "+purchaseNet(found):""))+" · 선택하면 이력만 열립니다.");
     list.replaceChildren();
     const groups=orderDetailIndex(found,party.id,"entry");
-    const displayed=new Set();
+    const displayed=new Map();
     for(const {entry:e,state,item,review,duplicate,timing,unit,returns} of found.slice(start,start+size)){
       const button=document.createElement("button");
       button.type="button";
@@ -14065,8 +14101,8 @@ function purchaseLinks(db,api,fields,snapshot,onRefresh){
       if(returns.length)list.append(linkedReturnDetails(e,returns,unit,id=>showEntryHistory(data,api,id)));
       const related=groups.get(e.balju_order);
       if(related?.length>1&&!displayed.has(e.balju_order)){
-        displayed.add(e.balju_order);
         const detail=document.createElement("details");
+        displayed.set(e.balju_order,detail);
         detail.dataset.purchaseOrderDetail="";
         detail.className="linkedReturns";
         const summary=document.createElement("summary");
@@ -14077,18 +14113,21 @@ function purchaseLinks(db,api,fields,snapshot,onRefresh){
           for(const {entry:r,item,state} of related){
             const line=document.createElement("p");
             line.textContent=[r.balju_line,r.reference,state,r.trade_date,item,"수량 "+money(r.quantity)].join(" · ");
-            line.insertAdjacentHTML("beforeend"," · 반출 차감 전 "+amountHTML(r.gross,true));
+            line.insertAdjacentHTML("beforeend"," · 매입 단가 "+amountHTML(r.price,true)+
+              " · 반출 차감 전 "+amountHTML(r.gross,true));
             detail.append(line);
           }
         };
         list.append(detail);
       }
+      linkDetail(button,displayed.get(e.balju_order));
     }
     list.scrollTop=0;
   }
+  const linkDetail=bindOrderDetails(list,()=>refresh.disabled);
   for(const field of [query,order,line,gross]){
     bindSearchInput(field,render);
-    field.onfocus=()=>bindLookupSteps(field,list,"button",()=>false);
+    field.onfocus=()=>bindLookupSteps(field,list,"button,[data-purchase-order-detail]>summary",()=>false);
     field.addEventListener("keydown",e=>{
       if(e.key==="Escape"&&!e.isComposing&&e.keyCode!==229){e.preventDefault();modal.close();}
     });
@@ -14279,6 +14318,17 @@ export function orderDetailIndex(items,partyId,source="order"){
     groups.get(key).push(item);
   }
   return groups;
+}
+
+// Only show a price from the single matching product voucher. Never spread a
+// set price over components or infer a price from a partial shipment total.
+export function orderDetailPrice({order,imported}){
+  if(order.component_id||order.component_line||order.component_parent)return "세트 구성품 · 단가 배분 제외";
+  if(!imported.length)return "매출 전표 단가 미확인";
+  const [bill]=imported;
+  if(imported.length!==1||bill.quantity!==order.quantity||bill.cost_type||
+      !Number.isSafeInteger(bill.price)||bill.price<0)return "매출 전표 단가 확인 필요";
+  return (bill.state==="draft"?"매출 초안 단가 ":"매출 확정 단가 ")+money(bill.price)+"원";
 }
 
 export function saleOrderIdentityMatcher(filters){
@@ -14735,24 +14785,27 @@ function saleOrderLookup(db,api,context,snapshot,onRefresh,openShipment){
   };
   const editable=()=>!!openShipment&&current()?.empty;
   let detailIndex;
+  const linkDetail=bindOrderDetails(list,()=>busy);
   function appendOrderDetail(article,order){
     if(typeof order.balju_order!=="string"||!order.balju_order.trim())return;
     const detail=add(article,"details","");
     detail.dataset.orderDetail="";
-    add(detail,"summary","같은 주문의 수주 상세 · "+order.balju_order);
+    add(detail,"summary","같은 주문의 수주 상세 · "+order.balju_order).title="→ 주문 상세 열기 · ← 또는 Esc 상세 닫기";
+    for(const button of article.querySelectorAll("button"))linkDetail(button,detail);
     detail.ontoggle=()=>{
       if(!detail.open||!detail.isConnected||detail.children.length>1)return;
       detailIndex??=orderDetailIndex(skuId?saleOrderRows(data,partyId):rows,partyId);
       const lines=detailIndex.get(order.balju_order);
       if(!lines?.some(row=>row.order.id===order.id))return;
       add(detail,"small","현재 매출처 · 검색 조건과 무관한 등록 수주 "+money(lines.length)+"행 · 세트는 구성품별 표시 · 조회 전용");
-      for(const {order:r,stock,sku} of lines){
+      for(const {order:r,stock,sku,imported} of lines){
         const line=add(detail,"p","");
         add(line,"strong",(order.id===r.id?"선택 행 · ":"")+r.line_ref+" · "+sku.code+" · "+sku.name);
         add(line,"br","");
         add(line,"span",[r.component_line&&"세트 원주문행 "+r.component_line,stock.warehouse,
           "주문 "+money(r.quantity)+sku.unit,"출고 "+money(r.shipped),"미출고 "+money(r.remaining),
-          "취소 "+money(r.quantity-r.shipped-r.remaining),"회수 "+money(r.returned)].filter(Boolean).join(" · "));
+          "취소 "+money(r.quantity-r.shipped-r.remaining),"회수 "+money(r.returned),
+          orderDetailPrice({order:r,imported})].filter(Boolean).join(" · "));
       }
     };
   }
@@ -15144,7 +15197,7 @@ function saleOrderLookup(db,api,context,snapshot,onRefresh,openShipment){
   }
   for(const field of [query,exactOrder,exactLine]){
     bindSearchInput(field,()=>{page=0;render();});
-    field.onfocus=()=>bindLookupSteps(field,list,"button",()=>busy);
+    field.onfocus=()=>bindLookupSteps(field,list,"button,[data-order-detail]>summary",()=>busy);
     field.addEventListener("keydown",e=>{
       if(e.key!=="Escape"||busy||!plainEntryKey(e))return;
       // Native search clearing would discard both the filter and the selected shipment.
