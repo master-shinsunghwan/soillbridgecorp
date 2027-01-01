@@ -684,6 +684,38 @@ class Inventory(unittest.TestCase):
         self.assertIn("미배정 12개",reversed_history["events"][2]["detail"])
         self.assertEqual(stock,history())
 
+    def test_assign_order_category(self):
+        with erp.connect() as db:
+            code = erp.snapshot(db, ["erp_view", "erp_manage"])["orderCategories"]["nextCode"]
+        self.write("order_category", code=code, revision=0, name=self.code, memo="", retire=False)
+        self.write("reserve", stock=self.stock, party=self.part, qty=2, line=self.code, note="예약")
+        def read():
+            return next(r for r in self.state()["orders"] if r["line_ref"] == self.code)
+        order, request = str(read()["id"]), str(uuid4())
+        data = dict(order=order, anchor=order, version="", code=code, revision=1)
+        for change in (dict(anchor=str(uuid4())), dict(code=True), dict(revision=2), dict(code=code+1)):
+            with self.assertRaises(erp.Invalid):
+                self.write("assign_order_category", **dict(data, **change))
+        self.write("assign_order_category", request=request, **data)
+        self.assertTrue(self.write("assign_order_category", request=request, **data)["duplicate"])
+        self.assertEqual(read()["order_category"], code)
+        import workhub_stock
+        day = datetime.now(erp.KST).date().isoformat()
+        params = {"op":"order_report", "from":day, "to":day, "basis":"created", "scope":"category",
+                  "party":self.code, "display":"qty", "orderCategory":str(code)}
+        with erp.connect() as db:
+            report = workhub_stock.order_report(db, params)
+            self.assertEqual(report["rows"][0][report["headers"].index("주문분류")], self.code)
+            self.assertFalse(workhub_stock.order_report(db, dict(params, orderCategory="none"))["rows"])
+        clear = dict(data, code=None, clear=True)
+        with self.assertRaises(erp.Invalid):
+            self.write("assign_order_category", **clear)
+        self.write("assign_order_category", **dict(clear, version=request))
+        self.assertIsNone(read()["order_category"])
+        with erp.connect() as db, self.assertRaises(erp.Invalid):
+            workhub_stock.order_report(db, dict(params, op="order_xlsx", revision=report["revision"]))
+        self.assertEqual(read()["remaining"], 2)
+
     def test_internal_order_memo(self):
         import workhub_stock
         from io import BytesIO

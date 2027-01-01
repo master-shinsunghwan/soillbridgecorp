@@ -36,6 +36,7 @@ OPERATIONS = {
     "fulfil_components": "erp_manage",
     "order_due": "erp_manage",
     "order_memo": "erp_manage",
+    "assign_order_category": "erp_manage",
     "cancel": "erp_manage", "ship": "erp_manage", "return": "erp_manage",
     "inspect": "erp_manage", "hold": "erp_hold", "transfer": "erp_manage",
     "loss": "erp_manage", "dispose": "erp_manage",
@@ -272,7 +273,7 @@ def mutate(db, actor, data, staff=None, *, source_order=None, stock_allowed=True
     if op in ("reserve", "reserve_components", "order_due"):
         import workhub_stock
         workhub_stock.validate_ship_by(data)
-    if op in ("order_due", "order_memo"):
+    if op in ("order_due", "order_memo", "assign_order_category"):
         import workhub_stock
         db.execute("SELECT pg_advisory_xact_lock(14001,10)")
     copy_recipe = "copyRecipeVersion" in data
@@ -293,7 +294,7 @@ def mutate(db, actor, data, staff=None, *, source_order=None, stock_allowed=True
     if op in ("item_category", "item_profile"):
         # Serialize category retirement with assignment, including updates from older clients.
         db.execute("SELECT pg_advisory_xact_lock(14001, 3)")
-    if op == "order_category":
+    if op in ("order_category", "assign_order_category"):
         db.execute("SELECT pg_advisory_xact_lock(14001, 19)")
     if op == "book_profile":
         db.execute("SELECT pg_advisory_xact_lock(14001, 4)")
@@ -330,6 +331,8 @@ def mutate(db, actor, data, staff=None, *, source_order=None, stock_allowed=True
         return {"duplicate": True}
     if op == "order_due":
         return workhub_stock.schedule_order(db, uid, data)
+    if op == "assign_order_category":
+        return workhub_stock.assign_order_category(db, uid, data)
     if op == "order_memo":
         return workhub_stock.edit_order_memo(db, uid, data)
     if op == "fulfil_components":
