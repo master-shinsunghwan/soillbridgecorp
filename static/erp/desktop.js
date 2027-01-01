@@ -5192,13 +5192,14 @@ export function journalDateTarget(source,current,from,to){
   return first;
 }
 
-export function findJournalDate(v,source,apply,scope="",today){
+export function findJournalDate(v,source,apply,scope="",today,journalBook=""){
   const listId=scope?"finList":"dayList";
   // An empty filtered ledger may still remember a previous ID.
   const current=$(listId)?.querySelector("tr.selected,.cards .active")?journalDateRow(source,v):null;
   const counts=journalDateCounts(source,Boolean(scope));
   const status=scope&&v.drafts?"초안":"확정";
   let message=scope?scope+" · 날짜를 선택하면 검색 조건을 초기화합니다.":"확정 거래일을 선택하면 해당 날짜로 이동합니다.";
+  if(journalBook)message=journalBook+" · 선택 장부의 확정 거래일입니다. 날짜를 고르면 전체 장부에서 해당 일자로 이동합니다.";
   if(!scope&&(v.query||Object.values(v.filters||{}).some(Boolean)))message+=" · 조회하면 검색 조건을 초기화합니다.";
   openDateSearch(v,counts,current?.effective_on,message,count=>
     status+" "+fmt(count.vouchers)+"건"+(count.lines!==count.vouchers?" · 상세 "+fmt(count.lines)+"행":""),
@@ -7798,7 +7799,7 @@ export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,
     };
     // Reuse only actions enabled for this row. Batch buttons use a separate
     // checked set and must never apply to a right-clicked line by accident.
-    for(const id of ["sourceEntry","dayCashEntry","dayPartyBalance","dayCashBalance","dayTradeTarget","dayReturnSource","dayCounterpart","dayHistory","dayItemHistory","dayPlan","dayCopyCurrent","dayReturn","daySettle","dayReceipt","daySingle","daySettlementPrint","dayManualItems","dayCheckJournal","dayMode"]){
+    for(const id of ["sourceEntry","dayCashEntry","dayPartyBalance","dayCashBalance","dayPartyDates","dayCashDates","dayTradeTarget","dayReturnSource","dayCounterpart","dayHistory","dayItemHistory","dayPlan","dayCopyCurrent","dayReturn","daySettle","dayReceipt","daySingle","daySettlementPrint","dayManualItems","dayCheckJournal","dayMode"]){
       const target=$(id);
       if(!target||target.disabled||target.hidden)continue;
       const action=add(target.textContent,()=>{
@@ -7930,6 +7931,8 @@ export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,
       ${allocations.length?'<button id="daySettlementPrint">결제 전체 출력 ('+allocations.length+'건)</button>':""}
       ${manual.length?'<button id="dayManualItems">'+(voucher?"전표 전체 출력":"함께 입력한 품목 "+manual.length+"건")+'</button>':""}
       ${r?`<button id="sourceEntry">${bothBooks||target?"거래처원장":"원전표 보기"}</button>`:""}
+      ${r?.party_id?'<button type="button" id="dayPartyDates" aria-haspopup="dialog">거래처 거래일</button>':""}
+      ${r?.book_id?'<button type="button" id="dayCashDates" aria-haspopup="dialog">입출금 장부 거래일</button>':""}
       ${checkBalance&&r?.party_id?'<button type="button" id="dayPartyBalance" aria-haspopup="dialog">거래처 잔액 계산</button>':""}
       ${checkBalance&&r?.book_id?'<button type="button" id="dayCashBalance" aria-haspopup="dialog">입출금 잔액 계산</button>':""}
       ${bothBooks?`<button type="button" id="dayCashEntry" title="${esc(r.book||"입출금 장부")}에서 선택 전표 보기">입출금 장부</button>`:""}
@@ -8064,6 +8067,8 @@ export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,
       active?.focus({preventScroll:true});
     };
     if(r)$("sourceEntry").onclick=()=>openLedgerRow(r.party_id?"ledger":"cash",r.id,r.factor);
+    if(r?.party_id)$("dayPartyDates").onclick=()=>bookDates("party_id",r.party_id,[r.party||"거래처",r.party_code].filter(Boolean).join(" · "));
+    if(r?.book_id)$("dayCashDates").onclick=()=>bookDates("book_id",r.book_id,r.book||"입출금 장부");
     if(checkBalance&&r?.party_id)$("dayPartyBalance").onclick=()=>checkBalance(false,r.party_id);
     if(checkBalance&&r?.book_id)$("dayCashBalance").onclick=()=>checkBalance(true,r.book_id);
     if(bothBooks)$("dayCashEntry").onclick=()=>openLedgerRow("cash",r.id,r.factor);
@@ -8232,6 +8237,9 @@ export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,
     e.preventDefault();
     focusDayRow(index);
   };
+  function bookDates(field,id,label){
+    findJournalDate(v,source.filter(row=>row[field]===id),()=>navigate("journal"),"",journalToday,label);
+  }
   $("dayPick").onclick=()=>findJournalDate(v,source,()=>navigate("journal"),"",journalToday);
   $("dayPick").oncontextmenu=event=>{
     const party=$("dayItems").querySelector("[data-party-info]");
