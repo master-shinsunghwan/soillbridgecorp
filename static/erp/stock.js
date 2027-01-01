@@ -1209,7 +1209,7 @@ export function forecastDialog(records,asOf,esc){
     tr.querySelector("[data-edit]").onclick=()=>forecastEdit(lines,line,edited=>{
       filter();
       if(edited.tr.hidden){
-        status.textContent+=" · "+edited.stock.code+" 수정 완료. 검색 조건이나 보기 범위를 벗어나 목록에서 숨겼습니다.";
+        explainHidden(edited);
         search.focus();
       }else edited.tr.querySelector("[data-edit]").focus();
     });
@@ -1231,6 +1231,14 @@ export function forecastDialog(records,asOf,esc){
       tr.classList.toggle("omitted",!include.checked);
     }
     tr.oninput=()=>{update();summarize();};
+    tr.onchange=()=>{
+      filter();
+      if(!tr.hidden)return;
+      explainHidden(line);
+      requestAnimationFrame(()=>{
+        if(modal.open&&tr.hidden&&document.activeElement===document.body)search.focus();
+      });
+    };
     line.reset=()=>{for(const field of fields)field.value=field.defaultValue;include.checked=true;update();};
     update();
     return line;
@@ -1284,7 +1292,9 @@ export function forecastDialog(records,asOf,esc){
   search.oninput=scope.onchange=order.onchange=panel.oninput=filter;
   const clearColumns=()=>{for(const field of filters)field.value="";};
   panel.querySelector("[data-clear-columns]").onclick=()=>{clearColumns();filter();};
-  tbody.onchange=filter;
+  function explainHidden(line){
+    status.textContent+=" · "+line.stock.code+" 수정 완료. 검색 조건이나 보기 범위를 벗어나 목록에서 숨겼습니다.";
+  }
   modal.querySelector("[data-reset]").onclick=()=>{
     for(const line of lines)line.reset();
     search.value=scope.value=order.value="";clearColumns();
