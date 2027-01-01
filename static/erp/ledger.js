@@ -22778,6 +22778,17 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     };
   }
   const recheckVouchers=new WeakSet();
+  // Show original posted values separately from the balance after returns or payments.
+  function settlementOriginalTotals(lines){
+    let gross=0n,tax=0n;
+    for(const row of lines){
+      if(!Number.isSafeInteger(row.tax)||!Number.isSafeInteger(row.gross)||row.tax<0||row.tax>row.gross)
+        return '<p data-group-breakdown class="baljuWarning">원전표 공급가·세액 확인 필요</p>';
+      gross+=BigInt(row.gross);
+      tax+=BigInt(row.tax);
+    }
+    return `<p data-group-breakdown data-settlement-original>원전표 공급가 ${amountHTML(gross-tax,true)} · 세액 ${amountHTML(tax,true)} · 합계 ${amountHTML(gross,true)}</p>`;
+  }
   function settlementChangePanel(r){
     const name=settlementName(r);
     return `<details hidden data-settlement-change data-internal-note>
@@ -22875,9 +22886,12 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         <strong>${e.voucher_line||1}. ${esc(products.get(e.sku_id)||e.memo)}</strong>
         ${e.voucher_ref?`<div data-source-line>전표행번호 ${esc(e.reference)}</div>`:""}
         ${single?"":sourceStockLine(sourceStock(e))}
+        ${[e.quantity,e.price,e.tax,e.gross].every(Number.isSafeInteger)&&e.quantity>0&&e.price>=0&&e.tax>=0&&
+          BigInt(e.quantity)*BigInt(e.price)+BigInt(e.tax)===BigInt(e.gross)?manualLineAmounts(e):""}
         <div data-group-breakdown>원금 ${amountHTML(e.gross,true)} · 반영액 ${amountHTML(applied,true)}</div>
         <b data-group-amount="${esc(e.id)}">${e.remaining?name+" "+amountHTML(e.remaining,true):"미결 없음"}</b>
       </section>`}).join("")}</div>
+      ${settlementOriginalTotals(voucher.lines)}
       ${groupAmountTotal(name+" 합계",voucher.remaining)}
       ${settlementChangePanel(r)}
       <button type="button" data-check-voucher>장부·미결 잔액 다시 조회</button>
