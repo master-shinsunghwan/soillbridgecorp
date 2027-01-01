@@ -17611,6 +17611,12 @@ export function manualReviewCounts(items){
   };
 }
 
+export function manualReviewSummary(items){
+  const {quantity,price,tax}=manualReviewCounts(items);
+  return [quantity&&"수량 재확인 "+quantity+"건",price&&"단가 재확인 "+price+"건",
+    tax&&"세액 재확인 "+tax+"건"].filter(Boolean).join(" · ");
+}
+
 function showManualOrder(initial,current,caption,slipNote,single,valid,kind,catalog,stocks,apply){
   const modal=document.createElement("dialog");
   modal.id="manualSort";
@@ -17618,7 +17624,7 @@ function showManualOrder(initial,current,caption,slipNote,single,valid,kind,cata
   const columns=Object.entries(manualOrderColumns);
   const completed=initial.filter(r=>valid(r.line));
   const totals=manualReviewTotals(completed);
-  const counts=manualReviewCounts(initial);
+  const summary=manualReviewSummary(initial);
 
   modal.innerHTML=`<h2 id="manualSortTitle">업체 입출내역 순서 변경</h2>
     <p>${esc(caption)}</p>
@@ -17638,9 +17644,7 @@ function showManualOrder(initial,current,caption,slipNote,single,valid,kind,cata
     <p data-order-totals>
       ${completed.length<initial.length?"입력 완료 "+completed.length+"건만 합산 · ":""}
       ${totals.html}
-      ${counts.quantity?" · 수량 재확인 "+counts.quantity+"건":""}
-      ${counts.price?" · 단가 재확인 "+counts.price+"건":""}
-      ${counts.tax?" · 세액 재확인 "+counts.tax+"건":""}
+      ${summary?`<span data-internal-note> · ${summary}</span>`:""}
       <span data-order-duplicate aria-live="polite" hidden></span>
     </p>
     <div data-order-splits></div>
@@ -18144,13 +18148,14 @@ function previewManualLines(items,heading,caption,conflict,form,categories,catal
       ${recent?`<br>${manualSourceHTML(recent,line)}`:""}
       ${privateLabel?`<br><small data-line-private>${esc(privateLabel)}</small>`:""}
       ${stockWarning?'<br><strong class="lineConflict">'+esc(stockWarning)+'</strong>':""}
-      ${warning?"<br>"+esc(warning):""}</span>
+      ${warning?`<strong data-internal-note data-preview-warning><br>${esc(warning)}</strong>`:""}</span>
       <strong>${issue?"입력 중":amountHTML(amount+vat,true)}</strong></button>
       ${manualMemoReviewAction(line,catalog.get(line.sku),i)}
       ${kitLines?.length?`<details class="priceNote" data-line-kit="${i}"><summary>${i+1}. ${esc(code)} · 세트 구성품별 소요량</summary>
         <small>${kitLines.map(text=>esc(text)).join("<br>")}</small></details>`:""}`;
   }).join("");
   const totals=manualReviewTotals(readyRows);
+  const reviewSummary=manualReviewSummary(items);
   const complete=completed.length,quantities=manualQuantityReview(completed,catalog,kind);
   const dateIssue=entryDateWarning(date.validity,date.max)||date.validationMessage;
   const ready=reviewEnabled&&single&&items.length&&!dateIssue&&!conflict&&complete===items.length;
@@ -18159,6 +18164,7 @@ function previewManualLines(items,heading,caption,conflict,form,categories,catal
   const description=check?.target?"quickCashReference quickChangeResult":"quickChangeResult";
   modal.innerHTML=`<h2>${heading}</h2><p>${esc(caption)}</p>
     <p>내부 검토용 · 미저장 · 발행 및 전송 없음</p>
+    ${reviewSummary?`<p data-internal-note data-preview-review>${reviewSummary}</p>`:""}
     ${payment?`<button type="button" data-review-payment>${payment===planBook?"결제장부 확인":"결제방법 확인"}</button>`:""}
     ${categoryText?`<p data-preview-category>${esc(categoryText)}
       ${pending?" · 검색 중인 거래범주는 선택되지 않았습니다.":""}
@@ -19040,8 +19046,9 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,{i
           if(kits)item.kitLines=manualKitRequirements(stockById,db.componentRecipes,kits,row.qty,f.kind.value);
         }
       }
+      item.priceReminder=reviewPrice(row)?priceReminder(row):"";
       item.warning=[match?"발주모아·물류 연결 거래 중복 확인 · "+match.label:match===null?"연결 내역 재조회 필요":"",
-        item.qtyReminder,reviewPrice(row)?priceReminder(row):"",
+        item.qtyReminder,item.priceReminder,
         changedTaxBasis(row)?taxReminder(row):hasExemptTax(row)?"세액 재확인":""
       ].filter(Boolean).join(" / ");
     }

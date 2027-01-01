@@ -2046,7 +2046,7 @@ import {voucherTaxComparison,lineTaxComparison,blankTradeTaxes,blankTaxButtonHTM
   assert.deepEqual(voucherTaxComparison(1004n,101n),{truncate:100n,round:100n,vsTruncate:1n,vsRound:1n});
   assert.equal(voucherTaxComparison(999999999995n,0n).vsRound,-100000000000n);
 }
-import {reviewedTradeRow,manualResetSummary,manualReviewCounts,manualReviewTotals,quickTaxReview,quickCardRemainder,manualLineBreakdown,manualOrderRows,sortManualOrder,manualQuantityReview,manualQuantityParts,manualWarehouseSplits,manualStockProjections,manualLineHoldHints} from "../static/erp/ledger.js";
+import {reviewedTradeRow,manualResetSummary,manualReviewCounts,manualReviewSummary,manualReviewTotals,quickTaxReview,quickCardRemainder,manualLineBreakdown,manualOrderRows,sortManualOrder,manualQuantityReview,manualQuantityParts,manualWarehouseSplits,manualStockProjections,manualLineHoldHints} from "../static/erp/ledger.js";
 {
   const product=new Map([["pan",{code:"PAN",name:"팬"}]]);
   const item=Object.freeze({sku:"pan",memo:"거래",qty:"1",price:"2961",tax:"296"});
@@ -2072,6 +2072,8 @@ import {reviewedTradeRow,manualResetSummary,manualReviewCounts,manualReviewTotal
   const mixed=[{line:{...changed,taxBasis:{...changed,scopeChanged:true}},priceReminder:"이전 단가"},
     {line:changed,priceReminder:"단가 재확인",qtyReminder:"단위 확인"},{line:changed,taxFree:true,tax:50n}];
   assert.deepEqual(manualReviewCounts(mixed),{quantity:1,price:2,tax:2});
+  assert.equal(manualReviewSummary(mixed),"수량 재확인 1건 · 단가 재확인 2건 · 세액 재확인 2건");
+  assert.equal(manualReviewSummary([{line:changed}]),"");
   mixed[0].priceReminder="";
   assert.deepEqual(manualReviewCounts(mixed.reverse()),{quantity:1,price:1,tax:2});
   const upTax=quickTaxReview([up]);
