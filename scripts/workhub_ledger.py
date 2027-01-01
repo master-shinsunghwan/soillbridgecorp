@@ -527,14 +527,14 @@ def copy_party(db, uid, data):
     return {"saved": True}
 
 
-def item_categories(db, *, manager=False, skip=None):
+def item_categories(db, *, manager=False, skip=None, orders=False):
     # The action log keeps each revision. Retired codes must never be reassigned.
     rows = db.execute("""SELECT DISTINCT ON (code)
         (payload->>'code')::int AS code, (payload->>'revision')::int+1 AS revision,
         payload->>'name' AS name, payload->>'memo' AS memo,
         (payload->>'retire')::boolean AS retired
-        FROM erp.action WHERE operation='item_category' AND (%s::uuid IS NULL OR id<>%s)
-        ORDER BY code, revision DESC""", (skip, skip)).fetchall()
+        FROM erp.action WHERE operation=%s AND (%s::uuid IS NULL OR id<>%s)
+        ORDER BY code, revision DESC""", ("order_category" if orders else "item_category", skip, skip)).fetchall()
     active = [row for row in rows if not row["retired"]]
     for row in active:
         row["name"], row["memo"] = row["name"].strip(), row["memo"].strip()
@@ -543,18 +543,19 @@ def item_categories(db, *, manager=False, skip=None):
     return {"rows": active, "nextCode": max((r["code"] for r in rows), default=0)+1}
 
 
-def validate_item_category(db, uid, data):
+def validate_item_category(db, uid, data, *, orders=False):
+    title = "주문분류" if orders else "품목분류"
     code, revision = data.get("code"), data.get("revision")
     if type(code) is not int or not 1 <= code <= 99999999 or type(revision) is not int or revision < 0:
-        raise Invalid("품목분류 번호를 다시 확인하세요.")
+        raise Invalid(f"{title} 번호를 다시 확인하세요.")
     name, memo = text(data, "name"), text(data, "memo", 160, optional=True)
-    if type(data.get("retire")) is not bool or "memo" not in data:
-        raise Invalid("품목분류 입력을 확인하세요.")
-    listing = item_categories(db, manager=True, skip=uid)
+    if type(data.get("retire")) is not bool or "memo" not in data or (orders and data["retire"]):
+        raise Invalid(f"{title} 입력을 확인하세요.")
+    listing = item_categories(db, manager=True, skip=uid, orders=orders)
     current = next((r for r in listing["rows"] if r["code"] == code), None)
     if (current and current["revision"] != revision) or (not current and
             (revision or data["retire"] or code != listing["nextCode"])):
-        raise Invalid("품목분류가 변경되었습니다. 다시 조회하세요.")
+        raise Invalid(f"{title}가 변경되었습니다. 다시 조회하세요.")
     if data["retire"]:
         if (current["name"], current["memo"]) != (name, memo):
             raise Invalid("삭제할 품목분류를 다시 확인하세요.")

@@ -1028,6 +1028,7 @@ class Inventory(unittest.TestCase):
                          ("warehouse_profile", "erp_view"), ("warehouse_contacts", "erp_view"),
                          ("warehouse_list", "erp_finance_view"),
                          ("item_category", "erp_view"),
+                         ("order_category", "erp_view"),
                          ("book_profile", "erp_finance_view"),
                          ("warehouse_report", "erp_finance_view"), ("warehouse_xlsx", "erp_finance_view"),
                          ("movement_report", "erp_finance_view"), ("movement_xlsx", "erp_finance_view"),
@@ -4485,6 +4486,30 @@ class Inventory(unittest.TestCase):
         self.assertEqual(read(second)["revision"],0)
         self.assertEqual(read(second)["contact"],info["contact"])
         self.assertFalse(any(str(i["party_id"]) in (key,second) for i in self.ledger_state()["privateItems"]))
+
+    def test_order_category(self):
+        def catalog():
+            with erp.connect() as db:
+                return erp.snapshot(db, ["erp_view", "erp_manage"])["orderCategories"]
+
+        code = catalog()["nextCode"]
+        data = dict(code=code, revision=0, name="Order-"+self.code, memo="내부", retire=False)
+        for change in (dict(name=" "), dict(retire=True), dict(code=True), dict(revision=1)):
+            with self.assertRaises(erp.Invalid):
+                self.write("order_category", **dict(data, **change))
+        request = str(uuid4())
+        self.assertTrue(self.write("order_category", request=request, **data)["saved"])
+        self.assertTrue(self.write("order_category", request=request, **data)["duplicate"])
+        with self.assertRaises(erp.Invalid):
+            self.write("order_category", **dict(data, code=code+1, name=data["name"].upper()))
+        self.write("order_category", **dict(data, revision=1, memo="수정"))
+        with self.assertRaises(erp.Invalid):
+            self.write("order_category", **dict(data, revision=1, memo="덮어쓰기"))
+        self.assertEqual(catalog()["rows"][-1]["memo"], "수정")
+        with erp.connect() as db:
+            view = erp.snapshot(db, ["erp_view"])
+            self.assertNotIn("memo", view["orderCategories"]["rows"][-1])
+            self.assertNotIn(data["name"], [r["name"] for r in view["itemCategories"]["rows"]])
 
     def test_item_category(self):
         def catalog():

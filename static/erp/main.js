@@ -1082,6 +1082,10 @@ function draw(){
       $("commands").insertAdjacentHTML("beforeend",button("전표 대조",'id="voucherReview"'));
       $("voucherReview").onclick=()=>reviewOrderVouchers(v);
     }
+    if(can("order_category")&&db.orderCategories){
+      $("commands").insertAdjacentHTML("beforeend",button("주문분류 관리",'id="orderCategories"'));
+      $("orderCategories").onclick=()=>categoryDialog(db,api,escapeHTML,refresh,null,true);
+    }
     if(can("reserve"))$("commands").insertAdjacentHTML("beforeend",button("발주모아 주문 대조","data-import-orders"));
   }
   if(active==="products"){

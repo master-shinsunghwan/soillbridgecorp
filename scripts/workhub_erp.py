@@ -26,6 +26,7 @@ OPERATIONS = {
     **dict.fromkeys(STOCK_READ, "erp_view"),
     "warehouse_profile": "erp_manage", "warehouse_contacts": "erp_manage",
     "item_category": "erp_manage",
+    "order_category": "erp_manage",
     "stock_policy": "erp_manage", "stock_recipients": "erp_manage",
     **dict.fromkeys(DOCUMENT_READ, "erp_finance_view"),
     **dict.fromkeys(FINANCE, "erp_finance_write"),
@@ -187,6 +188,7 @@ def snapshot(db, permissions=("erp_view",)):
         **workhub_stock.live(db),
         "componentRecipes": workhub_stock.component_recipes(db),
         "itemCategories": item_categories(db, manager="erp_manage" in permissions),
+        "orderCategories": item_categories(db, manager="erp_manage" in permissions, orders=True),
         "itemProfiles": db.execute("""SELECT DISTINCT ON (i.sku_id)
             s.code,i.revision,i.alias,i.brand,i.quantity,
             a.payload->>'itemType' AS item_type,
@@ -291,6 +293,8 @@ def mutate(db, actor, data, staff=None, *, source_order=None, stock_allowed=True
     if op in ("item_category", "item_profile"):
         # Serialize category retirement with assignment, including updates from older clients.
         db.execute("SELECT pg_advisory_xact_lock(14001, 3)")
+    if op == "order_category":
+        db.execute("SELECT pg_advisory_xact_lock(14001, 19)")
     if op == "book_profile":
         db.execute("SELECT pg_advisory_xact_lock(14001, 4)")
     if op == "grade_settings":
@@ -335,9 +339,9 @@ def mutate(db, actor, data, staff=None, *, source_order=None, stock_allowed=True
         import workhub_stock
         return workhub_stock.handle_components(db, actor, uid, data, source_order=source_order,
                                                component_holds=component_holds)
-    if op == "item_category":
+    if op in ("item_category", "order_category"):
         from workhub_ledger import validate_item_category
-        validate_item_category(db, uid, data)
+        validate_item_category(db, uid, data, orders=op == "order_category")
         return {"saved": True}
     if op in ("stock_policy", "stock_recipients", "opening_adjust", "opening_batch", "warehouse_profile"):
         import workhub_stock

@@ -1352,29 +1352,32 @@ export function warehouseRows(rows,query,includeHidden){
     [r.warehouse,r.code,r.manager].some(v=>String(v??"").toLowerCase().includes(term))));
 }
 
-export function categoryDialog(db,api,esc,refresh,select){
+export function categoryDialog(db,api,esc,refresh,select,orders=false){
   if(document.querySelector("dialog[open]")||!db.permissions.includes("erp_manage"))return;
-  const modal=document.createElement("dialog"),actor=db.actor,{rows,nextCode}=db.itemCategories;
+  const modal=document.createElement("dialog"),actor=db.actor,{rows,nextCode}=orders?db.orderCategories:db.itemCategories;
+  const title=orders?"주문분류":"품목분류";
   const counts=new Map();
-  for(const p of db.itemProfiles)if(p.category)counts.set(p.category,(counts.get(p.category)||0)+1);
+  if(!orders)for(const p of db.itemProfiles)if(p.category)counts.set(p.category,(counts.get(p.category)||0)+1);
   modal.id="tradePreview";
   modal.className="ioReport warehouseList itemCategories";
-  modal.setAttribute("aria-label","품목분류");
+  modal.setAttribute("aria-label",title);
+  if(orders)modal.classList.add("orderMemo");
   modal.innerHTML=`<div class="buttons">
       <label>분류 검색<input type="search" placeholder="번호 · 분류명 · 비고"></label>
       <div><button data-close>닫기</button><button data-add>분류 추가</button></div>
-    </div><section><h2>품목분류</h2><p class="guide">분류명을 누르면 해당 품목을 조회합니다. 사용 중인 분류는 삭제할 수 없습니다.</p>
+    </div><section><h2>${title}</h2><p class="guide">${orders?"내부용 주문분류 목록입니다. 등록해도 기존 주문이나 발주모아 원본은 변경되지 않습니다.":"분류명을 누르면 해당 품목을 조회합니다. 사용 중인 분류는 삭제할 수 없습니다."}</p>
     <div data-editor></div><div data-list></div></section>`;
   const find=q=>modal.querySelector(q),list=find("[data-list]"),editor=find("[data-editor]"),query=find("input");
   let busy=false;
   function draw(){
     const term=query.value.trim().toLowerCase();
     const shown=rows.filter(r=>[r.code,r.name,r.memo].join(" ").toLowerCase().includes(term));
-    const headers=["번호","범주와 분류","분류비고","품목 수","관리"];
+    const headers=orders?["번호","분류명","분류비고","관리"]:["번호","범주와 분류","분류비고","품목 수","관리"];
     list.innerHTML=shown.length?`<table><thead><tr>${headers.map(h=>`<th>${h}</th>`).join("")}</tr></thead><tbody>${
       shown.map((r,i)=>{
         const count=counts.get(r.code)||0;
-        const cells=[r.code,`<button data-open="${i}">${esc(r.name)}</button>`,esc(r.memo),count,
+        const cells=orders?[r.code,esc(r.name),esc(r.memo),`<button data-edit="${i}">수정</button>`]:
+          [r.code,`<button data-open="${i}">${esc(r.name)}</button>`,esc(r.memo),count,
           `<button data-edit="${i}">수정</button> <button data-retire="${i}" ${count?"disabled":""}>삭제</button>`];
         return "<tr>"+cells.map((c,j)=>`<td data-label="${headers[j]}">${c}</td>`).join("")+"</tr>";
       }).join("")}</tbody></table>`:"<p>조회된 분류가 없습니다.</p>";
@@ -1388,7 +1391,7 @@ export function categoryDialog(db,api,esc,refresh,select){
   }
   function edit(row,retire=false){
     if(busy)return;
-    editor.innerHTML=`<form autocomplete="off"><h3>${row.code} · 품목분류 ${retire?"삭제":row.revision?"수정":"추가"}</h3>
+    editor.innerHTML=`<form autocomplete="off"><h3>${row.code} · ${title} ${retire?"삭제":row.revision?"수정":"추가"}</h3>
       <div><label>분류명<input name="name" required maxlength="80"></label>
         <label>분류비고<input name="memo" maxlength="160"></label></div>
       ${retire?"<p>현재 목록에서 제외합니다. 기록과 번호는 보존됩니다.</p>":""}
@@ -1406,10 +1409,10 @@ export function categoryDialog(db,api,esc,refresh,select){
       busy=true;
       for(const el of form.elements)el.disabled=true;
       try{
-        await api({op:"item_category",request:adjustmentKey(),actor,code:row.code,revision:row.revision,
+        await api({op:orders?"order_category":"item_category",request:adjustmentKey(),actor,code:row.code,revision:row.revision,
           name:name.value.trim(),memo:memo.value.trim(),retire});
+        await refresh(retire?"품목분류 삭제 완료":title+" 저장 완료");
         modal.close();
-        await refresh(retire?"품목분류 삭제 완료":"품목분류 저장 완료");
       }catch(err){
         busy=false;
         for(const el of form.elements)el.disabled=false;
