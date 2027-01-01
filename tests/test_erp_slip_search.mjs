@@ -1655,7 +1655,7 @@ import {needsSlipDateReview,needsSlipItemReview} from "../static/erp/ledger.js";
     }
   }
 }
-import {allocationDecisionText,allocationScopeText,allocationBreakdown,groupAmountTotal,manualLineAmounts,previousPriceHTML} from "../static/erp/ledger.js";
+import {allocationDecisionText,allocationScopeText,allocationBreakdown,groupAmountTotal,manualLineAmounts,previousPriceHTML,previousTradeAmounts} from "../static/erp/ledger.js";
 {
   const basis={trade_date:"2026-12-23",reference:"<b>1,000원</b>",price:1100};
   const lower=previousPriceHTML(basis,1000);
@@ -1665,6 +1665,12 @@ import {allocationDecisionText,allocationScopeText,allocationBreakdown,groupAmou
   assert.match(previousPriceHTML(basis,2100),/positive">\+1,000원/);
   assert.match(previousPriceHTML({...basis,reversal_id:"r"},1100),/동일 단가.*이후 취소/);
   assert.equal(previousPriceHTML(null,1100),"이전 확정 거래 없음");
+  const trade={...basis,quantity:3,price:2961,tax:887,gross:9770};
+  assert.match(previousTradeAmounts(trade),/수량 3.*공급단가.*2,961원.*세액.*887원.*품목 합계.*9,770원/);
+  assert.equal(previousTradeAmounts({...trade,gross:9771}),"");
+  assert.equal(previousTradeAmounts({...trade,quantity:0}),"");
+  assert.equal(previousTradeAmounts(null),"");
+  assert.match(previousPriceHTML(null,1100,"missing"),/근거 전표 미확인/);
   console.log("PASS prior price and signed difference ignore currency-like references");
 }
 {

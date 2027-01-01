@@ -1933,7 +1933,16 @@ export function groupAmountTotal(label,total){
   return `<p id="gross" data-decision-total><strong>${esc(label)} ${amountHTML(total,true)}</strong></p>`;
 }
 
-export function previousPriceHTML(basis,price){
+export function previousTradeAmounts(basis){
+  if(!basis)return "";
+  const {quantity,price,tax,gross}=basis;
+  if(![quantity,price,tax,gross].every(Number.isSafeInteger)||quantity<=0||price<0||tax<0||
+     BigInt(quantity)*BigInt(price)+BigInt(tax)!==BigInt(gross))return "";
+  return `<div data-previous-amounts>직전 수량 ${money(quantity)} × 공급단가 ${amountHTML(price,true)} + 세액 ${amountHTML(tax,true)} = 품목 합계 ${amountHTML(gross,true)}</div>`;
+}
+
+export function previousPriceHTML(basis,price,basisId=null){
+  if(!basis&&basisId)return "이전 단가 근거 전표 미확인";
   if(!basis)return "이전 확정 거래 없음";
   const gap=price-basis.price;
   return esc(basis.trade_date+" "+basis.reference)+" · "+amountHTML(basis.price,true)+
@@ -21004,7 +21013,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     const postedNotice=group.length>1?posted.get(r.id)?.notice:postedPrivateNotice(r,db.finance.privateItems);
     const total=tradeDirection(r)*(voucher?voucher.gross:settlement.length?BigInt(settlementTotal(settlement)):BigInt(r.gross));
     function lineValue(title,value){
-      if(title==="이전 단가")return previousPriceHTML(priorPrice,r.price);
+      if(title==="이전 단가")return previousPriceHTML(priorPrice,r.price,r.price_basis_id);
       return ["선택 행 반영","공급가 계산","원금액 계산",creditLabel+" 처리","현재 미결","미처리","이 초안 확정 시"].includes(title)?
         highlightWon(esc(value)):esc(value);
     }
@@ -25545,6 +25554,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
           warning.textContent=issue;
           info.append(warning);
         }
+        if(basis&&!issue)info.insertAdjacentHTML("beforeend",previousTradeAmounts(basis));
         const progress=lineIssue?"":priceProgress(basis);
         if(progress){
           const note=document.createElement("div");
