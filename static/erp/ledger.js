@@ -15466,6 +15466,18 @@ export function entryHistoryTable(db,events){
 }
 
 // Copy provenance is internal. Never substitute a matching reference for a missing source ID.
+// Compare only the copied goods line. This reference does not set the posting price.
+export function copyPriceNote(row,source){
+  if(!row.copy_origin_id||row.copy_origin_id!==source?.id||source.id===row.id||source.state!=="posted"||
+      !trades.includes(row.kind)||!row.party_id||!row.sku_id||row.factor===-1||
+      ["party_id","kind","sku_id"].some(key=>row[key]!==source[key])||
+      [row,source].some(e=>e.cost_type||e.balju_order||e.balju_line||e.balju_link||e.booking_batch||
+        e.movement_id||e.target_id||e.book_id||!Number.isSafeInteger(e.price)||e.price<=0||!validQuickLine(e)))return "";
+  const gap=row.price-source.price;
+  return money(source.price)+"원 → "+money(row.price)+"원 · "+
+    (gap?"단가 차이 "+(gap>0?"+":"")+money(gap)+"원":"동일 단가")+(source.reversal_id?" · 원본 취소":"");
+}
+
 function copyOriginLabel(line,source,history){
   if(!line.copy_origin_id)return "";
   if(!source||source.id!==line.copy_origin_id||source.id===line.id||source.state!=="posted"||
@@ -20935,6 +20947,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       ["일괄 기장",r.booking_batch?.slice(0,12)],["원본 출고일",r.source_shipped],
       ["별도 거래 사유",r.separate_reason],
       ["복사 원본",copyOriginLabel(r,entries.get(r.copy_origin_id))],
+      ["복사 단가 비교",copyPriceNote(r,entries.get(r.copy_origin_id))],
       ["연결 전표",r.balju_link&&db.finance.entries.filter(e=>e.balju_link===r.balju_link).map(e=>e.reference).join(", ")],
       ["품목",products.get(r.sku_id)],
       [view.drafts?"확정 시 재고":"재고",!r.book_id&&movement(r,r.factor===-1)],
@@ -21068,7 +21081,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     const total=tradeDirection(r)*(voucher?voucher.gross:settlement.length?BigInt(settlementTotal(settlement)):BigInt(r.gross));
     function lineValue(title,value){
       if(title==="이전 단가")return previousPriceHTML(priorPrice,r.price,r.price_basis_id);
-      return ["선택 행 반영","공급가 계산","원금액 계산",creditLabel+" 처리","현재 미결","미처리","이 초안 확정 시"].includes(title)?
+      return ["복사 단가 비교","선택 행 반영","공급가 계산","원금액 계산",creditLabel+" 처리","현재 미결","미처리","이 초안 확정 시"].includes(title)?
         highlightWon(esc(value)):esc(value);
     }
     out.innerHTML=`<table class="lineItems">${slipLineTable(r,product,voucher,catalog,{cashBook:isCash(),detailDb:voucher?db:null,charge:reviewCharge?"원전표 확인 필요":charge})}</table>
@@ -22181,7 +22194,8 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     const basis=previousPrice(r);
     if(basis)decision.basis=basis.id;
     const quote=privateQuote(db.finance.privateItems,r);
-    let html="";
+    const copied=copyPriceNote(r,entries.get(r.copy_origin_id));
+    let html=copied?'<p class="priceNote" data-copy-price data-internal-note>복사 단가 비교　'+highlightWon(esc(copied))+'</p>':"";
     if(quote||r.private_basis){
       const current=quote?esc(privateQuoteName(quote))+" · "+money(quote.quantity)+" × "+money(quote.price)+"원":
         privateUnavailable(db.finance.privateItems,r);

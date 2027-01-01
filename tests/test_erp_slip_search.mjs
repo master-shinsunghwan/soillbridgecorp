@@ -1658,8 +1658,15 @@ import {needsSlipDateReview,needsSlipItemReview} from "../static/erp/ledger.js";
     }
   }
 }
-import {allocationDecisionText,allocationScopeText,allocationBreakdown,groupAmountTotal,manualLineAmounts,previousPriceHTML,recordedPriceBasis,previousTradeAmounts} from "../static/erp/ledger.js";
+import {allocationDecisionText,allocationScopeText,allocationBreakdown,groupAmountTotal,manualLineAmounts,copyPriceNote,previousPriceHTML,recordedPriceBasis,previousTradeAmounts} from "../static/erp/ledger.js";
 {
+  const original={id:"src",state:"posted",party_id:"A",sku_id:"pan",kind:"sale",price:1200,quantity:2,gross:2640,tax:240};
+  const copied={...original,id:"dst",state:"draft",copy_origin_id:"src",price:1000,quantity:1,gross:1100,tax:100};
+  assert.match(copyPriceNote(copied,original),/1,200원 → 1,000원 · 단가 차이 -200원/);
+  assert.match(copyPriceNote(copied,{...original,reversal_id:"void"}),/원본 취소/);
+  for(const change of [{party_id:"B"},{kind:"purchase"},{sku_id:"lid"},{balju_line:"uid"},{movement_id:"m"},
+      {state:"draft"},{id:"wrong"},{cost_type:"shipping"},{gross:2000}])
+    assert.equal(copyPriceNote(copied,{...original,...change}),"");
   const row={state:"posted",id:"now",price_basis_id:"old",kind:"sale",trade_date:"2026-12-23",sku_id:1,party_id:2};
   const old={...row,id:"old",price_basis_id:null,reversal_id:"later"};
   const check=(change={},current=row)=>recordedPriceBasis(new Map([["old",{...old,...change}]]),current);
