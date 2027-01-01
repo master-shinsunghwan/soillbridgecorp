@@ -2695,6 +2695,8 @@ function openPickerItem(code,complete){
   pickerRegistrations.set(request,complete);
   const fields=$("entry").elements;
   $("caption").textContent="새 품목 등록";
+  fields.name.closest("label").insertAdjacentHTML("afterend",`<label>과세구분<select name="taxFree" required>
+    <option value="taxable">과세</option><option value="exempt">면세</option></select></label>`);
   $("fields").insertAdjacentHTML("beforeend","<p>저장하면 품목대장에 바로 등록됩니다. 입력 중인 거래는 저장되지 않습니다.</p>");
   fields.code.value=code;
   fields.code.dispatchEvent(new Event("input",{bubbles:true}));
@@ -3333,7 +3335,11 @@ $("entry").onsubmit=async e=>{
   $("save").disabled=$("dismiss").disabled=true;
   try{
     const complete=pickerRegistrations.get(request);
-    if(complete)data.skuMode="new";
+    if(complete){
+      if(!["taxable","exempt"].includes(data.taxFree))throw new Error("새 품목의 과세구분을 확인하세요.");
+      data.skuMode="new";
+      data.taxFree=data.taxFree==="exempt";
+    }
     const result=await api(data);
     if(complete){
       // Keep the open trade and its unsubmitted fields in place.

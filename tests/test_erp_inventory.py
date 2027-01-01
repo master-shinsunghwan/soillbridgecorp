@@ -88,6 +88,24 @@ class Inventory(unittest.TestCase):
         self.quantity(100, 10, 20, 70)
         return str(self.state()["orders"][0]["id"]), hold
 
+    def test_picker_tax_profile_is_atomic_and_idempotent(self):
+        code = self.code + "-tax"
+        data = dict(skuMode="new", code=code, name="면세 테스트", unit="개", warehouse="본창고", safety=0)
+        for value in ("true", 1, None):
+            with self.assertRaises(erp.Invalid):
+                self.write("sku", taxFree=value, **data)
+        token = str(uuid4())
+        self.write("sku", request=token, taxFree=True, **data)
+        self.assertTrue(self.write("sku", request=token, taxFree=True, **data)["duplicate"])
+        with erp.connect() as db:
+            rows = erp.snapshot(db, ["erp_view"])["itemProfiles"]
+        profiles = [p for p in rows if p["code"] == code.upper()]
+        self.assertEqual(len(profiles), 1)
+        self.assertTrue(profiles[0]["tax_free"])
+        self.assertEqual(profiles[0]["revision"], 1)
+        with self.assertRaises(erp.Invalid):
+            self.write("sku", taxFree=True, **dict(data, skuMode="warehouse"))
+
     def test_picker_new_item_never_adds_a_warehouse_to_an_existing_sku(self):
         token = str(uuid4())
         data = dict(skuMode="new", code=self.code+"-new", name="팬 30cm",

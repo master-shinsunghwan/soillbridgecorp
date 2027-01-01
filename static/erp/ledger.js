@@ -25240,11 +25240,18 @@ export function ledgerUI({refresh,api,navigate,openPickerItem,openParty,showJour
             const [p]=matches,[s]=warehouses;
             if(matches.length!==1||warehouses.length!==1||!p.id||!s.id||p.id!==result.sku||s.id!==result.stock||
                p.name!==data.name.trim()||p.unit!==data.unit.trim()||s.warehouse!==data.warehouse.trim()||
-               fresh.itemProfiles?.some(row=>row.code===key)||products.has(p.id))return null;
+               !Array.isArray(fresh.itemProfiles)||products.has(p.id))return null;
+            const profiles=fresh.itemProfiles.filter(row=>row.code===key);
+            if(data.taxFree?profiles.length!==1||profiles[0].revision!==1||profiles[0].tax_free!==true:profiles.length!==0)return null;
             // Merge only the newly verified SKU. Existing price, order and tax bases stay frozen.
             const snapshots=new Set([db,historyDb,stockData]);
             for(const source of snapshots)if(!source||source.finance.products.some(row=>row.code===key||row.id===p.id)||
-              source.stock.some(row=>row.code===key||row.id===s.id))return null;
+              source.stock.some(row=>row.code===key||row.id===s.id)||!Array.isArray(source.itemProfiles)||
+              source.itemProfiles.some(row=>row.code===key))return null;
+            if(data.taxFree){
+              for(const rows of new Set([...snapshots].map(source=>source.itemProfiles)))rows.push(profiles[0]);
+              taxFreeItems.add(p.id);
+            }
             for(const rows of new Set([...snapshots].map(source=>source.finance.products)))rows.push(p);
             for(const rows of new Set([...snapshots].map(source=>source.stock)))rows.push(s);
             products.set(p.id,p.code+" · "+p.name+" ("+p.unit+")");
