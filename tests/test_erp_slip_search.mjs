@@ -4621,13 +4621,15 @@ import {slipLineTable,slipQuantities,slipColumns,slipPrintTitle,slipWindowDetail
   const verify=(entries,fields={})=>statementCopyError(snapshot,{...snapshot,finance:{...snapshot.finance,entries},...fields},[first,last]);
   assert.equal(verify([last,first]),"");
   const originals=[first,last].map(line=>({...line,price:2000,quantity:1,gross:2200,tax:200,credit_amount:0}));
-  const register={...snapshot,finance:{...snapshot.finance,entries:originals,closedPeriods:[],
+  const register={...snapshot,asOf:"2026-12-28T08:00:00+09:00",finance:{...snapshot.finance,entries:originals,closedPeriods:[],
     activity:originals.map(({id})=>({id,factor:1}))}};
   const partial={op:"draft",kind:"sale",date:"2026-12-28",party:"P",sku:"pan",qty:2,price:3000,tax:600,
     statementSources:[first.id,last.id]};
   const verifyDraft=prepareDraftTermsCheck(register,partial,null);
   const refreshed=patch=>({...register,finance:{...register.finance,...patch}});
   assert.equal(verifyDraft(register),"");
+  assert.match(verifyDraft({...register,asOf:null}),/서버 기준일/);
+  assert.match(verifyDraft({...register,asOf:"2026-12-27T14:59:59Z"}),/2026-12-27/);
   for(const parties of [null,[null],[]])assert.match(verifyDraft({...register,parties}),/원전표|매출처/);
   assert.match(verifyDraft(refreshed({entries:[...originals,null]})),/원전표|식별자/);
   assert.match(verifyDraft(refreshed({products:[{id:"pan"},{id:"lid",code:"L",unit:"박스"}]})),/단위/);
@@ -14248,7 +14250,7 @@ import {copyBlockReason,copiedChargeSummary,copySourceError,copiedCashLabel,jour
     finance:{entries:[row],books:latest}},db,row,true);
   assert.equal(review([b,{...a,balance:5000}]),"");
   const entry={...row,trade_date:"2026-12-28",quantity:1,tax:0,credit_amount:0};
-  const ledger={...db,permissions:["erp_finance_view","erp_finance_write"],
+  const ledger={...db,asOf:"2026-12-30T12:00:00+09:00",permissions:["erp_finance_view","erp_finance_write"],
     finance:{books,entries:[entry],activity:[{id:row.id,factor:1}],closedPeriods:[]}};
   const transfer={op:"draft",kind:"expense",date:"2026-12-30",book:b.id,price:999,request:"retry"};
   for(const origin of ["copyOrigin","favoriteOrigin"]){
@@ -14489,8 +14491,13 @@ assert.equal(copyBlockReason(posted,false),"");
   assert.match(check({},{permissions:["erp_finance_view"]}),/권한/);
   console.log("PASS direct and favorite copies validate the current actor, source, linked order and exact party before copying");
 }
-import {copyServerDay} from "../static/erp/ledger.js";
+import {copyServerDay,copyDateError} from "../static/erp/ledger.js";
 {
+  assert.equal(copyDateError("2026-12-31T15:00:00Z","2027-01-01"),"");
+  assert.equal(copyDateError("2026-12-31T15:00:00Z","2026-12-30"),"");
+  assert.match(copyDateError("2026-12-31T14:59:59Z","2027-01-01"),/2026-12-31/);
+  assert.match(copyDateError(null,"2027-01-01"),/서버/);
+  console.log("PASS single slip and statement copies recheck server date");
   assert.equal(copyServerDay("2026-12-31T14:59:59Z"),"2026-12-31");
   assert.equal(copyServerDay("2026-12-31T15:00:00Z"),"2027-01-01");
   assert.equal(copyServerDay("2027-01-01T00:00:00+09:00"),"2027-01-01");
