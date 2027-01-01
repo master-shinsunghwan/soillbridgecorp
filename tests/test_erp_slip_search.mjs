@@ -670,7 +670,7 @@ import {returnPickerReview,recoveryRegistration,shipmentRegistration,shipmentDat
   assert.equal(review(day,null,keep,[{...reversal,state:"discarded"}])(linked),"");
   console.log("PASS return picker reviews initial dates by source, recovery and closed trade period");
 }
-import {draftReturnReview,saleLookupAvailable,parentSaleBalance,linkedLedgerReturns,linkedReturnRoom,purchaseNet,saleLookupOrder,saleLookupDates,saleLookupMatcher,saleLookupQuery,saleOrderPeriod,saleOrderBounds,saleMovementDay,orderDetailIndex,orderDetailPrice,saleOrderIdentityMatcher,saleOrderVouchers,saleLookupTotals,saleReturnableUnits,saleReturnableText} from "../static/erp/ledger.js";
+import {draftReturnReview,saleLookupAvailable,parentSaleBalance,linkedLedgerReturns,linkedReturnRoom,purchaseNet,saleLookupOrder,saleLookupDates,saleLookupMatcher,saleLookupQuery,saleOrderPeriod,saleOrderBounds,saleMovementDay,orderDetailIndex,orderDetailPrice,orderPriceNotes,saleOrderIdentityMatcher,saleOrderVouchers,saleLookupTotals,saleReturnableUnits,saleReturnableText} from "../static/erp/ledger.js";
 {
   const sale={id:"s",kind:"sale",state:"posted",party_id:"A",sku_id:"SKU",quantity:10,gross:11000,balju_order:"O",balju_line:"L"};
   const ret={id:"r",target_id:"s",kind:"sale_return",state:"posted",party_id:"A",sku_id:"SKU",quantity:2,gross:2200};
@@ -867,6 +867,18 @@ import {draftReturnReview,saleLookupAvailable,parentSaleBalance,linkedLedgerRetu
   const linked={balju_order:"B1",line_ref:"ROW-1"};
   const part={...linked,component_id:"kit",component_line:"ROW-1",line_ref:"internal"};
   const priced={order:{quantity:7},imported:[{quantity:7,state:"posted",price:2961}]};
+  const basePrice={sku_id:"sku",kind:"sale",party_id:"p",state:"posted",trade_date:"2026-12-20",price_order:1,price:850,reference:"earlier"};
+  const currentQuote={side:"sale",party_id:"p",sku_id:"sku",price:980,active:true};
+  const history={entries:[basePrice,...[{party_id:"q"},{kind:"purchase"},{state:"draft"},{reversal_id:"v"},
+    {balju_order:"A"},{trade_date:"2026-12-22"},{cost_type:"shipping"}].map((row,i)=>({...basePrice,price:999,price_order:i+2,...row}))],
+    privateItems:[currentQuote]};
+  const readNote=()=>orderPriceNotes(history,"p","sale","2026-12-21","A")("sku");
+  assert.match(readNote(),/850원.*earlier.*980원/);
+  assert.doesNotMatch(readNote(),/999원/);
+  history.privateItems.push({...currentQuote});
+  assert.doesNotMatch(readNote(),/980원/);
+  history.entries.push({...basePrice,price:880});
+  assert.equal(readNote(),"");
   assert.equal(orderDetailPrice(priced),"매출 확정 단가 2,961원");
   for(const sample of [{...priced,order:{quantity:3}},{...priced,order:{quantity:7,component_id:"kit"}},
       {...priced,imported:[...priced.imported,...priced.imported]},{...priced,imported:[]},

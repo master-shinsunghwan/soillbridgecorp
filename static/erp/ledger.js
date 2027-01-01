@@ -14055,6 +14055,40 @@ function bindOrderDetails(list,busy){
   };
 }
 
+// Read-only references for an expanded order, excluding its own linked vouchers.
+export function orderPriceNotes(finance,party_id,kind,day,order){
+  const latest=new Map(),notes=new Map();
+  if(!party_id||!order||!trades.includes(kind)||!tradeWeekday(day))return ()=>"";
+  for(const e of finance.entries){
+    if(!e.sku_id||e.balju_order===order||!samePriceScope(e,{party_id,kind,trade_date:day,sku_id:e.sku_id})||
+       !Number.isSafeInteger(e.price_order)||e.price_order<1)continue;
+    const previous=latest.get(e.sku_id);
+    if(!previous||previous.price_order<e.price_order)latest.set(e.sku_id,e);
+    else if(previous.price_order===e.price_order)latest.set(e.sku_id,{price_order:e.price_order});
+  }
+  return sku_id=>{
+    if(!sku_id)return "";
+    if(notes.has(sku_id))return notes.get(sku_id);
+    const prior=latest.get(sku_id),quote=privateQuote(finance.privateItems,{party_id,kind,sku_id});
+    const parts=[];
+    if(prior?.reference&&Number.isSafeInteger(prior.price)&&prior.price>0)
+      parts.push(day+" 기준 해당 주문 제외 최근 확정 "+money(prior.price)+"원 ("+prior.trade_date+" · "+prior.reference+")");
+    if(Number.isSafeInteger(quote?.price)&&quote.price>0)parts.push("현재 전용단가 "+money(quote.price)+"원");
+    const text=parts.length?"비교용 · "+parts.join(" · "):"";
+    notes.set(sku_id,text);
+    return text;
+  };
+}
+
+function appendOrderPriceNote(line,text){
+  if(!text)return;
+  const note=document.createElement("small");
+  note.dataset.orderPriceReference="";
+  note.dataset.internalNote="";
+  note.textContent=text;
+  line.append(document.createElement("br"),note);
+}
+
 function purchaseLinks(db,api,fields,snapshot,onRefresh){
   const party=db.parties.find(p=>p.id===fields.party.value);
   if(!party||party.trade_side==="sale"||fields.kind.value!=="purchase"||
@@ -14259,11 +14293,13 @@ function purchaseLinks(db,api,fields,snapshot,onRefresh){
         detail.append(summary);
         detail.ontoggle=()=>{
           if(!detail.open||!detail.isConnected||detail.children.length>1)return;
+          const priceNote=orderPriceNotes(data.finance,party.id,"purchase",day,e.balju_order);
           function appendRow(target,{entry:r,item,state}){
             const line=document.createElement("p");
             line.textContent=[r.balju_line,r.reference,state,r.trade_date,item,"수량 "+money(r.quantity)].join(" · ");
             line.insertAdjacentHTML("beforeend"," · 매입 단가 "+amountHTML(r.price,true)+
               " · 반출 차감 전 "+amountHTML(r.gross,true));
+            if(!r.cost_type)appendOrderPriceNote(line,priceNote(r.sku_id));
             target.append(line);
           }
           for(const row of related)appendRow(detail,row);
@@ -14984,6 +15020,7 @@ function saleOrderLookup(db,api,context,snapshot,onRefresh,openShipment){
       const lines=detailIndex.get(order.balju_order);
       if(!lines?.some(row=>row.order.id===order.id))return;
       add(detail,"small","현재 매출처 · 검색 조건과 무관한 등록 수주 "+money(lines.length)+"행 · 세트는 구성품별 표시 · 조회 전용");
+      const priceNote=orderPriceNotes(data.finance,partyId,"sale",day,order.balju_order);
       for(const {order:r,stock,sku,imported} of lines){
         const line=add(detail,"p","");
         add(line,"strong",(order.id===r.id?"선택 행 · ":"")+r.line_ref+" · "+sku.code+" · "+sku.name);
@@ -14992,6 +15029,7 @@ function saleOrderLookup(db,api,context,snapshot,onRefresh,openShipment){
           "주문 "+money(r.quantity)+sku.unit,"출고 "+money(r.shipped),"미출고 "+money(r.remaining),
           "취소 "+money(r.quantity-r.shipped-r.remaining),"회수 "+money(r.returned),
           orderDetailPrice({order:r,imported})].filter(Boolean).join(" · "));
+        if(!r.component_id&&!r.component_line&&!r.component_parent)appendOrderPriceNote(line,priceNote(sku.id));
       }
       const vouchers=saleOrderVouchers(lines);
       const report=add(detail,"div","");
