@@ -6329,6 +6329,7 @@ export function periodCashReport(db,view,scope=""){
     </form><section></section>`;
   const form=modal.querySelector("form"),f=form.elements,body=modal.querySelector("section");
   const print=form.querySelector("[type=submit]");
+  const issue=ledgerReportIssue(db.finance);
   for(const b of db.finance.books)f.book.add(new Option(bookLabel(b),b.id));
   f.book.value=scope;
   f.to.value=view.to||today;
@@ -6340,6 +6341,7 @@ export function periodCashReport(db,view,scope=""){
   }
   function draw(){
     print.disabled=true;
+    if(issue){body.textContent=issue+" 새로고침 후 기간별 출납보고를 다시 여세요.";return;}
     if(!form.checkValidity()||f.from.value>f.to.value||f.book.selectedIndex<0){
       body.textContent="장부와 보고 기간을 확인하세요. 오늘까지 조회할 수 있습니다.";return;
     }
@@ -6583,7 +6585,7 @@ export function dailyReportRows(rows,section,tradeKinds=dailyTradeKinds){
   }).join("");
 }
 
-export function dailyReportIssue(finance){
+export function ledgerReportIssue(finance){
   const entries=journalEntryIndex(finance);
   if(!entries||!Array.isArray(finance.books))return "전표 또는 장부 목록이 불완전합니다.";
   const valid=day=>typeof day==="string"&&/^\d{4}-\d{2}-\d{2}$/.test(day)&&day>="0001-01-01"&&
@@ -6607,7 +6609,7 @@ export function dailyReportIssue(finance){
 function dayReport(db,v){
   if(!db.finance||document.querySelector("dialog[open]"))return;
   const today=db.asOf.slice(0,10),modal=document.createElement("dialog");
-  const initial=dailyReportDate(v,today),issue=dailyReportIssue(db.finance);
+  const initial=dailyReportDate(v,today),issue=ledgerReportIssue(db.finance);
   modal.id="tradePreview";
   modal.className="ioReport dailyReport";
   modal.setAttribute("aria-label","일일 거래 보고");

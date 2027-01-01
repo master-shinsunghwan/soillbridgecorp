@@ -9604,7 +9604,7 @@ import {statementPrintOptions,journalArchive,journalBalances} from "../static/er
   console.log("PASS bill preferences retain only known item modes without dates or transaction data");
   console.log("PASS statement print preferences validate copy type and independent amount flags without document data");
 }
-import {rankQuote,gradeChanges,suggestedGrades,inOutColumns,inOutRows,inOutGroupName,inOutCell,slipBounds,slipRangeLabel,dailyReportIssue,dayComparison,dayMessage,periodCashRows,cashReportStart,reportBookClass} from "../static/erp/desktop.js";
+import {rankQuote,gradeChanges,suggestedGrades,inOutColumns,inOutRows,inOutGroupName,inOutCell,slipBounds,slipRangeLabel,ledgerReportIssue,dayComparison,dayMessage,periodCashRows,cashReportStart,reportBookClass} from "../static/erp/desktop.js";
 {
   assert.equal(reportBookClass({name:"현금"}),"unclassified");
   assert.equal(reportBookClass({name:"현금",profile:{report_class:"deposit"}}),"deposit");
@@ -11528,8 +11528,18 @@ import {openingHistoryRows,openingBatchMatches,openingPrintRows} from "../static
   const books=[{id:2,opening_date:entry.trade_date}];
   const posted={id:1,factor:1,effective_on:entry.trade_date,cash:250};
   const undo={id:1,factor:-1,effective_on:entry.reversed_on,cash:-250};
-  const check=(e={},a={},b=books)=>dailyReportIssue({entries:[{...entry,...e}],activity:[posted,{...undo,...a}],books:b});
+  const check=(e={},a={},b=books)=>ledgerReportIssue({entries:[{...entry,...e}],activity:[posted,{...undo,...a}],books:b});
   assert.equal(check(),"");
+  for(const sign of [1,-1]){
+    const finance={entries:[{...entry,kind:sign===1?"receipt":"payment"}],
+      books:[{...books[0],opening:50000,name:"검증 장부"}],
+      activity:[posted,undo].map(a=>({...a,ar:0,ap:0,cash:a.cash*sign}))};
+    const prior=50000n+BigInt(sign)*250n;
+    const period=periodCashRows(finance,entry.trade_date,entry.reversed_on,2);
+    assert.deepEqual(period.dates.map(r=>[r[0],r[1],r[5]]),[[entry.trade_date,0n,prior],[entry.reversed_on,prior,50000n]]);
+    assert.deepEqual(dayComparison(finance,entry.reversed_on).books[0].slice(1),[prior,50000n]);
+    assert.deepEqual(periodCashRows(finance,entry.reversed_on,entry.reversed_on).summary.slice(1,3),[prior,0n]);
+  }
   assert.equal(check({reversed_on:entry.trade_date},{effective_on:entry.trade_date}),"");
   assert.match(check({},{effective_on:entry.trade_date}),/취소일/);
   assert.match(check({trade_date:"2026-12-21"}),/거래일/);
