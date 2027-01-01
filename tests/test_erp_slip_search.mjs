@@ -4673,6 +4673,12 @@ import {slipLineTable,slipQuantities,slipColumns,slipPrintTitle,slipWindowDetail
   assert.equal(slipPrintTitle("item",one,repeated),"[A 팬] 거래내역리스트 · 검색 2건 중 1건 출력");
   assert.equal(slipPrintTitle("item",one,rows),"[2개 품목] 거래내역리스트 · 검색 2건 중 1건 출력");
   assert.equal(slipPrintTitle("item",repeated,[...repeated,rows[1]]),"[2개 품목] 거래내역리스트 · 검색 3건 중 2건 출력");
+  assert.equal(slipPrintConditions({code:"PRIVATE-SKU"},""),"전체 기간 · 입출 전체 · 추가 검색 조건 적용");
+  for(const product of ["팬","다른 팬"]){
+    const collision=[{...one[0],sku_id:1},{...one[0],sku_id:2,product}];
+    assert.equal(slipPrintTitle("item",one,collision),"[2개 품목] 거래내역리스트 · 검색 2건 중 1건 출력");
+    assert.equal(singlePrintItem("item",collision),false);
+  }
   assert.match(slipPrintTitle("item",rows,rows),/2개 품목/);
   assert.equal(slipPrintTitle("item",[],[]),"");
   assert.equal(singlePrintItem("item",repeated),true);

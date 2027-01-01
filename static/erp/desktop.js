@@ -2340,7 +2340,7 @@ export function slipPrintConditions(query,orderLabel){
   const period=query.from||query.to?(query.from||"처음")+" ~ "+(query.to||"끝"):"전체 기간";
   const labels=query.productHistory||query.pickerHistory?{out:"출고",in:"입고"}:{in:"입고·입금",out:"출고·출금",credit:"이월 차감"};
   const direction=(query.direction&&(query.itemTab?itemDirections.get(query.direction):labels[query.direction]))||"입출 전체";
-  const filtered=["book","ref","memo","account","internalNote","category","categoryKind","amount","product"]
+  const filtered=["book","ref","memo","account","internalNote","category","categoryKind","amount","product","code"]
     .some(key=>query[key]?.trim());
   const scope=[period,direction,kinds[query.kind],orderLabel,filtered?"추가 검색 조건 적용":""].filter(Boolean);
   if(query.voucherParty?.side==="sale")scope.push("현재 매출처");
@@ -2406,9 +2406,9 @@ export function slipPrintTitle(mode,rows,found,tabbed=false){
   if((mode==="all"&&!tabbed)||!rows.length)return "";
   let title=mode==="all"?"통합검색 결과":"거래검색 결과";
   if(mode==="item"){
-    const codes=new Set(found.map(row=>row.code));
+    const products=new Set(found.map(row=>JSON.stringify([row.sku_id,row.code,row.product])));
     const first=found[0];
-    const item=codes.size===1?[first.code,first.product].filter(Boolean).join(" "):fmt(codes.size)+"개 품목";
+    const item=singlePrintItem(mode,found)?[first.code,first.product].filter(Boolean).join(" "):fmt(products.size)+"개 품목";
     title=`[${item}] 거래내역리스트`;
   }
   return `${title} · 검색 ${slipWindowRange(rows,found)} 출력`;
