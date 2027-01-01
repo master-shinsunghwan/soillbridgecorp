@@ -10749,7 +10749,7 @@ import {manualKitAvailability,warehouseKitCapacity,manualKitRequirements,manualS
   assert.equal(manualKitAvailability(stocks,parts,"4"),null);
   console.log("PASS manual kit capacity uses only available units by component warehouse");
 }
-import {orderInputLimit,checkedInventoryHolds,gradeReference,manualItemReference,manualPriceError,batchItemReference,batchCatalogError,batchSelectionError,batchDraftLine,draftTermsError,prepareDraftTermsCheck,draftStockError,manualDecisionStockError,manualStockPreview,manualStockWarnings,manualHoldHint,returnStockLimit,returnQuantityOptions} from "../static/erp/ledger.js";
+import {orderInputLimit,checkedInventoryHolds,gradeReference,quickRevisionCatalog,manualItemReference,manualPriceError,batchItemReference,batchCatalogError,batchSelectionError,batchDraftLine,draftTermsError,prepareDraftTermsCheck,draftStockError,manualDecisionStockError,manualStockPreview,manualStockWarnings,manualHoldHint,returnStockLimit,returnQuantityOptions} from "../static/erp/ledger.js";
 {
   const stock={id:"W",actual:23,held:6,reserved:8,blocked:1,safety:1,available:7};
   const hold={id:"H",stock_id:"W",status:"approved",quantity:6,remaining:4};
@@ -11113,6 +11113,16 @@ import {batchReferenceValues,batchPriceOnly,batchAdjustmentTotals,normalizePrice
   const ref=(party_id,kind)=>manualItemReference(db,{party_id,kind,sku_id:"p"});
   assert.deepEqual(ref("B","purchase"),{label:"품목대장 매입",price:1500,qty:3,unit:"개"});
   assert.deepEqual(ref("S","sale"),{label:"2등급",price:2300,qty:5,unit:"개"});
+  const catalog=change=>quickRevisionCatalog(db,{party_id:"S",kind:"sale",sku_id:"p",...change});
+  assert.equal(catalog({}),"");
+  db.finance.privateItems=[];
+  assert.equal(catalog({}),"2등급 · 표준수량 5개 · 등록 단가 2,300원");
+  assert.match(catalog({party_id:"B",kind:"purchase"}),/표준수량 3개/);
+  for(const change of [{kind:"purchase"},{kind:"sale_return"},{private_basis:"P"},{balju_order:"A"},{movement_id:"M"}])
+    assert.equal(catalog(change),"");
+  db.finance.privateItems=[{party_id:"S",sku_id:"p",active:true}];
+  assert.equal(catalog({}),"");
+  db.finance.privateItems=[];
   assert.equal(ref("S","purchase"),null);
   assert.equal(ref("B","sale"),null);
   assert.equal(ref("S","sale_return"),null);

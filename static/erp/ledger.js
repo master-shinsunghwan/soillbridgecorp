@@ -5605,6 +5605,16 @@ export function quickDiscardError(db,fresh,row){
   return quickRevisionField(current,db.actor)?quickMetadataError(row,current):"초안 상태가 변경되었습니다. 다시 조회하세요.";
 }
 
+// Read-only catalog context. A private price or an imported shipment must
+// never inherit the quantity from a generic catalog entry.
+export function quickRevisionCatalog(db,row){
+  if(!row||row.cost_type||row.private_basis||row.balju_order||row.balju_line||row.balju_link||row.movement_id||
+    !Array.isArray(db.finance.privateItems)||db.finance.privateItems.some(p=>!p||p.party_id===row.party_id&&p.sku_id===row.sku_id))return "";
+  const ref=manualItemReference(db,row);
+  if(!ref||ref.warning||ref.qty==null)return "";
+  return ref.label+" · 표준수량 "+money(ref.qty)+(ref.unit||"")+" · 등록 단가 "+money(ref.price)+"원";
+}
+
 function editQuickDraft(db,api,row,done,column){
   const field=quickRevisionField(row,db.actor,column);
   if(!field||$("quickRevision"))return;
@@ -5614,6 +5624,7 @@ function editQuickDraft(db,api,row,done,column){
   // Never erase a previously entered tax when the catalog now says exempt.
   const fixedTax=exempt&&row.tax===0;
   const marks=quickRevisionMarks(row);
+  const catalog=trade&&quickRevisionCatalog(db,row);
   modal.id="quickRevision";
   modal.className="ledgerPicker";
   modal.setAttribute("aria-label","빠른전표 초안 수정");
@@ -5633,6 +5644,7 @@ function editQuickDraft(db,api,row,done,column){
         <button type="button" data-revision-description aria-haspopup="dialog">적요 찾기 (F12)</button></div>
       <button type="button" id="revisionNumber" data-revision-number aria-live="polite" tabindex="-1" hidden></button>
       <p data-change></p>
+      ${catalog?`<p data-revision-catalog data-internal-note>${esc(catalog)} · 참고용</p>`:""}
       ${trade?'<p data-revision-price-history data-internal-note hidden></p>':""}
       <p><span data-quick-payment aria-live="polite"></span>
         ${trade&&row.payment_plan?.book?'<button type="button" name="revisionBook" data-revision-book aria-keyshortcuts="F12" aria-haspopup="dialog">결제장부 찾기 (F12)</button>':""}
