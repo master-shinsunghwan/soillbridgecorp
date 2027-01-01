@@ -24910,12 +24910,18 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       qty.addEventListener("input",clearQuickTaxError);
       // Reviewing a keypad quantity must use the same verified calculation as Enter.
       // Keep the pre-edit snapshot so closing the preview still allows ÷ to undo.
-      async function applyQuantity(open){
-        if(writing||!qty.reportValidity())return;
+      async function applyQuantity(open,tab){
+        if(writing||!(tab?qty.validity.valid:qty.reportValidity()))return;
         const trip=returnSku;
         const f=form.elements,basis=terms.taxBasis;
         const result=op==="add"&&!copying&&!f.tax.disabled&&!f.tax.readOnly&&
           !taxFreeItems.has(sku.value)&&quickQuantityAmounts(f,basis);
+        // Leave native Tab alone unless the chosen VAT calculation needs verification.
+        if(tab){
+          if(!result||result.error||f.price.disabled||f.price.hidden||f.price.readOnly)return;
+          tab.preventDefault();
+          if(tab.repeat)return;
+        }
         if(result){
           if(result.error){
             quickTaxError=result.error;
@@ -24933,7 +24939,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
             qty:quantity,price:f.price.value,tax:f.tax.value},null,result.adjustment);
           form.oninput();
         }
-        if(!open)return focusSlipField(sku);
+        if(!open)return focusSlipField(tab?f.price:sku);
         open();
         const modal=$("manualPreview");
         if(!modal?.open)return;
@@ -24967,6 +24973,8 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       }
       const switchItemQuantity=e=>{
         if(!plainEntryKey(e,true))return;
+        if(e.key==="Tab"&&e.target===qty&&returnSku?.id===sku.value&&!sku.disabled)
+          return applyQuantity(null,e);
         if(e.key==="Enter"&&e.target===qty&&returnSku?.id===sku.value&&!sku.disabled){
           e.preventDefault();
           if(e.repeat)return;

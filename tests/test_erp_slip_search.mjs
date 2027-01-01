@@ -3801,6 +3801,9 @@ import {quickQuantityEdit,canUndoQuickQuantity,quickQuantityAmounts,staleQuantit
     Object.fromEntries(Object.entries({...fields,...change}).map(([k,value])=>[k,{value}])),{...basis,...patch});
   assert.deepEqual([calc().supply,calc().tax,calc().gross],[5922,588,6510]);
   assert.equal(calc({qty:"3"}).gross,9770);
+  // Return to the original quantity after a verified keypad edit.
+  const back=calc({qty:"1",tax:"588"},{qty:"2",tax:"588"});
+  assert.deepEqual([back.supply,back.tax,back.gross],[2961,299,3260]);
   for(const [mode,tax] of [["round",1485],["truncate",1475]]){
     const result=calc({price:"2959",qty:"5",tax:"300"},{price:"2959",tax:"300",calcMode:mode});
     assert.equal(result.tax,tax);
