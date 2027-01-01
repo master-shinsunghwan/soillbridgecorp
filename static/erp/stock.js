@@ -1080,7 +1080,7 @@ function readForecast(field){
   return valid?n:NaN;
 }
 
-function forecastEdit(lines,initial,filter){
+function forecastEdit(lines,initial,applied){
   const dialog=document.createElement("dialog"),fmt=n=>n.toLocaleString("ko-KR");
   dialog.id="forecastEdit";
   dialog.setAttribute("aria-labelledby","forecastEditTitle");
@@ -1110,12 +1110,13 @@ function forecastEdit(lines,initial,filter){
     const original=forecastQuantities(line.stock.actual,line.stock.safety,sales);
     restore.hidden=actual===line.stock.actual&&minimum===line.stock.safety;
     f.stock.disabled=inputs.some((field,i)=>field.value!==line.fields[i].value);
+    dialog.toggleAttribute("data-pending",f.stock.disabled);
     f.shortage.value=!result?"—":result.shortage<0?"여유 "+fmt(-result.shortage):fmt(result.shortage);
     f.expected.value=result?fmt(result.expected):"—";
     apply.disabled=!result;
     status.textContent=!result?"수량은 계산 가능한 범위의 0 이상 정수로 입력하세요.":
       "예측표에서만 계산합니다. 품목대장과 실제 재고는 변경하지 않습니다."+
-      (f.stock.disabled?" 다른 품목을 보려면 다시 불러오세요.":"");
+      (f.stock.disabled?" 인쇄하려면 예측표에 적용하거나 취소하세요. 다른 품목을 보려면 다시 불러오세요.":"");
     if(!restore.hidden){
       status.textContent+=" 조회 당시 현재고 "+fmt(line.stock.actual)+" · 최소구비 "+fmt(line.stock.safety)+".";
       if(original&&result){
@@ -1148,8 +1149,8 @@ function forecastEdit(lines,initial,filter){
     if(apply.disabled)return;
     inputs.forEach((field,i)=>line.fields[i].value=field.value);
     line.update();
-    filter();
     dialog.close();
+    applied(line);
   };
   dialog.onclose=()=>dialog.remove();
   document.body.append(dialog);
@@ -1205,7 +1206,13 @@ export function forecastDialog(records,asOf,esc){
     tbody.append(tr);
     const fields=[...tr.querySelectorAll("[data-key]")],include=tr.querySelector("[type=checkbox]");
     const line={tr,stock:r,name:name.toLowerCase(),include,fields,update};
-    tr.querySelector("[data-edit]").onclick=()=>forecastEdit(lines,line,filter);
+    tr.querySelector("[data-edit]").onclick=()=>forecastEdit(lines,line,edited=>{
+      filter();
+      if(edited.tr.hidden){
+        status.textContent+=" · "+edited.stock.code+" 수정 완료. 검색 조건이나 보기 범위를 벗어나 목록에서 숨겼습니다.";
+        search.focus();
+      }else edited.tr.querySelector("[data-edit]").focus();
+    });
     function update(){
       const values=fields.map(field=>{
         const n=readForecast(field);
@@ -1290,14 +1297,18 @@ export function forecastDialog(records,asOf,esc){
   function preparePrint(){
     if(!modal.open)return;
     filter();
-    criteria.textContent=[scope.selectedOptions[0].text,order.selectedOptions[0].text,
+    const pending=!!document.querySelector("#forecastEdit[open][data-pending]");
+    status.hidden=pending;
+    criteria.textContent=pending?"예상발주품목 수정 중입니다. 예측표에 적용하거나 취소한 뒤 다시 인쇄하세요.":
+      [scope.selectedOptions[0].text,order.selectedOptions[0].text,
       search.value.trim()&&"검색 "+search.value.trim(),...criteriaLabels,print.disabled&&"출력 가능한 목록이 없습니다."]
       .filter(Boolean).join(" · ");
     criteria.hidden=false;
-    if(print.disabled)sheet.style.display="none";
+    if(pending||print.disabled)sheet.style.display="none";
   }
   function finishPrint(){
     criteria.hidden=true;
+    status.hidden=false;
     sheet.style.removeProperty("display");
   }
   window.addEventListener("beforeprint",preparePrint);
