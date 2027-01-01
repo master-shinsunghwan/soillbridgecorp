@@ -23381,7 +23381,8 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       }else remaining.innerHTML=amountHTML(r.remaining,true);
       $("moneySubmit").disabled=!!message;
       form.querySelector("[data-settlement-available]").hidden=!!message;
-      syncSettlement();
+      // Revalidate retained input too, so the old balance cannot survive as a range error.
+      form.oninput();
     }
     const reselect=selection&&connected?$("reselectOriginal"):null;
     if(reselect&&op==="settle")settlementBlocks.set(reselect,blockSettlement);
@@ -23627,11 +23628,12 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         (f.book.closest(".entryBook")||f.book.closest("label")).after(comparison);
       }
       const available=form.querySelector("[data-settlement-available]");
-      const selectedLimit=()=>f.date.value&&f.date.validity.valid?limitForDay(f.date.value):null;
+      const selectedLimit=()=>!settlementBlock&&f.date.value&&f.date.validity.valid?limitForDay(f.date.value):null;
       const preview=limit=>settlementInputPreview(r,settlementPlan,f.price.value,limit);
       syncSettlement=()=>{
         const limit=selectedLimit();
-        f.price.max=limit===null?"":String(limit);
+        if(limit===null)f.price.removeAttribute("max");
+        else f.price.max=String(limit);
         available.hidden=!!settlementBlock||limit===null;
         available.innerHTML=available.hidden?"":originalMoneyHTML(availableSettlement(initial,limit,r.draft));
         if(comparison){
