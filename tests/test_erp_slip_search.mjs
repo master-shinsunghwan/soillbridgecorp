@@ -397,6 +397,9 @@ import {returnOutstandingPreview,returnSourceLabel,returnReleasePreview,returnPe
   const other={...draft,id:"o",state:"posted",quantity:1};
   assert.match(returnReleasePreview(sale,draft,"discard",[draft,other]),/원전표 잔여 2 → 5/);
   assert.match(returnReleasePreview(sale,other,"reverse",[draft,other]),/원전표 잔여 2 → 3/);
+  const catalog={finance:{products:[{id:"lid",unit:"개"},{id:"pan",unit:"세트"}]}};
+  assert.match(returnReleasePreview(sale,other,"reverse",[draft,other],catalog),/원전표 잔여 2세트 → 3세트/);
+  assert.match(returnReleasePreview(sale,draft,"discard",[draft,other],catalog),/원전표 잔여 2세트 → 5세트/);
   const partial={...draft,tax:101};
   const original={...sale,tax:300,remaining:2200};
   const rows=[partial,{...other,tax:49},{...other,id:"void",reversal_id:"x",tax:50}];

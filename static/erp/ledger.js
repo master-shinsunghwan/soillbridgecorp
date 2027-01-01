@@ -1228,6 +1228,8 @@ export function returnReleasePreview(original,row,op,entries,snapshot){
   const used=returnAllocations(active).get(original.id);
   const before=original.quantity-used.quantity,after=before+row.quantity;
   if(before<0)return "";
+  const unit=original.sku_id&&snapshot?.finance?.products?.find(p=>p.id===original.sku_id)?.unit||"";
+  const quantity=n=>money(n)+unit;
   let text=(op==="discard"?"초안 폐기":"전표 취소")+" 후 예상 · ";
   if(original.cost_type){
     // Shipping and fees are single charges. A released charge restores its
@@ -1236,7 +1238,7 @@ export function returnReleasePreview(original,row,op,entries,snapshot){
     if(!charge||row.quantity!==1||original.price!==row.price||original.tax!==row.tax||
         row.sku_id||row.movement_id||row.manual_stock_id||!validQuickLine(row))return "";
     text+=charge+" 감액 가능액 0원 → "+money(original.gross)+"원 · 상품 수량 변동 없음";
-  }else text+="원전표 잔여 "+money(before)+" → "+money(after);
+  }else text+="원전표 잔여 "+quantity(before)+" → "+quantity(after);
   const otherTax=used.tax-row.tax;
   if(!original.cost_type&&[original.tax,row.tax,otherTax].every(n=>Number.isSafeInteger(n)&&n>=0)){
     const taxLeft=original.tax-otherTax;
@@ -1255,7 +1257,7 @@ export function returnReleasePreview(original,row,op,entries,snapshot){
     // already been verified above, so its current free quantity is zero.
     const free=index.available(original.movement_id);
     const selected=index.choices(original.movement_id,row.movement_id)[0]?.free??0;
-    const change=n=>money(Math.min(before,n))+" → "+money(Math.min(after,n+row.quantity));
+    const change=n=>quantity(Math.min(before,n))+" → "+quantity(Math.min(after,n+row.quantity));
     text+=" · 회수분 중 반입 가능 "+change(free)+" · 해당 회수 건 "+change(selected)+" · 물류 재고 변동 없음";
   }
   return text;
