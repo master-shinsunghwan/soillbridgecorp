@@ -14489,6 +14489,15 @@ assert.equal(copyBlockReason(posted,false),"");
   assert.match(check({},{permissions:["erp_finance_view"]}),/권한/);
   console.log("PASS direct and favorite copies validate the current actor, source, linked order and exact party before copying");
 }
+import {copyServerDay} from "../static/erp/ledger.js";
+{
+  assert.equal(copyServerDay("2026-12-31T14:59:59Z"),"2026-12-31");
+  assert.equal(copyServerDay("2026-12-31T15:00:00Z"),"2027-01-01");
+  assert.equal(copyServerDay("2027-01-01T00:00:00+09:00"),"2027-01-01");
+  for(const stamp of [null,"2026-02-30T01:00:00Z","2026-01-01T12:00:00","invalid"])
+    assert.equal(copyServerDay(stamp),"");
+  console.log("PASS selected copy uses server time at the Korean day boundary");
+}
 import {copyClosingConflict,copyReviewError,copyLineHTML} from "../static/erp/ledger.js";
 {
   const row={id:"trade",kind:"sale",sku_id:"pan",trade_date:"2026-12-21",party_id:"s",state:"posted",

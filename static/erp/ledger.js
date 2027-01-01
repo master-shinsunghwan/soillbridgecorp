@@ -12832,6 +12832,12 @@ export function copyLineHTML(row,product){
   return detail+'<span class="copyGross">'+esc(label)+"　"+amountHTML(sign*BigInt(row.gross),true)+"</span>";
 }
 
+export function copyServerDay(asOf){
+  if(!validLedgerTimestamp(asOf))return "";
+  const day=historyTime(asOf).slice(0,10);
+  return tradeWeekday(day)?day:"";
+}
+
 export function copySelectedSlips(db,rows,api,refresh,navigate){
   if(!db.permissions.includes("erp_finance_write")||!rows.length||document.querySelector("dialog[open]"))return;
   const request=requestKey();
@@ -12852,9 +12858,11 @@ export function copySelectedSlips(db,rows,api,refresh,navigate){
   modal.id="copySelected";
   modal.className="ledgerPicker";
   modal.setAttribute("aria-labelledby","copyTitle");
+  const initialDay=copyServerDay(db.asOf);
+  let dateChosen=false;
   modal.innerHTML=`<form>
     <h2 id="copyTitle">선택 전표 복사 · ${rows.length}건</h2>
-    <div class="pickerFields"><label>복사 일자<input type="date" name="date" value="${kstDate()}" max="${kstDate()}" required></label></div>
+    <div class="pickerFields"><label>복사 일자<input type="date" name="date" value="${initialDay}" max="${initialDay}" required></label></div>
     <p>거래처원장 ${tradeCount}건　·　입출금 장부 ${cashCount}건</p>
     <div class="pickerList">
     ${totals.length?`<small data-copy-totals><strong>선택 원본 합계</strong><br>${totals.map(text=>highlightWon(esc(text))).join("<br>")}</small>`:""}
@@ -12949,6 +12957,11 @@ export function copySelectedSlips(db,rows,api,refresh,navigate){
       if(priceAccessError(db,fresh)||
          !Array.isArray(fresh.finance?.entries)||!Array.isArray(fresh.finance.books))
         throw Error("복사 권한과 장부 자료를 다시 확인하세요.");
+      const today=copyServerDay(fresh.asOf);
+      if(!today)throw Error("서버 기준일을 확인하지 못했습니다. 복사 조건을 다시 확인하세요.");
+      date.max=today;
+      // A recheck across midnight must not change the date already reviewed.
+      if(!dateChosen)date.value=today;
       if(!validClosingPeriods(fresh.finance.closedPeriods))
         throw Error("정산 마감 기간을 확인하지 못했습니다. 복사 조건을 다시 확인하세요.");
       const entries=uniqueRowsById(fresh.finance.entries);
@@ -12968,6 +12981,7 @@ export function copySelectedSlips(db,rows,api,refresh,navigate){
       snapshot=fresh;
       linked=linkedEntriesBySku(fresh.finance.entries);
       opening=openingDay(fresh.finance.books);
+      dateChosen=true;
       verified=true;
     }catch(error){
       if(modal.open)status.textContent=error.message;
@@ -13036,7 +13050,7 @@ export function copySelectedSlips(db,rows,api,refresh,navigate){
     ].filter(Boolean).join(" ");
     checkSettlements();
   }
-  date.oninput=previewDate;
+  date.oninput=()=>{dateChosen=true;previewDate();};
   // checkSources disables the focused submit button synchronously on open.
   // Its focus is restored only when the date and source checks pass.
   cancel.onclick=()=>modal.close();
