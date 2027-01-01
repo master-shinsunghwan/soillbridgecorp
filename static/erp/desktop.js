@@ -5949,8 +5949,11 @@ export function findLedgerRow(options,scope,type,actor,choose,db=null,field=null
       retry.textContent="이전 검색어·조건 복원";
       if(!found.length)status.textContent="현재 조건에 맞는 품목이 없습니다.";
       status.textContent+=" · 이번 창에서만 변경";
+    }else if(found.length){
+      if(found.length===options.length)return;
+      retry.dataset.retryItems="list";
+      retry.textContent="전체 품목 보기 ("+fmt(options.length)+"건)";
     }else{
-      if(found.length)return;
       const filtered=tradedOnly||stockFilter?.checked||availableFilter?.checked;
       const alternative=itemPickerRetry(options,input.value,mode.value,filtered);
       if(!alternative){status.textContent="조회 가능한 품목이 없습니다.";return;}
