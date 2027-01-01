@@ -2789,7 +2789,7 @@ def read(db):
                           ,CASE WHEN amount>0 THEN note END AS note
                           FROM erp.collection_plan ORDER BY entry_id,revision DESC""").fetchall()
     closed = db.execute('''SELECT party, side, first_day AS "start", last_day AS "end" FROM ('''
-                        + ACTIVE_CLOSINGS + ") AS periods").fetchall()
+                        + ACTIVE_CLOSINGS + ") AS periods ORDER BY party,side,first_day,last_day").fetchall()
     return {"books": books, "entries": entries, "activity": activity, "products": products, "terms": terms, "plans": plans,
             "closedPeriods": closed,
             "revisions": revisions, "privateItems": private_items, "privateBooks": private_settings,

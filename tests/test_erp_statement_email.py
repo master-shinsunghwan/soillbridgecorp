@@ -20,6 +20,7 @@ class StatementEmailTests(unittest.TestCase):
             page.route("**/*", lambda route: route.abort())
             page.route("https://erp.test/", lambda r: r.fulfill(content_type="text/html", body="<title>ERP</title>"))
             page.route("https://erp.test/documents.js", lambda r: r.fulfill(path=module, content_type="text/javascript"))
+            page.route("https://erp.test/amounts.js", lambda r: r.fulfill(path=module.with_name("amounts.js"), content_type="text/javascript"))
             page.goto("https://erp.test/")
             page.evaluate("""async () => {
               const {emailReview} = await import("/documents.js");
@@ -49,6 +50,19 @@ class StatementEmailTests(unittest.TestCase):
             load.click()
             page.evaluate("finish()")
             expect(recipient).to_have_value("buyer@example.test")
+            for width in (1280,360):
+                page.set_viewport_size({"width":width,"height":800})
+                page.evaluate("""async () => {
+                  const {sheet}=await import("/documents.js");
+                  document.body.replaceChildren();
+                  sheet(document.body,{kind:"sales",name:"가상",start:"2026-01-01",end:"2026-01-01",
+                    lines:[{day:"2026-01-01",ref:"001",label:"반품",item:"컵",qty:-1,
+                      price:3200,amount:-3200,tax:0}],total:"-3200",tax:"0"});
+                }""")
+                expect(page.locator("td[data-amount]")).to_have_count(4)
+                expect(page.locator("td[data-amount=negative]")).to_have_count(2)
+                expect(page.locator("td[data-amount=zero]")).to_have_text("0")
+                expect(page.locator(".docTotal b[data-amount=negative]")).to_have_text("-3,200원")
             browser.close()
 
 

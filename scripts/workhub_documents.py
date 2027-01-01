@@ -194,6 +194,11 @@ def render_pdf(doc):
         navy=(0.07,0.18,0.31)
         teal=(0,0.40,0.37)
         muted=(0.28,0.37,0.47)
+        def amount_color(value):
+            if value < 0:
+                return (0.62,0.10,0.12)
+            return navy if value else (0.38,0.40,0.42)
+
         pale=(0.93,0.96,0.98)
         white=(1,1,1)
         sale=doc["kind"]=="sales"
@@ -265,7 +270,7 @@ def render_pdf(doc):
                     for j,s in enumerate(strings):
                         put(xs[i]+5,y+15+j*11,s,8,muted if j and not i else navy,xs[i+1]-xs[i]-10)
                 for i,value in enumerate(amounts,len(cols)):
-                    put(xs[i+1]-5,y+16,f"{value:,}",9,navy,xs[i+1]-xs[i]-10,True,regular)
+                    put(xs[i+1]-5,y+16,f"{value:,}",9,amount_color(value),xs[i+1]-xs[i]-10,True,regular)
                 y+=h
             box(32,y,531,1,pale)
             if page_no==len(pages):
@@ -280,7 +285,14 @@ def render_pdf(doc):
                 summary_y=y+16
                 box(32,summary_y,531,45,(0.89,0.97,0.95))
                 put(43,summary_y+28,note,10,teal,285)
-                put(552,summary_y+29,f"{label}   {total:,}원",14,teal,212,True)
+                digits=f"{total:,}"
+                width=font.text_length(label+"원",fontsize=1)+bold.text_length(digits,fontsize=1)
+                size=min(14,(212-8)/width)
+                color=amount_color(total)
+                x=552-font.text_length("원",fontsize=size)
+                put(x-bold.text_length(digits,fontsize=size)-8,summary_y+29,label,size,teal,right=True)
+                put(x,summary_y+29,digits,size,color,right=True,face=bold)
+                put(552,summary_y+29,"원",size,color,right=True)
                 for i,line in enumerate(wrap(doc.get("note",""),525,10)):
                     put(32,summary_y+68+i*14,line,10)
             put(32,787,"기간 중 확정 매출과 반품, 취소 내역을 반영했습니다. 수금은 제외됩니다." if sale else

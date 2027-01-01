@@ -1,3 +1,5 @@
+import {markAmount} from "./amounts.js";
+
 const el=id=>document.getElementById(id);
 const won=value=>BigInt(value).toLocaleString("ko-KR")+"원";
 const kst=value=>new Date(Date.parse(value)+32400000).toISOString().slice(0,16).replace("T"," ");
@@ -92,7 +94,7 @@ export function message(doc,channel){
     (channel==="email"?"\n\n감사합니다.\n소일브릿지 드림":"");
 }
 
-function sheet(parent,doc,version){
+export function sheet(parent,doc,version){
   const sale=doc.kind==="sales";
   const paper=add(parent,"article");
   add(paper,"strong","SOILBRIDGE");
@@ -114,11 +116,18 @@ function sheet(parent,doc,version){
       [line.day,line.ref,line.due,line.label,line.gross,line.applied,line.amount];
     row.forEach((value,i)=>{
       const numeric=typeof value==="number";
-      add(tr,"td",numeric?value.toLocaleString("ko-KR"):value,numeric?"num":"").dataset.label=headers[i];
+      const cell=add(tr,"td",numeric?value.toLocaleString("ko-KR"):value,numeric?"num":"");
+      cell.dataset.label=headers[i];
+      if(numeric&&i>=4)markAmount(cell,value);
     });
   }
-  add(paper,"p",sale?"공급가액 "+won(BigInt(doc.total)-BigInt(doc.tax))+"　세액 "+won(doc.tax)+"　합계 "+won(doc.total):
-    "기한 경과 "+won(doc.late)+"　미수금 합계 "+won(doc.total),"docTotal");
+  const summary=add(paper,"p","","docTotal");
+  const figures=sale?[["공급가액",BigInt(doc.total)-BigInt(doc.tax)],["세액",doc.tax],["합계",doc.total]]:
+    [["기한 경과",doc.late],["미수금 합계",doc.total]];
+  figures.forEach(([title,value],index)=>{
+    summary.append((index?"　":"")+title+" ");
+    markAmount(add(summary,index===figures.length-1?"b":"span",won(value)),value);
+  });
   if(doc.note)add(paper,"p",doc.note);
   add(paper,"small",sale?"확정 매출·반품·취소 기준 · 수금 제외 · 품목 없는 매출은 수기 매출로 표기":"확정 수금·반품 반영 · 결제일 미설정 건도 포함");
   return paper;

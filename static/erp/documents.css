@@ -46,5 +46,5 @@
  #docsBody td:nth-child(2),#docsBody td:nth-child(3){min-width:0}
  #docsBody .baljuScroll{max-height:43dvh}
  #docsBody .docActions button{flex:1}
- #docsBody .docTotal{text-align:left}
+ #docsBody .docTotal{text-align:right}
 }

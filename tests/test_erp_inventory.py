@@ -3903,6 +3903,40 @@ class Inventory(unittest.TestCase):
                 self.assertIn("132,000",pdf[0].get_text())
                 self.assertIn("거래명세서",pdf[0].get_text())
 
+    def test_statement_print_order_privacy_and_amounts(self):
+        import pymupdf
+        from workhub_documents import render_pdf
+        self.write("sku", code=self.code+"C", name="컵", unit="개", warehouse="본창고", safety=0)
+        skus = {p["code"]: str(p["id"]) for p in self.ledger_state()["products"]}
+        private = "S-001 단가 재확인 발주모아 연결"
+        item = dict(sku=skus[self.code.upper()], qty=1, price=2000, tax=0, memo=private)
+        header = self.entry("sale", False, sku=skus[self.code.upper()+"C"], qty=2, price=500,
+                            tax=100, memo=private, oneVoucher=True, extraItems=[item])
+        lines = sorted((e for e in self.ledger_state()["entries"] if e["manual_group"]==header),
+                       key=lambda e:e["serial"])
+        self.write("post", manualGroup=header, manualLines=[dict(id=str(e["id"])) for e in lines],
+                   manualTotal=3100)
+        self.entry("sale_return", target=str(lines[0]["id"]), qty=1, price=500, tax=50)
+        query = {"from":"2026-02-01","to":"2026-02-01","kind":"sales","party":self.part}
+        doc = self.document_list(query)["documents"][0]
+        self.assertEqual([r["amount"] for r in doc["lines"]], [1100,2000,-550])
+        self.assertTrue(doc["lines"][0]["item"].startswith("컵"))
+        with pymupdf.open(stream=render_pdf(doc),filetype="pdf") as pdf:
+            page = pdf[0]
+            for token in ("S-001","재확인","발주모아","연결"):
+                self.assertNotIn(token, page.get_text())
+            spans = [s for b in page.get_text("dict")["blocks"] for line in b.get("lines",[])
+                     for s in line["spans"]]
+            def cell(value):
+                return next(s for s in spans if s["text"].strip()==value)
+            first, second, credit = map(cell, ("1,100","2,000","-550"))
+            self.assertLess(first["bbox"][1],second["bbox"][1])
+            self.assertLess(second["bbox"][1],credit["bbox"][1])
+            self.assertAlmostEqual(first["bbox"][2],credit["bbox"][2],delta=0.5)
+            self.assertEqual(len({first["color"],credit["color"],cell("0")["color"]}),3)
+            self.assertIn("Bold",cell("2,550")["font"])
+        self.quantity(100,0,0,100)
+
     def test_separate_party_pdfs(self):
         from workhub_documents import read, export, due
         from datetime import date
