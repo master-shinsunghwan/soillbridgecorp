@@ -965,9 +965,7 @@ export function returnReferenceLookup(entries,activity){
     if(!row?.target_id||!row.sku_id||row.state!=="posted"||row.cost_type)return;
     const source=entries.get(row.target_id);
     if(!source?.balju_order||!source.balju_line||source.state!=="posted"||source.cost_type||
-        source.id!==row.target_id||!linkedReturnLine(row,source)||
-        (row.balju_order&&row.balju_order!==source.balju_order)||
-        (row.balju_line&&row.balju_line!==source.balju_line))return;
+        source.id!==row.target_id||!linkedReturnLine(row,source))return;
     posted??=new Set(activity.filter(e=>e.factor===1).map(e=>e.id));
     if(posted.has(source.id))return source;
   };
@@ -1315,7 +1313,9 @@ function standaloneLine(row){
 function linkedReturnLine(row,source,freight,charge){
   if(!source?.reference||!["sale","purchase"].includes(source.kind)||row.kind!==source.kind+"_return"||
       !row.party_id||source.party_id!==row.party_id)return false;
-  if(row.sku_id)return row.sku_id===source.sku_id;
+  if(row.sku_id)return row.sku_id===source.sku_id&&!row.cost_type&&!source.cost_type&&
+    (!row.balju_order||row.balju_order===source.balju_order)&&
+    (!row.balju_line||row.balju_line===source.balju_line);
   if(row.state!=="posted"||source.state!=="posted"||!source.id||row.target_id!==source.id||
       !standaloneLine(row)||row.cost_type)return false;
   if(source.cost_type)return !!charge&&(freight?.state==="posted"||standaloneLine(source));
@@ -1908,9 +1908,7 @@ export function historyOriginalId(row,entries){
   if(["sale","purchase"].includes(row.kind))return row.id;
   if(!row.target_id||!["sale_return","purchase_return"].includes(row.kind))return;
   const source=entries.get(row.target_id);
-  if(source?.id===row.target_id&&linkedReturnLine(row,source)&&
-      (!row.balju_order||row.balju_order===source.balju_order)&&
-      (!row.balju_line||row.balju_line===source.balju_line))return source.id;
+  if(source?.id===row.target_id&&linkedReturnLine(row,source))return source.id;
 }
 
 // The history filter is tied to one original item row. Other rows can share
@@ -1923,7 +1921,7 @@ export function returnHistoryScope(entries,id,party,side,product,recoveryInfo){
       source.party_id!==party||source.sku_id!==product.id||!source.reference||!validAmounts(source))return;
   const returns=entries.filter(r=>r.target_id===id&&["sale_return","purchase_return"].includes(r.kind)&&
     !r.reversal_id&&["posted","draft"].includes(r.state));
-  if(returns.some(r=>!r.id||r.kind!==side+"_return"||r.party_id!==party||r.sku_id!==product.id||!validAmounts(r)))return;
+  if(returns.some(r=>!r.id||!r.sku_id||!linkedReturnLine(r,source)||!validAmounts(r)))return;
   const ids=new Set([id,...returns.map(row=>row.id)]);
   if(ids.size!==returns.length+1||entries.filter(row=>ids.has(row.id)).length!==ids.size)return;
   const {quantity,pending,tax}=returnAllocations(returns).get(id)||{quantity:0,pending:0,tax:0};

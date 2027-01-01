@@ -13892,6 +13892,19 @@ import {returnHistoryRecovery} from "../static/erp/ledger.js";
     activity.push({id:"cancel",factor:-1,effective_on:"2026-12-23"});
     const rows=slipIndex({...finance,entries,activity});
     assert.deepEqual(findSlips(rows,query).map(r=>r.id).sort(),["cancel","cancel","rt","s"]);
+    const linked={...source,balju_order:"SO",balju_line:"2"};
+    const direct={...ret,balju_order:"SO",balju_line:"2"};
+    assert.deepEqual(returnHistoryScope([linked,direct],"s","A",side,finance.products[0]),
+      returnHistoryScope([linked,ret],"s","A",side,finance.products[0]));
+    for(const mismatch of [{balju_order:"SO-2"},{balju_line:"20"},{cost_type:"shipping"}]){
+      for(const state of ["posted","draft"])
+        assert.equal(returnHistoryScope([linked,{...direct,...mismatch,state}],"s","A",side,finance.products[0]),undefined);
+      const broken=entries.map(r=>r.id==="s"?linked:r.id==="cancel"?{...r,...mismatch}:r);
+      const scoped=returnHistoryScope(broken,"s","A",side,finance.products[0]);
+      assert.deepEqual(scoped,scope);
+      const result=findSlips(slipIndex({...finance,entries:broken,activity}),{...query,returnOrigin:scoped});
+      assert.deepEqual(result.map(r=>r.id).sort(),["rt","s"]);
+    }
     assert.deepEqual(findSlips(rows,{...query,from:"2026-12-21"}).map(r=>r.factor),[-1]);
     assert.equal(findSlips(rows,{...query,baljuLine:"3",includeReturns:true}).length,0);
     assert.equal(findSlips(rows,{...query,voucherParty:{id:"B",side}}).length,0);
