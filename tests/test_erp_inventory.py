@@ -2064,6 +2064,38 @@ class Inventory(unittest.TestCase):
         self.assertEqual(len([e for e in self.ledger_state()["entries"] if str(e["party_id"])==self.part]), 1)
         self.quantity(100,0,0,100)
 
+    def test_mixed_unit_return_last_line_and_reversal(self):
+        self.write("sku", code=self.code+"C", name="컵", unit="세트", warehouse="본창고", safety=0)
+        skus = {p["code"]: str(p["id"]) for p in self.ledger_state()["products"]}
+        pan, cup = skus[self.code.upper()], skus[self.code.upper()+"C"]
+        for kind in ("sale", "purchase"):
+            with self.subTest(kind=kind):
+                group = self.entry(kind, False, sku=pan, qty=10, price=1000, tax=1000, oneVoucher=True,
+                                   extraItems=[dict(sku=cup, qty=3, price=987, tax=299, memo="컵")])
+
+                def lines():
+                    return sorted((e for e in self.ledger_state()["entries"] if e["manual_group"] == group),
+                                  key=lambda e: e["serial"])
+
+                ids = [str(e["id"]) for e in lines()]
+                self.write("post", manualGroup=group, manualLines=[dict(id=k) for k in ids], manualTotal=14260)
+                credit = kind+"_return"
+                self.entry(credit, target=ids[1], qty=1, price=987, tax=100)
+                last = dict(target=ids[1], qty=2, price=987, tax=199)
+                draft = self.entry(credit, False, **last)
+                self.assertEqual([e["remaining"] for e in lines()], [11000, 2173])
+                request = str(uuid4())
+                self.write("post", entry=draft, request=request)
+                self.assertTrue(self.write("post", entry=draft, request=request)["duplicate"])
+                self.assertEqual([e["remaining"] for e in lines()], [11000, 0])
+                with self.assertRaises(erp.Invalid):
+                    self.entry(credit, False, **last)
+                self.write("reverse", entry=draft, date="2026-02-02", reason="마지막 반품 취소")
+                self.assertEqual([e["remaining"] for e in lines()], [11000, 2173])
+                self.entry(credit, date="2026-02-02", **last)
+                self.assertEqual([e["remaining"] for e in lines()], [11000, 0])
+        self.quantity(100,0,0,100)
+
     def test_manual_group_all_or_none(self):
         sku = str(next(p["id"] for p in self.ledger_state()["products"] if p["code"] == self.code.upper()))
         other = self.write("sku", skuMode="warehouse", sourceStock=self.stock, oldSafety=0,
