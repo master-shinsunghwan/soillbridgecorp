@@ -13742,6 +13742,19 @@ const data=slipIndex(finance);
   assert.deepEqual(slipIndex({...finance,entries:[],activity:[]},new Map()),[]);
   console.log("PASS indexed slip search accepts a reversed return and detects incomplete ledger inputs");
 }
+import {ledgerClosingNote} from "../static/erp/ledger.js";
+{
+  const periods=[{party:"P1",side:"purchase",start:"2026-12-30",end:"2026-12-31"}];
+  const r={kind:"purchase",party_id:"P1",state:"posted",factor:1,trade_date:"2026-12-30",
+    source_shipped:"2026-12-26",effective_on:"2026-12-30",balju_order:"SO-2",cost_type:"shipping"};
+  assert.match(ledgerClosingNote(periods,r),/^거래일 2026-12-30 · 매입 정산 마감/);
+  assert.equal(ledgerClosingNote(periods,{...r,effective_on:"2027-01-01",factor:-1}),"");
+  assert.match(ledgerClosingNote(periods,{...r,kind:"purchase_return",effective_on:"2026-12-31",factor:-1}),/^취소일 2026-12-31/);
+  assert.match(ledgerClosingNote(periods,{...r,state:"draft",factor:null,effective_on:null}),/^초안 거래일 2026-12-30/);
+  assert.equal(ledgerClosingNote(periods,{...r,state:"draft",trade_date:"2027-01-01"}),"");
+  assert.equal(ledgerClosingNote(periods,{...r,party_id:"P2"}),"");
+  console.log("PASS ledger settlement period follows draft, posted and canceled trade dates");
+}
 import {journalClosingNote} from "../static/erp/desktop.js";
 {
   const p={party:"A",side:"sale",start:"2026-12-28",end:"2026-12-31"};

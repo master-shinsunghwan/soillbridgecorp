@@ -1,5 +1,5 @@
 import {amountHTML,amountTone,highlightWon,markAmount,entryAmountIssue,roundItemGross,guardNumberWheel} from "./amounts.js";
-import {tradeSearchNames,returnCharge,ledgerReportCharge,chargeCreditIssue,creditOriginLabel,linkedCreditCharge} from "./desktop.js";
+import {journalClosingNote,tradeSearchNames,returnCharge,ledgerReportCharge,chargeCreditIssue,creditOriginLabel,linkedCreditCharge} from "./desktop.js";
 export {roundItemGross};
 import {historyOriginalId,bookingAdjustment,bookingReviewAmount,dispatchFreightIndex,dispatchParcels,slipOrigin,ledgerVoucherCount,journalPartialNote,tradeTone,tradeAttribute,tradeLabel,slipPeriodError,cashOpeningHint,reportBookClass,alignLedgerSelection,ledgerSelectionTop,ledgerSearchStep,ledgerReferenceIndex,ledgerLineLookup,originalLookup,journalMovementLine,movementLineLookup} from "./desktop.js";
 export {bookingAdjustment,ledgerVoucherCount,ledgerSearchStep,ledgerReferenceIndex,ledgerLineLookup};
@@ -9620,6 +9620,13 @@ export function manualDraftResult(snapshot,data,result){
 }
 
 // Activity already includes signed reversals. Search filters only affect the list.
+export function ledgerClosingNote(periods,row){
+  if(row?.state!=="draft")return journalClosingNote(periods,row);
+  // A draft has no activity yet. Check its own proposed date, not the source shipment.
+  const note=journalClosingNote(periods,{...row,effective_on:row.trade_date,factor:1});
+  return note?"초안 "+note:"";
+}
+
 export function partyRowEffect(row){
   return row.party_id?rowBalanceEffect(row,[["ar","미수","ar_balance"],["ap","미지급","ap_balance"]]):"";
 }
@@ -21090,6 +21097,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     const charge=chargeName(r),creditLabel=creditOriginLabel(r,entries);
     const review=settlementPlanReview(r,originalTrade);
     const priorPrice=previousPrice(r);
+    const closingNote=!isCash()&&ledgerClosingNote(db.finance.closedPeriods,r);
     const lines=[
       ["통장 거래번호",r.bank_ref],
       ["입력 시 결제 예정",planLabel(r)],
@@ -21247,6 +21255,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       ${manualSiblings(group,catalog,changes,posted)}
       ${privateNotice?'<p class="baljuWarning" data-private-change>'+esc(privateNotice)+'</p>':""}
       ${postedNotice?'<p class="priceNote" data-posted-private>'+esc(postedNotice)+'</p>':""}
+      ${closingNote?'<p class="priceNote" data-ledger-closing data-internal-note>'+esc(closingNote)+'</p>':""}
       ${returnProgress(r,returned.get(r.id),product?.unit,entries)}
       ${settlement.length>1?`<label class="allocationPick">품목별 결제
         <select data-allocation>${opts(settlement.map(e=>[e.id,allocationLabel(e,entries,products,r.factor)]),r.id)}</select></label>`:""}
