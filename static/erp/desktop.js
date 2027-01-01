@@ -5928,10 +5928,33 @@ export function findLedgerRow(options,scope,type,actor,choose,db=null,field=null
     addItem.onclick=()=>{
       const {code,existing}=candidate();
       if(addItem.hidden||existing)return;
-      registerItem(code,id=>{
+      registerItem(code,(savedCode,snapshot,apply)=>{
         if(!modal.open)return;
-        if(id)select(id);
-        else modal.querySelector("[role=status]").textContent="품목 등록 완료 · 거래에 적용하려면 장부를 다시 조회하세요.";
+        const id=apply(snapshot);
+        if(id)return select(id);
+        // Registration has committed. This action must never repeat that write.
+        const status=modal.querySelector("[role=status]");
+        status.textContent="품목 등록 완료 · 다시 조회해 등록한 품목을 확인하세요.";
+        addItem.removeAttribute("aria-haspopup");
+        delete addItem.dataset.registerItem;
+        addItem.dataset.reloadRegistration=savedCode;
+        addItem.textContent=savedCode+" 다시 조회 후 선택";
+        addItem.onclick=async()=>{
+          if(addItem.disabled||!modal.open)return;
+          addItem.disabled=true;
+          const query=input.value;
+          status.textContent="등록한 품목을 확인하고 있습니다.";
+          let fresh;
+          try{fresh=await openingApi();}catch{}
+          if(!modal.open)return;
+          addItem.disabled=false;
+          if(input.value!==query||!modal.matches(":modal")||document.querySelector("#slipSearch[open]"))return;
+          const verified=apply(fresh);
+          if(verified)return select(verified);
+          status.textContent="등록한 품목과 창고를 확인하지 못했습니다. 다시 조회하세요.";
+          addItem.focus();
+        };
+        addItem.focus();
       });
     };
   }
@@ -5973,7 +5996,7 @@ export function findLedgerRow(options,scope,type,actor,choose,db=null,field=null
     delete retry.dataset.existingCode;
     const entry=addItem&&!found.length?candidate():null;
     const existing=entry?.existing?entry.code:"";
-    if(addItem)addItem.hidden=found.length>0||!input.value.trim()||!!existing;
+    if(addItem&&!addItem.dataset.reloadRegistration)addItem.hidden=found.length>0||!input.value.trim()||!!existing;
     if(selectedOnly)return;
     const status=modal.querySelector("[role=status]");
     if(previousSearch){

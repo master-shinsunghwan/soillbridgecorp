@@ -25229,27 +25229,31 @@ export function ledgerUI({refresh,api,navigate,openPickerItem,openParty,showJour
       const traded=tradedProductScope(historyDb.finance,f.kind.value,f.party.value);
       const registerItem=quickDay&&op==="add"&&!f.sku.value&&!source&&!shipment&&openPickerItem&&canWrite()&&
         db.permissions.includes("erp_manage")&&db.permissions.includes("erp_view")?
-        (code,done)=>openPickerItem(code,(data,result,fresh)=>{
-          if(!dialog.open||!f.sku.isConnected||f.sku.value||f.sku.disabled||
-             fresh?.actor!==db.actor||!fresh?.finance||String(fresh.permissions)!==String(db.permissions))return done();
-          const key=data.code.trim().toUpperCase();
-          const matches=fresh.finance.products.filter(p=>p.code===key);
-          const warehouses=fresh.stock.filter(s=>s.code===key);
-          const [p]=matches,[s]=warehouses;
-          if(matches.length!==1||warehouses.length!==1||p.id!==result.sku||s.id!==result.stock||
-             p.name!==data.name.trim()||p.unit!==data.unit.trim()||s.warehouse!==data.warehouse.trim()||
-             fresh.itemProfiles?.some(row=>row.code===key)||products.has(p.id))return done();
-          // Merge only the newly verified SKU. Existing price, order and tax bases stay frozen.
-          const snapshots=new Set([db,historyDb,stockData]);
-          for(const source of snapshots)if(!source||source.finance.products.some(row=>row.code===key||row.id===p.id)||
-            source.stock.some(row=>row.code===key||row.id===s.id))return done();
-          for(const rows of new Set([...snapshots].map(source=>source.finance.products)))rows.push(p);
-          for(const rows of new Set([...snapshots].map(source=>source.stock)))rows.push(s);
-          products.set(p.id,p.code+" · "+p.name+" ("+p.unit+")");
-          skuCodes.set(p.id,p.code);
-          batch?.replaceStock(stockData);
-          f.sku.add(new Option(products.get(p.id),p.id));
-          done(p.id);
+        (code,done)=>openPickerItem(code,(data,result,snapshot)=>{
+          const apply=fresh=>{
+            if(!dialog.open||!f.sku.isConnected||f.sku.value||f.sku.disabled||
+               fresh?.actor!==db.actor||!Array.isArray(fresh?.finance?.products)||!Array.isArray(fresh.stock)||
+               String(fresh.permissions)!==String(db.permissions))return null;
+            const key=data.code.trim().toUpperCase();
+            const matches=fresh.finance.products.filter(p=>p.code===key);
+            const warehouses=fresh.stock.filter(s=>s.code===key);
+            const [p]=matches,[s]=warehouses;
+            if(matches.length!==1||warehouses.length!==1||!p.id||!s.id||p.id!==result.sku||s.id!==result.stock||
+               p.name!==data.name.trim()||p.unit!==data.unit.trim()||s.warehouse!==data.warehouse.trim()||
+               fresh.itemProfiles?.some(row=>row.code===key)||products.has(p.id))return null;
+            // Merge only the newly verified SKU. Existing price, order and tax bases stay frozen.
+            const snapshots=new Set([db,historyDb,stockData]);
+            for(const source of snapshots)if(!source||source.finance.products.some(row=>row.code===key||row.id===p.id)||
+              source.stock.some(row=>row.code===key||row.id===s.id))return null;
+            for(const rows of new Set([...snapshots].map(source=>source.finance.products)))rows.push(p);
+            for(const rows of new Set([...snapshots].map(source=>source.stock)))rows.push(s);
+            products.set(p.id,p.code+" · "+p.name+" ("+p.unit+")");
+            skuCodes.set(p.id,p.code);
+            batch?.replaceStock(stockData);
+            f.sku.add(new Option(products.get(p.id),p.id));
+            return p.id;
+          };
+          done(data.code.trim().toUpperCase(),snapshot,apply);
         }):null;
       findLedgerRow(options,f.sku.value,"sku",db.actor,id=>{
         if(!dialog.open||f.sku.disabled||!products.has(id))return;
