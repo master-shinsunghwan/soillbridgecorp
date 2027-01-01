@@ -19390,14 +19390,23 @@ export function repeatedCashDraft(entry,fields){
     memo.value.trim()===entry.memo?.trim();
 }
 
+// Posting drops editable category versions, but keeps the saved labels and annotations.
+function samePreviousSlip(before,after){
+  if(!sameVoucherFields(before,after)||["author","memo","no_proof","slip_priority","slip_note","item_note",
+      "copy_origin_id","manual_group","voucher_count"].some(key=>before[key]!==after[key]))return false;
+  const a=voucherCategories(before),b=voucherCategories(after);
+  return Array.isArray(a)&&Array.isArray(b)&&a.length===b.length&&a.every((label,i)=>
+    label?.category&&label.category===b[i]?.category&&label.kind===b[i].kind&&label.name===b[i].name);
+}
+
 // A missing row is different from an incomplete or ambiguous balance response.
 export function refreshedCashDraft(previous,entries){
   if(!previous?.id||previous.state!=="draft"||previous.reversal_id||!previous.book_id||
       !["income","expense"].includes(previous.kind)||!Array.isArray(entries))return {state:"unknown"};
-  const matches=entries.filter(row=>row.id===previous.id);
+  const matches=entries.filter(row=>row?.id===previous.id);
   if(!matches.length)return null;
   const [row]=matches;
-  if(matches.length!==1||!sameCashFields(previous,row)||previous.memo!==row.memo||
+  if(matches.length!==1||!sameCashFields(previous,row)||!samePreviousSlip(previous,row)||
       !(row.state==="posted"||row.state==="draft"&&!row.reversal_id))return {state:"unknown"};
   return row;
 }
@@ -19447,8 +19456,7 @@ export function previousTradeState(previous,entries){
   const lines=head.manual_group||head.voucher_ref?voucherDetails(entries,current)?.lines:[current];
   if(lines?.length!==previous.length||lines.some((row,i)=>{
     const old=previous[i];
-    return !sameVoucherFields(old,row)||old.manual_group!==row.manual_group||
-      old.voucher_count!==row.voucher_count||old.memo!==row.memo;
+    return !samePreviousSlip(old,row);
   }))return "unknown";
   if(current.state==="posted")return current.reversal_id?"reversed":"posted";
   return current.state==="draft"&&!current.reversal_id?"draft":"unknown";
@@ -24936,6 +24944,12 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         const rows=batch?.dueRows()||[{sku:f.sku.value,manualStock:f.manualStock?.value}];
         const error=apply(fresh,rows,f.party.value,f.kind.value);
         if(error){
+          if(button===reloadLinks&&priorLines){
+            // Keep the entered values, but don't assert a previous slip's status on a rejected snapshot.
+            priorState="unknown";
+            showPriorState(priorState);
+            form.oninput();
+          }
           status.textContent=error+" 기존 조회값 유지";
           status.style.color="var(--alert)";
           return;

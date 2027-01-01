@@ -5933,6 +5933,8 @@ import {repeatedTradeReview,repeatedChargeWarning,previousTradeState,refreshedCa
   const post={...a,state:"posted",remaining:0};
   assert.equal(previousTradeState([a],[a]),"draft");
   assert.equal(previousTradeState([a],[post]),"posted");
+  assert.equal(previousTradeState([{...a,no_proof:true}],[{...post,no_proof:false}]),"unknown");
+  assert.equal(previousTradeState([a],[{...post,slip_note:"변경"}]),"unknown");
   assert.equal(previousTradeState([a],[{...post,reversal_id:"R"}]),"reversed");
   assert.equal(previousTradeState([a],[{...post,id:"other"}]),"missing");
   for(const changed of [{tax:296},{manual_stock_id:"W"},{memo:"변경"},{party_id:"Q"},
@@ -6132,6 +6134,13 @@ import {closedDateChoice,copiedTradeDateChoice,rejectedTradeDay,tradeDateReview,
   const posted={...cash,state:"posted"};
   assert.match(previousDraftReview([cash],cash),/data-previous-status role="status"/);
   assert.equal(refreshedCashDraft(cash,[cash]),cash);
+  const cat={category:"1",kind:"memo",name:"운송"};
+  const marked={...cash,no_proof:true,slip_category:cat,quick_category_version:"v1"};
+  const confirmed={...marked,state:"posted",quick_category_version:undefined};
+  assert.equal(refreshedCashDraft(marked,[confirmed]),confirmed);
+  for(const diff of [{no_proof:false},{slip_priority:"important"},{slip_note:"변경"},
+      {price:3257},{slip_category:{...cat,name:"변경"}},{slip_categories:[cat,cat]},{slip_categories:[null]}])
+    assert.equal(refreshedCashDraft(marked,[{...confirmed,...diff}]).state,"unknown");
   assert.equal(refreshedCashDraft(cash,[{...posted,id:"other"}]),null);
   assert.equal(refreshedCashDraft(cash,[posted]),posted);
   assert.equal(refreshedCashDraft(cash,[{...posted,reversal_id:"R"}]).reversal_id,"R");
