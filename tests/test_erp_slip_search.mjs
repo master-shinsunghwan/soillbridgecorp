@@ -1658,8 +1658,16 @@ import {needsSlipDateReview,needsSlipItemReview} from "../static/erp/ledger.js";
     }
   }
 }
-import {allocationDecisionText,allocationScopeText,allocationBreakdown,groupAmountTotal,manualLineAmounts,previousPriceHTML,previousTradeAmounts} from "../static/erp/ledger.js";
+import {allocationDecisionText,allocationScopeText,allocationBreakdown,groupAmountTotal,manualLineAmounts,previousPriceHTML,recordedPriceBasis,previousTradeAmounts} from "../static/erp/ledger.js";
 {
+  const row={state:"posted",id:"now",price_basis_id:"old",kind:"sale",trade_date:"2026-12-23",sku_id:1,party_id:2};
+  const old={...row,id:"old",price_basis_id:null,reversal_id:"later"};
+  const check=(change={},current=row)=>recordedPriceBasis(new Map([["old",{...old,...change}]]),current);
+  assert.deepEqual(check(),old);
+  for(const change of [{party_id:4},{kind:"purchase"},{sku_id:3},{trade_date:"2026-12-24"},{state:"draft"},{cost_type:"shipping"}])
+    assert.equal(check(change),undefined);
+  assert.equal(check({},{...row,id:"old"}),undefined);
+  assert.equal(check({},{...row,state:"draft"}),undefined);
   const basis={trade_date:"2026-12-23",reference:"<b>1,000원</b>",price:1100};
   const lower=previousPriceHTML(basis,1000);
   assert.ok(lower.includes("&lt;b&gt;1,000원&lt;/b&gt;"));

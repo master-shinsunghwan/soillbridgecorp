@@ -3200,7 +3200,9 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
         const info=r.originInfo;
         const details=[info.charge,autoOrder?orderDetail({...info,order:""}):orderDetail(info)].filter(Boolean).join(" · ");
         const adjustment=r.sku_id?bookingAdjustment(r,true):"";
-        const current=(details?`<small data-order-detail data-internal-note>${esc(details)}</small>`:"")+
+        const recorded=view.fromLedger&&q.voucherParty&&r.factor===1&&r.id===view.recordedBasis?.id;
+        const current=(recorded?'<small data-internal-note data-recorded-price>확정 당시 이전 단가 근거'+
+          (view.recordedBasis.reversal_id?" · 이후 취소":"")+'</small>':"")+(details?`<small data-order-detail data-internal-note>${esc(details)}</small>`:"")+
           (adjustment?`<span data-internal-note>${adjustment}</span>`:"")+
           (stock?`<small data-internal-note data-history-stock>${esc(stock)}</small>`:"")+
           (spec?`<small data-internal-note data-history-spec>현재 규격 · ${esc(spec)}</small>`:"")+

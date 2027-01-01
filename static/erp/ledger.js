@@ -1943,6 +1943,14 @@ export function previousTradeAmounts(basis){
   return `<div data-previous-amounts>직전 수량 ${money(quantity)} × 공급단가 ${amountHTML(price,true)} + 세액 ${amountHTML(tax,true)} = 품목 합계 ${amountHTML(gross,true)}</div>`;
 }
 
+export function recordedPriceBasis(entries,row){
+  if(row.state!=="posted"||!row.price_basis_id||row.price_basis_id===row.id||
+      !row.party_id||!row.sku_id||!trades.includes(row.kind))return;
+  const basis=entries.get(row.price_basis_id);
+  // A later reversal does not erase the comparison recorded when posting.
+  if(basis&&samePriceScope({...basis,reversal_id:null},row))return basis;
+}
+
 export function previousPriceHTML(basis,price,basisId=null){
   if(!basis&&basisId)return "이전 단가 근거 전표 미확인";
   if(!basis)return "이전 확정 거래 없음";
@@ -17943,7 +17951,7 @@ export function tradeBasisNotice(entries,linked,scope){
   return tradeBasisDetails(entries,linked,scope).notice;
 }
 
-function showVoucherHistory(db,partyId,side,product,{fromLedger=false,returnEntry,selectedRecovery,through,linked=db,lineContext,priceRoom}={}){
+function showVoucherHistory(db,partyId,side,product,{fromLedger=false,recordedBasis,returnEntry,selectedRecovery,through,linked=db,lineContext,priceRoom}={}){
   const voucherParty=db.parties.find(p=>p.id===partyId);
   // The prior price on an unsaved trade is selected by transaction day and ledger, not row order.
   const tradeBasis=through&&voucherParty&&trades.includes(side)?{
@@ -17953,7 +17961,7 @@ function showVoucherHistory(db,partyId,side,product,{fromLedger=false,returnEntr
   }:null;
   const recoveryInfo=row=>returnHistoryRecovery(db,row,selectedRecovery);
   slipSearch(db,null,product.code,null,null,{fromVoucher:true,fromLedger,fromReturn:!!returnEntry,
-    returnEntry,recoveryInfo,voucherParty,side,tradeBasis,lineContext},product);
+    recordedBasis,returnEntry,recoveryInfo,voucherParty,side,tradeBasis,lineContext},product);
 }
 
 // Display the first item in the current voucher order. Never replace the entered memos.
@@ -20446,7 +20454,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
   });
   function previousPrice(r){
     if(!r.sku_id || !trades.includes(r.kind))return;
-    if(r.state==="posted")return entries.get(r.price_basis_id);
+    if(r.state==="posted")return recordedPriceBasis(entries,r);
     return latestPrice(entries.values(),r);
   }
   function hasComparablePrice(r,priceEntries){
@@ -21087,7 +21095,8 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     if(productButton)productButton.onclick=()=>navigate("products","ledgerProduct",r.sku_id,1,ledgerProductStock(r,db));
     if(historyButton){
       out.setAttribute("aria-keyshortcuts","F8");
-      historyButton.onclick=()=>showVoucherHistory(db,r.party_id,historySide,product,{fromLedger:true});
+      historyButton.onclick=()=>showVoucherHistory(db,r.party_id,historySide,product,{fromLedger:true,
+        recordedBasis:r.state==="posted"&&r.factor===1?priorPrice:undefined});
     }
     if(otherBook)out.querySelector("[data-other-book]").onclick=()=>navigate(otherBook,"entry",r.id,r.factor);
     if(target)out.querySelector("[data-trade-target]").onclick=()=>visitEntry(r,target,"[data-trade-target]");
