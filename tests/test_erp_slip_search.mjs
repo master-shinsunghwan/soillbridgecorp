@@ -875,6 +875,10 @@ import {draftReturnReview,saleLookupAvailable,parentSaleBalance,linkedLedgerRetu
   assert.deepEqual([...groups.keys()],["B1","B10"]);
   assert.deepEqual(groups.get("B1"),[groupItems[0],groupItems[2]]);
   assert.equal(orderDetailIndex(groupItems,"").size,0);
+  const purchases=groupItems.map(({order})=>({entry:order}));
+  const complete=orderDetailIndex(purchases,"seller","entry").get("B1");
+  const filtered=orderDetailIndex(purchases.slice(0,1),"seller","entry").get("B1");
+  assert.deepEqual(complete.filter(row=>!filtered.includes(row)),[purchases[2]]);
   const matches=saleOrderIdentityMatcher({baljuOrder:" B1 ",baljuLine:" ROW-1 "});
   assert.ok(matches(linked)&&matches(part));
   // The first kit reservation keeps the original line. Later parts use internal suffixes.

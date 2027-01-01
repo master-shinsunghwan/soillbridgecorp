@@ -14085,6 +14085,7 @@ function purchaseLinks(db,api,fields,snapshot,onRefresh){
       (found.some(r=>r.returns.length)?" · "+purchaseNet(found):""))+" · 선택하면 이력만 열립니다.");
     list.replaceChildren();
     const groups=orderDetailIndex(found,party.id,"entry");
+    const allGroups=found.length===records.length?groups:orderDetailIndex(records,party.id,"entry");
     const displayed=new Map();
     for(const {entry:e,state,item,review,duplicate,timing,unit,returns} of found.slice(start,start+size)){
       const button=document.createElement("button");
@@ -14107,22 +14108,45 @@ function purchaseLinks(db,api,fields,snapshot,onRefresh){
       list.append(button);
       if(returns.length)list.append(linkedReturnDetails(e,returns,unit,id=>showEntryHistory(data,api,id)));
       const related=groups.get(e.balju_order);
-      if(related?.length>1&&!displayed.has(e.balju_order)){
+      const complete=allGroups.get(e.balju_order);
+      if(related&&complete.length>1&&!displayed.has(e.balju_order)){
         const detail=document.createElement("details");
         displayed.set(e.balju_order,detail);
         detail.dataset.purchaseOrderDetail="";
         detail.className="linkedReturns";
         const summary=document.createElement("summary");
         summary.textContent="같은 주문의 매입 상세 · "+e.balju_order+" · 검색 결과 "+related.length+"건";
+        const hiddenCount=complete.length-related.length;
+        if(hiddenCount)summary.textContent+=" · 조건 밖 "+money(hiddenCount)+"건";
         detail.append(summary);
         detail.ontoggle=()=>{
           if(!detail.open||!detail.isConnected||detail.children.length>1)return;
-          for(const {entry:r,item,state} of related){
+          function appendRow(target,{entry:r,item,state}){
             const line=document.createElement("p");
             line.textContent=[r.balju_line,r.reference,state,r.trade_date,item,"수량 "+money(r.quantity)].join(" · ");
             line.insertAdjacentHTML("beforeend"," · 매입 단가 "+amountHTML(r.price,true)+
               " · 반출 차감 전 "+amountHTML(r.gross,true));
-            detail.append(line);
+            target.append(line);
+          }
+          for(const row of related)appendRow(detail,row);
+          if(hiddenCount){
+            const more=document.createElement("details"),label=document.createElement("summary");
+            label.textContent="조건 밖 전표 "+money(hiddenCount)+"건 보기 · 검색 합계와 인쇄에서 제외";
+            more.append(label);
+            more.ontoggle=()=>{
+              if(!more.open||!more.isConnected||more.children.length>1)return;
+              const included=new Set(related);
+              for(const row of complete)if(!included.has(row))appendRow(more,row);
+            };
+            more.onkeydown=event=>{
+              if(more.open&&plainEntryKey(event,true)&&["ArrowLeft","Escape"].includes(event.key)){
+                event.preventDefault();
+                event.stopPropagation();
+                more.open=false;
+                label.focus();
+              }
+            };
+            detail.append(more);
           }
         };
         list.append(detail);
