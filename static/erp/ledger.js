@@ -23838,6 +23838,8 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
           balanceField.textContent="확인 중";
           balanceHint.hidden=true;
           balanceHint.textContent="";
+          // An unverified balance is not the last successful native input limit.
+          if(!chargeReturn&&!f.movement)f.qty.removeAttribute("max");
           if(f.movement){
             f.movement.disabled=true;
             f.qty.max="0";
@@ -23965,6 +23967,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
             balanceField.textContent="확인 불가";
             change.hidden=true;
             exhausted=null;
+            if(!chargeReturn&&!f.movement)f.qty.removeAttribute("max");
             returnWarning=error.message||"반품 잔여를 다시 조회하세요.";
             note.textContent=returnWarning;
           }finally{
