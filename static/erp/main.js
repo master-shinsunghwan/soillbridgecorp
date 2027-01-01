@@ -2317,13 +2317,55 @@ function printMovements(title,headers,rows,focused=-1,hint="",selection=null){
   modal.onclose=()=>modal.remove();
   modal.showModal();
 }
+function renderMovementTotals(box,mode,moves){
+  box.replaceChildren();
+  box.hidden=!mode||!moves.length;
+  if(box.hidden)return;
+  const daily=mode==="day",groups=new Map();
+  for(const {stock,day,delta} of moves){
+    if(!stock?.id||!Number.isSafeInteger(delta)){
+      box.textContent="품목 또는 실물 증감을 확인할 수 없어 합계를 표시하지 않습니다.";
+      return;
+    }
+    const key=JSON.stringify([daily?day:null,stock.id]);
+    if(!groups.has(key))groups.set(key,{stock,day,count:0,incoming:0n,outgoing:0n});
+    const group=groups.get(key);
+    group.count++;
+    if(delta>0)group.incoming+=BigInt(delta);
+    if(delta<0)group.outgoing-=BigInt(delta);
+  }
+  const ordered=[...groups.values()];
+  if(daily)ordered.sort((a,b)=>a.day.localeCompare(b.day));
+  const columns=[...(daily?["일자 (한국)"]:[]),"창고","품목","단위",">건수",">실물 입고",">실물 출고",">순증감"];
+  const values=ordered.map(({stock,day,count,incoming,outgoing})=>[
+    ...(daily?[day]:[]),stock.warehouse,stock.code+" · "+stock.name,stock.unit,count,
+    ...[incoming,outgoing,incoming-outgoing].map(n=>n.toLocaleString("ko-KR"))
+  ]);
+  box.innerHTML=table(columns,values);
+  box.querySelector("table").createCaption().textContent=(daily?"일자별":"기간")+" 품목 합계 · 선택한 수불의 실물 증감 기준";
+  for(const cell of box.querySelectorAll("td"))cell.dataset.label=columns[cell.cellIndex].replace(/^>/,"");
+}
 function selectMovementPrintRows(modal,headers,focused,selection){
   modal.className="ioReport movementPrint";
   const print=modal.querySelector("[data-print]"),status=modal.querySelector("p");
   const summary=status.textContent;
   status.setAttribute("role","status");
   print.insertAdjacentHTML("beforebegin",button("전체 선택","data-all")+button("선택 해제","data-none")+
-    button("현재 행만","data-current"));
+    button("현재 행만","data-current")+
+    button("기간 품목 합계",'data-total-mode="period" aria-pressed="false"')+
+    button("일자별 품목 합계",'data-total-mode="day" aria-pressed="false"'));
+  // Snapshot the same rows as the preview before any background refresh.
+  const moves=records.map(r=>({stock:item(r),day:kst(r.created_at).slice(0,10),delta:r.delta}));
+  const totals=document.createElement("div");
+  totals.dataset.moveTotals="";
+  modal.querySelector("section").append(totals);
+  let mode="";
+  const modes=modal.querySelectorAll("[data-total-mode]");
+  for(const option of modes)option.onclick=()=>{
+    mode=mode===option.dataset.totalMode?"":option.dataset.totalMode;
+    for(const choice of modes)choice.setAttribute("aria-pressed",String(choice.dataset.totalMode===mode));
+    update();
+  };
   const rows=Array.from(modal.querySelectorAll("tbody tr"));
   const checks=rows.map((row,i)=>{
     for(const cell of row.cells)cell.dataset.label=headers[cell.cellIndex].replace(/^>/,"");
@@ -2342,6 +2384,7 @@ function selectMovementPrintRows(modal,headers,focused,selection){
       if(check.checked)count++;
     });
     print.disabled=!count;
+    renderMovementTotals(totals,mode,mode?moves.filter((_,i)=>checks[i].checked):[]);
     status.textContent=summary+"　·　인쇄 대상 "+count+"건";
   }
   function choose(match){
