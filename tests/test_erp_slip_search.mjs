@@ -9925,7 +9925,7 @@ import {rankQuote,gradeChanges,suggestedGrades,inOutColumns,inOutRows,inOutGroup
   assert.equal(reportBookClass({profile:{report_class:"other"}}),"unclassified");
   console.log("PASS book lookup and daily totals use explicit report classification only");
 }
-import {openingPreview,warehouseRows,forecastQuantities,productDisplayFields} from "../static/erp/stock.js";
+import {openingPreview,warehouseRows,forecastQuantities,forecastColumnTest,productDisplayFields} from "../static/erp/stock.js";
 import {sharedAliasSkus} from "../static/erp/ledger.js";
 {
   const item={sku_id:"a",active:true,alias:"Pan  28"};
@@ -10388,6 +10388,11 @@ import {voucherProducts,privateStockTotals,privateItemOrder,privateItemSort,priv
   console.log("PASS product display field choices, zero price, missing grade, shortfall and stock-only permissions");
 }
 {
+  for(const [term,n,match] of [["0",0,true],["=2",3,false],[">= 1,200",1200,true],["<0",-1,true],["<=-3",-2,false],[">1",1,false]]){
+    assert.equal(forecastColumnTest(term)(n),match);
+  }
+  for(const bad of ["<>","1.2","4,2","1e3","9-","9007199254740992"])assert.equal(forecastColumnTest(bad),null);
+  console.log("PASS forecast exact and signed column comparisons, ambiguous numbers rejected");
   assert.deepEqual(forecastQuantities(16,5,20),{shortage:-11,expected:9});
   assert.deepEqual(forecastQuantities(16,5,11),{shortage:-11,expected:0});
   assert.deepEqual(forecastQuantities(4,8,2),{shortage:4,expected:6});

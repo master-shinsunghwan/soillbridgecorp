@@ -1059,6 +1059,20 @@ export function forecastQuantities(actual,minimum,sales){
   return Number.isSafeInteger(expected)?{shortage,expected}:null;
 }
 
+export function forecastColumnTest(term){
+  const match=/^(>=|<=|>|<|=)?\s*(-?(?:\d+|\d{1,3}(?:,\d{3})+))$/.exec(term.trim());
+  if(!match)return null;
+  const n=Number(match[2].replaceAll(",",""));
+  if(!Number.isSafeInteger(n))return null;
+  switch(match[1]){
+    case ">=":return value=>value>=n;
+    case "<=":return value=>value<=n;
+    case ">":return value=>value>n;
+    case "<":return value=>value<n;
+    default:return value=>value===n;
+  }
+}
+
 function readForecast(field){
   const n=/^\d+$/.test(field.value)?Number(field.value):NaN;
   const valid=Number.isSafeInteger(n);
@@ -1153,6 +1167,7 @@ export function forecastDialog(records,asOf,esc){
   modal.className="ioReport forecastReport";
   modal.setAttribute("aria-label",title);
   const headers=["창고","품목코드 · 품목명","단위","판매가능","현재고량","최소구비","부족수량","매출수량","예상발주","포함"];
+  const columns=["창고","품목코드","품목명",...headers.slice(2,9)];
   modal.innerHTML=`<div class="buttons">
     <label>품목·창고 찾기<input type="search" placeholder="코드, 품목명, 창고"></label>
     <label>보기<select name="scope"><option value="">조회한 재고 전체</option>
@@ -1166,9 +1181,16 @@ export function forecastDialog(records,asOf,esc){
     <p>${esc(local(asOf))} 기준 · 현재고량은 실재고, 최소구비는 안전재고에서 시작합니다. 매출수량에 앞으로 판매할 수량을 입력하세요.</p>
     <p>예상발주 = 최소구비 − 현재고량 + 매출수량 (음수는 0) · 홀딩과 출고예약은 판매가능에만 반영됩니다.</p>
     <p>계산용 입력입니다. 닫으면 초기화되며 재고와 발주 내역은 바뀌지 않습니다. * 표시는 현재고량이나 최소구비를 조정한 행입니다.</p>
+    <details data-forecast-columns><summary>열별 검색</summary>
+      <p>문자는 포함 검색 · 수량은 10, &gt;=10, &lt;5처럼 입력하세요. 부족수량은 여유 3개일 때 -3입니다.</p>
+      <div>${columns.map((label,i)=>'<label>'+label+'<input type="search" maxlength="64" data-column="'+i+'"></label>').join("")}</div>
+      <button type="button" data-clear-columns>열 조건 지우기</button>
+    </details>
     <p data-criteria hidden></p><p role="status"></p><div><table><thead><tr>${headers.map(h=>"<th>"+h+"</th>").join("")}</tr></thead><tbody></tbody></table></div></section>`;
   const tbody=modal.querySelector("tbody"),search=modal.querySelector("input"),scope=modal.querySelector("select");
   const order=modal.querySelector("[name=forecastOrder]");
+  const panel=modal.querySelector("[data-forecast-columns]"),filters=[...panel.querySelectorAll("input")];
+  let columnIssue="",criteriaLabels=[];
   const status=modal.querySelector("[role=status]"),print=modal.querySelector("[data-print]");
   const cell=(n,value)=>`<td data-label="${headers[n]}">${value}</td>`;
   const lines=records.map(r=>{
@@ -1193,6 +1215,7 @@ export function forecastDialog(records,asOf,esc){
       const [actual,minimum,sales]=values;
       const result=forecastQuantities(actual,minimum,sales);
       line.result=result;
+      line.values=[r.warehouse,r.code,r.name,r.unit,r.available,actual,minimum,result?.shortage,sales,result?.expected];
       const adjusted=actual!==r.actual||minimum!==r.safety;
       line.edited=adjusted||sales!==0;
       tr.querySelector("strong").textContent=adjusted?" *":"";
@@ -1218,14 +1241,28 @@ export function forecastDialog(records,asOf,esc){
         totals.set(unit,(totals.get(unit)||0n)+BigInt(result.expected));
       }
     }
-    print.disabled=!count||!!invalid;
+    print.disabled=!!columnIssue||!count||!!invalid;
+    if(columnIssue){status.textContent=columnIssue;return;}
     status.textContent="인쇄 대상 "+fmt(count)+"건 · "+(invalid?
       "입력 확인 "+fmt(invalid)+"건 · 0 이상의 정수를 입력하세요.":
       "예상발주 "+fmt(orders)+"건　"+Array.from(totals,([unit,n])=>fmt(n)+" "+unit).join(" / "));
   }
   function filter(){
     const q=search.value.trim().toLowerCase();
-    for(const line of lines)line.tr.hidden=!line.name.includes(q)||
+    columnIssue="";
+    criteriaLabels=[];
+    const tests=[];
+    filters.forEach((field,i)=>{
+      const term=field.value.trim();
+      const match=i<4?value=>String(value??"").toLowerCase().includes(term.toLowerCase()):forecastColumnTest(term);
+      field.setAttribute("aria-invalid",String(!!term&&!match));
+      if(!term)return;
+      criteriaLabels.push(columns[i]+" "+term);
+      if(!match)columnIssue||=columns[i]+" 조건을 확인하세요. 정수 또는 비교 기호와 정수를 입력하세요.";
+      else tests.push(line=>i>=4&&!line.result||match(line.values[i]));
+    });
+    panel.querySelector("summary").textContent="열별 검색"+(criteriaLabels.length?" · "+criteriaLabels.join(" / "):"");
+    for(const line of lines)line.tr.hidden=!!columnIssue||!line.name.includes(q)||!tests.every(test=>test(line))||
       (scope.value==="order"&&line.result?.expected===0)||(scope.value==="edited"&&!line.edited)||
       (scope.value==="shortage"&&line.result&&line.result.shortage<=0);
     const sorted=[...lines];
@@ -1237,11 +1274,13 @@ export function forecastDialog(records,asOf,esc){
     sorted.forEach(({tr},i)=>{if(tbody.rows[i]!==tr)tbody.insertBefore(tr,tbody.rows[i]);});
     summarize();
   }
-  search.oninput=scope.onchange=order.onchange=filter;
+  search.oninput=scope.onchange=order.onchange=panel.oninput=filter;
+  const clearColumns=()=>{for(const field of filters)field.value="";};
+  panel.querySelector("[data-clear-columns]").onclick=()=>{clearColumns();filter();};
   tbody.onchange=filter;
   modal.querySelector("[data-reset]").onclick=()=>{
     for(const line of lines)line.reset();
-    search.value=scope.value=order.value="";
+    search.value=scope.value=order.value="";clearColumns();
     filter();
   };
   modal.querySelector("[data-close]").onclick=()=>modal.close();
@@ -1252,7 +1291,7 @@ export function forecastDialog(records,asOf,esc){
     if(!modal.open)return;
     filter();
     criteria.textContent=[scope.selectedOptions[0].text,order.selectedOptions[0].text,
-      search.value.trim()&&"검색 "+search.value.trim(),print.disabled&&"출력 가능한 목록이 없습니다."]
+      search.value.trim()&&"검색 "+search.value.trim(),...criteriaLabels,print.disabled&&"출력 가능한 목록이 없습니다."]
       .filter(Boolean).join(" · ");
     criteria.hidden=false;
     if(print.disabled)sheet.style.display="none";

@@ -1108,9 +1108,14 @@ header:has(#moveHeading)>button{flex:none}
 #forecastEdit [name=expected]{color:var(--green);font-weight:bold;background:var(--selected)}
 #forecastEdit [role=status]{line-height:1.6;color:var(--muted)}
 #forecastEdit .buttons{display:flex;justify-content:flex-end;flex-wrap:wrap;gap:6px;padding:10px}
+#tradePreview [data-forecast-columns]{margin:6px 0;overflow-wrap:anywhere}
+#tradePreview [data-forecast-columns] summary{cursor:pointer;font-weight:600}
+#tradePreview [data-forecast-columns]>div{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(128px,100%),1fr));gap:6px;margin:6px 0}
+#tradePreview [data-forecast-columns] input{display:block;width:100%;min-width:0}
+#tradePreview [data-forecast-columns] input[aria-invalid=true]{border:2px solid var(--red,#a52a2a)}
 #tradePreview.forecastReport [data-edit]{padding:3px 7px;font-size:12px;min-height:28px}
 @media print{
- #tradePreview.forecastReport [data-edit],#forecastEdit{display:none!important}
+ #tradePreview [data-forecast-columns],#tradePreview.forecastReport [data-edit],#forecastEdit{display:none!important}
 }
 #tradePreview.forecastReport tr[hidden]{display:none}
 #tradePreview.forecastReport [role=status],#tradePreview.forecastReport td:nth-child(9){color:var(--green);font-weight:700}
