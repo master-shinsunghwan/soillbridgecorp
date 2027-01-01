@@ -14162,7 +14162,7 @@ import {copyReviewError,copyLineHTML} from "../static/erp/ledger.js";
   assert.match(copyLineHTML({...row,gross:0},product),/확인 필요/);
   console.log("PASS selected copy distinguishes return, cancellation and original money without changing unit price");
 }
-import {copyVoucherScope,copySourceTotals,copyResultMatches,copyChargeGroups,compareCopySettlement} from "../static/erp/ledger.js";
+import {copyVoucherScope,copySourceTotals,copyResultMatches,copiedDraftsMatch,copyChargeGroups,compareCopySettlement} from "../static/erp/ledger.js";
 {
   const item={kind:"sale",party_id:"s",party:"같은 상호",sku_id:"sku",state:"posted",gross:11000,tax:1000};
   const freight={...item,sku_id:null,quantity:1,cost_type:"shipping",gross:3190,tax:290};
@@ -14215,6 +14215,18 @@ import {copyVoucherScope,copySourceTotals,copyResultMatches,copyChargeGroups,com
     {duplicate:true,prefix:prefix+"01"},{saved:true,prefix:prefix.replace("23-","24-")},
     {saved:true,prefix:prefix.replace("bc-","bd-")}])
     assert.equal(copyResultMatches(result,id,day),false);
+  const source={id:"old",kind:"sale",quantity:1,price:2961,tax:296,gross:3257};
+  const cash={id:"cash",kind:"income",price:3257,quantity:1,tax:0,gross:3257,book_id:"a"};
+  const saved={state:"draft",trade_date:day,author:1};
+  const a={...source,...saved,id:"a",reference:prefix+"01",copy_origin_id:"old",tax:299,gross:3260};
+  const b={...cash,...saved,id:"b",reference:prefix+"02",copy_origin_id:"cash"};
+  const matches=entries=>copiedDraftsMatch(entries,prefix,day,[source,cash],[{tax:299,gross:3260},null],1);
+  assert.equal(matches([b,source,a,cash]),true);
+  for(const entries of [[a],[a,a],[a,b,{...a,id:"c"}],[a,{...b,reference:a.reference}]])
+    assert.equal(matches(entries),false);
+  for(const change of [{author:2},{trade_date:"2026-12-24"},{copy_origin_id:"cash"},{gross:3257},
+      {state:"posted"},{balju_line:"1"},{movement_id:"2"},{tax:296},{quantity:2}])
+    assert.equal(matches([{...a,...change},b]),false);
   console.log("PASS copied draft numbers require an acknowledgement for the same date and request");
 }
 {

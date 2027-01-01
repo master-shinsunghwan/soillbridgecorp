@@ -12667,6 +12667,22 @@ export function copyResultMatches(result,request,date){
   return result.prefix==="CP-"+date.replaceAll("-","")+"-"+key+"-";
 }
 
+export function copiedDraftsMatch(entries,prefix,date,rows,adjustments,actor){
+  if(!uniqueEntryIds(entries)||!rows.length)return false;
+  const copies=entries.filter(e=>typeof e.reference==="string"&&e.reference.startsWith(prefix));
+  if(copies.length!==rows.length||!uniqueEntryIds(copies,"reference"))return false;
+  const byRef=new Map(copies.map(e=>[e.reference,e]));
+  return rows.every((source,i)=>{
+    const draft=byRef.get(prefix+String(i+1).padStart(2,"0"));
+    return draft?.state==="draft"&&draft.author===actor&&draft.trade_date===date&&
+      draft.copy_origin_id===source.id&&draft.id!==source.id&&
+      !draft.manual_stock_id&&!draft.movement_id&&!draft.balju_order&&!draft.balju_link&&!draft.balju_line&&
+      !draft.bank_ref&&!draft.target_id&&!draft.booking_batch&&!draft.reversal_id&&
+      ["kind","party_id","book_id","sku_id","quantity","price","cost_type","memo"].every(k=>draft[k]===source[k])&&
+      draft.tax===(adjustments[i]?.tax??source.tax)&&draft.gross===(adjustments[i]?.gross??source.gross);
+  });
+}
+
 // Compare the same original lines and units before displaying copy totals or return room.
 export function copyReviewError(db,fresh,rows){
   const error=linkReviewError(fresh.finance);
@@ -12755,13 +12771,13 @@ export function copySelectedSlips(db,rows,api,refresh,navigate){
   (blocked?cancel:submit).autofocus=true;
   form.onkeydown=e=>{
     if(e.key==="Enter"&&e.repeat)e.preventDefault();
-  };
+  }
   if(blocked){
     status.textContent=impossible?impossible.error:rows.length>50?"한 번에 50건까지 선택하세요.":
       "복사 불가 "+invalid.length+"건의 선택을 해제하세요. 수기 매입·매출과 기타 입출금만 복사할 수 있습니다.";
     submit.disabled=true;
   }
-  let busy=false,saved=false,checking=false,verified=true;
+  let busy=false,saved=false,checking=false,verified=true,retrying=false;
   let snapshot=db,linked=blocked?null:linkedEntriesBySku(db.finance.entries);
   const selectedBooks=new Set(rows.map(r=>r.book_id).filter(Boolean));
   const openingDay=books=>books.reduce((latest,b)=>
@@ -12808,7 +12824,8 @@ export function copySelectedSlips(db,rows,api,refresh,navigate){
   reload.type="button";
   reload.textContent="복사 조건 다시 확인";
   if(!blocked)form.querySelector("#copyNotice").append(" ",reload);
-  reload.onclick=async()=>{
+  reload.onclick=checkSources;
+  async function checkSources(){
     if(checking||saved||busy||blocked)return;
     const restore=document.activeElement;
     checking=reload.disabled=submit.disabled=true;
@@ -12912,7 +12929,13 @@ export function copySelectedSlips(db,rows,api,refresh,navigate){
   modal.onclose=()=>modal.remove();
   form.onsubmit=async e=>{
     e.preventDefault();
-    if(busy||saved||blocked||!verified||submit.disabled)return;
+    if(checking||busy||saved||blocked||!verified||submit.disabled)return;
+    if(!retrying){
+      date.disabled=true;
+      await checkSources();
+      date.disabled=false;
+      if(!modal.open||!verified)return;
+    }
     previewDate();
     if(submit.disabled)return;
     for(const input of checks)input.disabled=true;
@@ -12921,11 +12944,18 @@ export function copySelectedSlips(db,rows,api,refresh,navigate){
     status.textContent="초안을 저장하고 있습니다.";
     try{
       const result=await api({op:"copy_slips",actor:db.actor,request,date:date.value,sources:rows.map(r=>r.id)});
-      if(!copyResultMatches(result,request,date.value))throw new Error(unknownCopy);
+      if(!copyResultMatches(result,request,date.value)){retrying=true;throw new Error(unknownCopy);}
       saved=true;
       reload.remove();
       submit.remove();
       cancel.textContent="닫기";
+      status.textContent="복사한 초안을 원전표와 대조하고 있습니다.";
+      const updated=await refresh("","snapshot",fresh=>copiedDraftsMatch(fresh.finance?.entries,
+        result.prefix,date.value,rows,adjustments,db.actor));
+      if(!updated){
+        status.textContent="저장 응답을 받았지만 초안을 모두 대조하지 못했습니다. 다시 저장하지 말고 새로고침 후 초안에서 "+result.prefix+" 번호를 검색하세요.";
+        return;
+      }
       status.classList.add("saved");
       // copy_slips numbers drafts in submitted source order, including mixed books.
       items.forEach((item,index)=>{
@@ -12935,11 +12965,6 @@ export function copySelectedSlips(db,rows,api,refresh,navigate){
         item.append(number);
       });
       status.textContent=(result.duplicate?"이미 저장한 초안입니다.":"초안 "+rows.length+"건을 저장했습니다.")+"　"+result.prefix;
-      const updated=await refresh("선택 전표 복사 · 미확정 초안 "+rows.length+"건");
-      if(!updated){
-        status.textContent+=" 새로고침 후 초안에서 위 번호를 검색하세요.";
-        return;
-      }
       for(const [target,label,count] of [["ledger","거래처원장",tradeCount],["cash","입출금",cashCount]]){
         if(!count)continue;
         const link=document.createElement("button");
@@ -12952,15 +12977,16 @@ export function copySelectedSlips(db,rows,api,refresh,navigate){
     }catch(err){
       status.textContent=err.message;
       if(!saved){
-        if(uncertainResponse(err))status.textContent=unknownCopy;
+        if(uncertainResponse(err))retrying=true;
+        if(retrying)status.textContent=unknownCopy;
         status.tabIndex=-1;
         status.focus();
       }
     }finally{
       busy=cancel.disabled=false;
       if(!saved){
-        for(const input of checks)input.disabled=false;
-        reload.disabled=date.disabled=false;
+        for(const input of checks)input.disabled=retrying;
+        reload.disabled=date.disabled=retrying;
         submit.disabled=false;
       }
     }
