@@ -7621,6 +7621,16 @@ assert.match(slipSaveKeys(true,false),/Ctrl\+Enter 품목별 분리 저장 · �
     assert.equal(creditReview("3000","","10000").field,"credit");
     for(const bad of ["-1","1.5","1,00","11031"])assert.equal(creditReview("20000","2000",bad).field,"credit");
     assert.equal(quickCardRemainder(creditReview("20000","","3030")),null);
+    const byCash=(paid,share)=>quickCashSplit(3260n,paid,"","","",share);
+    assert.deepEqual(byCash("5,000","2,000"),{minimum:1740n,tender:5000n,cash:2000n,
+      change:3000n,card:1260n,credit:0n,balance:0n});
+    assert.equal(byCash("0","0").card,3260n);
+    assert.equal(byCash("3260","3260").card,0n);
+    for(const value of ["3261","-1","1.1","3,26","1000000000000"])
+      assert.equal(byCash("5000",value).field,"share");
+    assert.equal(byCash("500","501").field,"share");
+    assert.equal(quickCashSplit(3260n,"5000","","20","","10").field,"share");
+    assert.equal(quickCashSplit(1000000000000n,"0","","","","0").field,"share");
     const splitTender=(received,change,card)=>quickCashSplit(3260n,received,change,card);
     const allocation=splitTender("5,000","2,000","100");
     assert.equal(allocation.minimum,1740n);

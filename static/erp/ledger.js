@@ -18319,13 +18319,24 @@ export function previewReferenceCheck(lines,total,vat){
 }
 
 // Local calculation only. A short payment cannot create a credit or a receipt.
-export function quickCashSplit(total,input,returned="",cardInput="",creditInput=""){
+export function quickCashSplit(total,input,returned="",cardInput="",creditInput="",shareInput=""){
   const value=input.trim(),override=returned.trim(),payment=cardInput.trim();
   if(!value)return {field:"tender",error:"현금을 입력하면 거스름돈을 계산합니다."};
   if(!wholeWonInput(value))return {field:"tender",error:"현금은 12자리 이내의 원 단위 정수로 입력하세요."};
   const tender=BigInt(value.replaceAll(",",""));
   const minimum=tender>total?tender-total:0n;
   const creditText=creditInput.trim();
+  const share=shareInput.trim();
+  if(share){
+    const invalid=error=>({field:"share",minimum,tender,error});
+    if(override||payment||creditText)return invalid("다른 결제 조정값을 먼저 지우세요.");
+    const limit=tender<total?tender:total;
+    const cash=wholeWonInput(share)?BigInt(share.replaceAll(",","")):null;
+    if(cash===null||cash>limit)return invalid("현금분은 0원부터 "+money(limit)+"원까지 원 단위로 입력하세요.");
+    const card=total-cash;
+    if(!wholeWonInput(String(card)))return invalid("카드 잔액이 12자리를 초과합니다.");
+    return {minimum,tender,cash,card,change:tender-cash,credit:0n,balance:0n};
+  }
   if(creditText){
     const card=payment===""?0n:wholeWonInput(payment)?BigInt(payment.replaceAll(",","")):null;
     if(card===null||card>total)return {field:"card",minimum,tender,error:"카드 금액은 0원부터 "+money(total)+"원까지 원 단위로 입력하세요."};
@@ -18486,15 +18497,17 @@ function previewManualLines(items,heading,caption,conflict,form,categories,catal
       ${taxTotals?.exempt?" · 면세 공급가 "+amountHTML(taxTotals.exempt,true):""}
       <span data-tax-figures>${complete?quickTaxFigures(taxTotals):"입력 완료된 품목이 없습니다."}</span></div>`:""}
     ${cash?`<div data-cash-change>
-      <label>${kind==="sale"?"받은 현금":"건넨 현금"}
+      <label>${kind==="sale"?"받은 돈":"준 돈"}
       <input data-tender aria-keyshortcuts="F11" title="현금 입력으로 이동 (F11)" type="text" inputmode="numeric" autocomplete="off" placeholder="원" aria-describedby="${description}"></label>
       <details>
         <summary>거스름돈 조정 · 복합 결제 검산</summary>
         <label>거스름돈<input data-change-input type="text" inputmode="numeric" autocomplete="off" placeholder="자동" aria-describedby="${description}"></label>
         <label>카드 금액<input data-card-input type="text" inputmode="numeric" autocomplete="off" placeholder="0원" aria-describedby="${description}"></label>
         <label>외상 금액<input data-credit-input type="text" inputmode="numeric" autocomplete="off" placeholder="선택 · 원" aria-describedby="${description}"></label>
+        <label>현금분 지정<input data-cash-share type="text" inputmode="numeric" autocomplete="off" placeholder="나머지는 카드" aria-describedby="${description}"></label>
+        <small>현금분만 입력하면 나머지는 카드로 계산합니다. 다른 방식으로 바꾸려면 입력값을 지우세요.</small>
         <button type="button" data-fill-card disabled>잔액을 카드로 검산</button>
-        <small>외상 입력 시 현금분과 거스름돈을 다시 계산합니다. 현금 수정 시 세 칸 초기화 · 거스름돈 수정 시 카드 초기화</small>
+        <small>외상 입력 시 현금분과 거스름돈을 다시 계산합니다. 현금 수정 시 네 칸 초기화 · 거스름돈 수정 시 카드 초기화</small>
       </details>
       ${check?.target?`<button type="button" id="quickCashReference" data-cash-reference>
         ${esc(check.cashNotice)}</button>`:""}
@@ -18509,26 +18522,32 @@ function previewManualLines(items,heading,caption,conflict,form,categories,catal
     const fill=modal.querySelector("[data-fill-card]");
     const adjust=modal.querySelector("[data-change-input]"),card=modal.querySelector("[data-card-input]");
     const credit=modal.querySelector("[data-credit-input]");
-    bindReviewAmountPaste(input,adjust,card,credit);
+    const share=modal.querySelector("[data-cash-share]");
+    bindReviewAmountPaste(input,adjust,card,credit,share);
     const update=event=>{
-      if(event?.target===input)adjust.value="";
+      if(event?.target===input)adjust.value=share.value="";
       if(event?.target!==card&&event?.target!==credit)card.value="";
       if(event?.target===input)credit.value="";
       const reverse=!!credit.value.trim();
       if(reverse)adjust.value="";
-      const state=quickCashSplit(totals.gross,input.value,adjust.value,card.value,credit.value);
+      const state=quickCashSplit(totals.gross,input.value,adjust.value,card.value,credit.value,share.value);
+      const byCash=!!share.value.trim();
+      share.disabled=state.field==="tender"||!!(adjust.value.trim()||card.value.trim()||reverse);
+      share.setAttribute("aria-invalid",String(state.field==="share"));
       const full=quickCardRemainder(state);
       fill.disabled=full===null;
       fill.textContent=full===null?"잔액을 카드로 검산":"카드 "+money(full)+"원으로 검산";
-      credit.disabled=state.field==="tender";
-      adjust.disabled=reverse||!state.tender;
+      credit.disabled=byCash||state.field==="tender";
+      adjust.disabled=byCash||reverse||!state.tender;
       card.disabled=(reverse?credit.disabled:adjust.disabled)||state.field==="change";
-      adjust.placeholder=reverse?(state.error?"외상 검산":"자동 "+money(state.change)+"원"):state.minimum===undefined?"자동":"자동 "+money(state.minimum)+"원";
+      card.placeholder=byCash?(state.error?"현금분 확인":"자동 "+money(state.card)+"원"):"0원";
+      credit.placeholder=byCash?"사용 안 함":"선택 · 원";
+      adjust.placeholder=byCash?(state.error?"현금분 확인":"자동 "+money(state.change)+"원"):reverse?(state.error?"외상 검산":"자동 "+money(state.change)+"원"):state.minimum===undefined?"자동":"자동 "+money(state.minimum)+"원";
       input.setAttribute("aria-invalid",String(!!input.value.trim()&&state.field==="tender"));
       adjust.setAttribute("aria-invalid",String(state.field==="change"));
       card.setAttribute("aria-invalid",String(state.field==="card"));
       credit.setAttribute("aria-invalid",String(state.field==="credit"));
-      const detail=reverse||!!(adjust.value.trim()||card.value.trim());
+      const detail=byCash||reverse||!!(adjust.value.trim()||card.value.trim());
       result.toggleAttribute("data-split",detail&&!state.error);
       result.innerHTML=cashChangeResult(state,detail);
     };
@@ -18543,7 +18562,7 @@ function previewManualLines(items,heading,caption,conflict,form,categories,catal
       card.select();
       card.scrollIntoView({block:"center"});
     };
-    input.oninput=adjust.oninput=card.oninput=credit.oninput=update;
+    input.oninput=adjust.oninput=card.oninput=credit.oninput=share.oninput=update;
     update();
   }
   const buttons=Array.from(modal.querySelectorAll("[data-edit]"));
