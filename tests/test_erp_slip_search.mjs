@@ -39,7 +39,7 @@ import {slipOpeningStocks,slipOpeningLines} from "../static/erp/desktop.js";
   console.log("PASS item search opening quantities require the exact product, warehouse, unit and viewer");
 }
 
-import {manualMemoSummary,manualActionDetail,manualPreviewCategories,manualPreviewMarks,manualPreviewNote,manualPreviewPayment,quickVoucherSummary,manualListShortcut,hasQuickItemInput,quickItemShortcut,quickItemHint,quickItemQuery,quickCashChange,quickCashSplit,manualLineBlocker,manualAppendInvalid} from "../static/erp/ledger.js";
+import {manualMemoSummary,manualActionDetail,manualPreviewCategories,manualPreviewMarks,manualPreviewNote,manualPreviewPayment,quickVoucherSummary,manualListShortcut,hasQuickItemInput,quickItemShortcut,quickItemHint,quickItemQuery,quickCashChange,quickCreditRange,quickCashSplit,manualLineBlocker,manualAppendInvalid} from "../static/erp/ledger.js";
 import {historyStockDetails,journalEntryIndex,checkedPartyBalances,ledgerSelectionTop,alignLedgerSelection} from "../static/erp/desktop.js";
 {
   const media=globalThis.matchMedia,style=globalThis.getComputedStyle;
@@ -7613,6 +7613,12 @@ assert.match(slipSaveKeys(true,false),/Ctrl\+Enter 품목별 분리 저장 · �
   assert.match(quickCashChange(9850n,"10,000"),/거스름돈 .*150원/);
   console.log("PASS quick cash preview keeps keypad addition out of free text and compares exact tender to rounded total");
   {
+    assert.deepEqual(quickCreditRange(3260n,0n,"2,000"),[1260n,1260n]);
+    assert.deepEqual(quickCreditRange(3260n,1000n,"2000"),[260n,1260n]);
+    assert.deepEqual(quickCreditRange(3260n,5000n,""),[0n,3260n]);
+    assert.deepEqual(quickCreditRange(1000000000000n,5n,""),[999999999995n,999999999999n]);
+    assert.equal(quickCreditRange(1000000000000n,0n,""),null);
+    for(const bad of ["3261","2,00","-1","1.5"])assert.equal(quickCreditRange(3260n,0n,bad),null);
     const creditReview=(cash,card,credit)=>quickCashSplit(13030n,cash,"",card,credit);
     assert.deepEqual(creditReview("20000","2000","3,030"),{minimum:6970n,tender:20000n,change:12000n,cash:8000n,card:2000n,credit:3030n,balance:0n});
     assert.equal(creditReview("0","","13030").cash,0n);
