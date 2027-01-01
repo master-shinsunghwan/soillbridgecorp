@@ -16006,15 +16006,20 @@ export function paymentSelectionReview(plan,methodId,bookId,editing=false){
   return method+" · "+book;
 }
 
-export function partyLedgerLookup(query,parties,moves=new Map(),books,returnReference){
+export function partyLedgerLookup(query,parties,moves=new Map(),books,returnReference,statementStatus){
   const terms=[],checks=[];
   let sides;
   const movement=movementLineLookup(query);
   for(const token of movement.terms){
-    const field=/^(거래처구분|현재미결|결제구분|결제방법|결제예정)[:：](.*)$/.exec(token);
+    const field=/^(개별명세서|거래처구분|현재미결|결제구분|결제방법|결제예정)[:：](.*)$/.exec(token);
     if(!field){terms.push(token);continue;}
     const value=field[2];
-    if(field[1]==="결제구분"){
+    if(field[1]==="개별명세서"){
+      const state=new Map([["일치","보관 일치"],["변경","보관 후 변경"],["미보관","미보관"],
+        ["취소보관","취소 · 보관본"],["취소미보관","취소 · 미보관"],["확인필요","확인 필요"]]).get(value);
+      if(!state||!statementStatus)return ()=>false;
+      checks.push(e=>statementStatus(e)?.state===state);
+    }else if(field[1]==="결제구분"){
       if(!["수금","지급"].includes(value))return ()=>false;
       checks.push(e=>e.kind===(value==="수금"?"receipt":"payment"));
     }else if(field[1]==="결제방법"||field[1]==="결제예정"){
@@ -20609,6 +20614,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     $("finSearch").title+=" · 품목 메모 · 중요도:보통, 중요도:중요, 중요도:매우중요";
     if(!isCash()){
       $("finSearch").placeholder+=" · 거래처구분:매출처 · 현재미결:있음";
+      $("finSearch").title+=" · 개별명세서:일치, 변경, 미보관, 취소보관, 취소미보관, 확인필요 (반입은 원매출 기준 · 기간 명세서 및 실제 발송과 별개)";
       $("finSearch").title+=" · 출고·회수 물류행:SB-TEST-001";
       $("finSearch").title+=" · 결제구분:수금 또는 지급 · 결제방법:현금 또는 은행 또는 미기록 (수금·지급 전표 기준) · 결제예정:현금 또는 은행 (매출·매입 입력 시 계획)";
       $("finSearch").placeholder+=" · 결제구분:수금 · 결제방법:은행";
@@ -20642,7 +20648,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
 
   function listing(searchChanged=false,anchor){
     const acct=isCash(), q=view.query.trim();
-    const match=acct?ledgerLineLookup(q,books,returnReference):partyLedgerLookup(q,db.parties,movementById,books,returnReference);
+    const match=acct?ledgerLineLookup(q,books,returnReference):partyLedgerLookup(q,db.parties,movementById,books,returnReference,statementStatus);
     const cells=r=>[r.effective_on,voucherNumber(r),ledgerCaption(r,entries),acct?r.book:r.party+" · "+r.party_code,
       r.memo+(r.credit_amount?" · "+modeName(r)+" "+money(r.credit_amount)+"원":""),...(view.drafts?[money(tradeDirection(r)*BigInt(r.gross))]:
       acct?[r.cash>0?money(r.cash):"",r.cash<0?money(-r.cash):"",money(r.book_balance)]:

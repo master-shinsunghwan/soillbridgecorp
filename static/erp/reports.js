@@ -1106,7 +1106,7 @@ export function statementStatusLookup(finance){
   let reader;
   return row=>{
     if(!row||row.state!=="posted"||!["sale","sale_return"].includes(row.kind))return;
-    const unknown={label:"확인 필요"};
+    const unknown={label:"확인 필요",state:"확인 필요"};
     if(!Array.isArray(finance.revisions))return unknown;
     reader??=statementReader(finance);
     const entry=reader.index.get(row.id);
@@ -1132,7 +1132,7 @@ export function statementStatusLookup(finance){
       if(entry.reversal_id)note+=" · 취소된 "+kind+(included?" 포함":" 제외");
       else note+=" · "+kind+(included?" 포함":" 미반영");
     }
-    return {label:note,sale,last};
+    return {label:note,state,sale,last};
   };
 }
 

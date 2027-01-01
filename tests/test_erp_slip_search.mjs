@@ -12866,6 +12866,18 @@ import {filterRecentPrices,recentVoucherLabel,recentSupplyPreview,recentBookKey,
       assert.equal(inspect(invalid),"확인 필요");
       assert.equal(inspect(selected),"확인 필요");
     }
+    const finds=(query,entries,revisions,entry)=>partyLedgerLookup(query,[],new Map(),undefined,undefined,
+      statementStatusLookup({entries,revisions,products}))({entry,search:["개별명세서:미보관"]});
+    assert.ok(finds("개별명세서:미보관",[sale],[],sale));
+    assert.ok(finds("개별명세서:일치",posted,[second,first],credit));
+    assert.ok(finds("개별명세서:변경",posted,[first],selected));
+    assert.ok(finds("개별명세서:취소보관",[voidSale],[first],voidSale));
+    assert.ok(finds("개별명세서:취소미보관",[voidSale],[],voidSale));
+    assert.ok(finds("개별명세서:확인필요",[sale],[{...first,document:null}],sale));
+    for(const query of ["개별명세서:미보관","개별명세서:발송","개별명세서:","개별명세서:일치 개별명세서:변경"])
+      assert.equal(finds(query,posted,[second,first],selected),false);
+    assert.equal(finds("개별명세서:미보관",[voidSale],[],voidSale),false);
+    assert.equal(finds("개별명세서:미보관",entries,[],entries[2]),false);
     console.log("PASS individual archive status follows selected sale, active and canceled returns, order identity and versions");
   }
   for(const [cost_type,label] of [["shipping","택배비"],["fee","수수료"]]){
