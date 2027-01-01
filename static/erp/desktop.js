@@ -6927,15 +6927,35 @@ export function dailyReportRows(rows,section,tradeKinds=dailyTradeKinds){
 }
 
 // The selected activity date does not decide whether a later reversal can be saved.
-export function journalClosingNote(periods,row){
-  if(!row||!["sale","purchase","sale_return","purchase_return"].includes(row.kind))return "";
+function closingMatch(periods,row){
+  if(!row||!["sale","purchase","sale_return","purchase_return"].includes(row.kind))return "대상 외";
   const side=row.kind.replace(/_return$/,""),day=row.effective_on;
-  const unknown="정산 마감 기간 확인 필요 · 다시 조회하세요.";
-  if(!row.party_id||!validReportDay(day)||![1,-1].includes(row.factor)||!validClosingPeriods(periods))return unknown;
+  const unknown="확인 필요";
+  if(!row.party_id||!validReportDay(day)||![1,-1].includes(row.factor)||!periods)return unknown;
   const matches=periods.filter(p=>p.party===row.party_id&&p.side===side&&p.start<=day&&day<=p.end);
   if(matches.length>1)return unknown;
-  if(!matches.length)return "";
-  const {start,end}=matches[0];
+  return matches[0]||"미마감";
+}
+
+export function journalClosingSummary(periods,rows){
+  const counts={"마감":0,"미마감":0,"대상 외":0,"확인 필요":0};
+  const byParty=new Map(),valid=validClosingPeriods(periods);
+  if(valid)for(const p of periods){
+    if(!byParty.has(p.party))byParty.set(p.party,[]);
+    byParty.get(p.party).push(p);
+  }
+  for(const row of rows){
+    const match=closingMatch(valid?(byParty.get(row.party_id)||[]):null,row);
+    counts[typeof match==="string"?match:"마감"]++;
+  }
+  return Object.entries(counts).filter(([,n])=>n).map(([label,n])=>label+" "+fmt(n)+"행").join(" · ");
+}
+
+export function journalClosingNote(periods,row){
+  const match=closingMatch(validClosingPeriods(periods)?periods:null,row);
+  if(match==="확인 필요")return "정산 마감 기간 확인 필요 · 다시 조회하세요.";
+  if(typeof match==="string")return "";
+  const {start,end,side}=match,day=row.effective_on;
   return (row.factor===-1?"취소일 ":"거래일 ")+day+" · "+kinds[side]+" 정산 마감 ("+start+" ~ "+end+")";
 }
 
@@ -7794,7 +7814,13 @@ export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,
       }else{
         line.dataset.selectedTotals="";
         line.setAttribute("role","status");
-        line.innerHTML="선택 "+fmt(count)+"행"+(v.split?"":" 합계 · "+journalTotals(rows.filter(r=>checked.has(slipKey(r))),false,true,entries));
+        const selected=rows.filter(r=>checked.has(slipKey(r)));
+        line.innerHTML="선택 "+fmt(count)+"행"+(v.split?"":" 합계 · "+journalTotals(selected,false,true,entries));
+        const closing=document.createElement("span");
+        closing.dataset.selectedClosing="";
+        closing.textContent="　정산 기준 · "+journalClosingSummary(db.finance.closedPeriods,selected);
+        closing.title="거래일·취소일 기준입니다. 관리자 확인 또는 수정 가능 여부와 별개입니다.";
+        line.append(closing);
         summary.append(line);
       }
       line.append(" ",reset);

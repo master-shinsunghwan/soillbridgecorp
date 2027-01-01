@@ -13816,7 +13816,7 @@ import {ledgerClosingNote} from "../static/erp/ledger.js";
   assert.equal(ledgerClosingNote(periods,{...r,party_id:"P2"}),"");
   console.log("PASS ledger settlement period follows draft, posted and canceled trade dates");
 }
-import {journalClosingNote} from "../static/erp/desktop.js";
+import {journalClosingNote,journalClosingSummary} from "../static/erp/desktop.js";
 {
   const p={party:"A",side:"sale",start:"2026-12-28",end:"2026-12-31"};
   const row={party_id:"A",kind:"sale",factor:1,effective_on:p.start,trade_date:p.start,balju_order:"SO-2"};
@@ -13829,6 +13829,11 @@ import {journalClosingNote} from "../static/erp/desktop.js";
   for(const periods of [null,[p,p],[{...p,end:"2026-12-32"}]])assert.match(note({},periods),/확인 필요/);
   assert.equal(note({},[]),"");
   assert.equal(journalClosingNote([p],null),"");
+  const mixed=[row,{...row,kind:"sale_return"},{...row,kind:"purchase"},
+    {...row,factor:-1,effective_on:"2027-01-01"},{...row,kind:"receipt"},{...row,party_id:"B"}];
+  assert.equal(journalClosingSummary([p],mixed),"마감 2행 · 미마감 3행 · 대상 외 1행");
+  assert.equal(journalClosingSummary([p,p],mixed),"미마감 3행 · 대상 외 1행 · 확인 필요 2행");
+  assert.equal(journalClosingSummary(null,mixed),"대상 외 1행 · 확인 필요 5행");
   console.log("PASS daybook settlement indicator follows party, side and reversal date");
 }
 import {dispatchFreightIndex,slipOrigin,currentJournalContext} from "../static/erp/desktop.js";
