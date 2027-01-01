@@ -19598,6 +19598,30 @@ export function lockDraftEditor(fields,save,more){
   };
 }
 
+// A single copy can change amount, party or book. Compare the saved draft to
+// the submitted fields, retaining only the selected original's identity.
+export function singleCopyResult(snapshot,data){
+  const unknown={ok:false,message:"복사 초안 대조 미완료 · 다시 입력하지 말고 장부에서 전표번호와 복사 원본을 확인하세요."};
+  const entries=snapshot?.finance?.entries,trade=trades.includes(data.kind);
+  if(!data.request||!data.copyOrigin||data.copyOrigin===data.request||!data.actor||snapshot?.actor!==data.actor||
+      !uniqueEntryIds(entries)||(!trade&&!["income","expense"].includes(data.kind)))return unknown;
+  const row=entries.find(e=>e.id===data.request);
+  const quantity=trade?data.qty:1,tax=trade?data.tax:0;
+  if(!row||row.state!=="draft"||row.author!==data.actor||row.copy_origin_id!==data.copyOrigin||
+      row.trade_date!==data.date||row.kind!==data.kind||row.memo!==data.memo?.trim()||
+      (data.autoReference?!/^SB-\d{8,}$/.test(row.reference):!data.reference?.trim()||row.reference!==data.reference.trim())||
+      row.quantity!==quantity||row.price!==data.price||row.tax!==tax||row.gross!==quantity*data.price+tax||
+      row.movement_id||row.balju_link||row.balju_line||row.balju_order||row.booking_batch||row.bank_ref||
+      row.manual_group||row.target_id||row.reversal_id||row.quick_entry||
+      (row.manual_stock_id||"")!==(data.manualStock||"")||(row.cost_type||"")!==(data.costType||"")||
+      (row.no_proof??null)!==(data.noProof??null)||(row.slip_priority??null)!==(data.slipPriority??null)||
+      (row.slip_note??"").trim()!==(data.slipNote??"").trim()||
+      !quickCategoriesMatch({...row,quick_category_version:data.slipCategory||null},quickCategoryVersions(snapshot.finance)))return unknown;
+  if(trade?!data.party||row.party_id!==data.party||row.book_id||(row.sku_id||"")!==(data.sku||""):
+      !data.book||row.book_id!==data.book||row.party_id||row.sku_id)return unknown;
+  return {ok:true};
+}
+
 // A new lightning entry starts with an empty number. Never carry a favorite,
 // amount or memo across saves, or continue from an unverified response.
 export function fastDraftResult(snapshot,data){
@@ -26565,7 +26589,8 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     const reviewed=manualDecision&&manualReviews.get(payload);
     const fastDraft=data.op==="draft"&&repeat?.hasAttribute("data-fast-repeat");
     const quickCash=data.op==="draft"&&data.quickEntry&&!fastDraft&&["income","expense"].includes(data.kind);
-    const verifyResult=fastDraft||quickCash||linkedDraft||manualBatch||manualDecision;
+    const singleCopy=data.op==="draft"&&!!data.copyOrigin;
+    const verifyResult=singleCopy||fastDraft||quickCash||linkedDraft||manualBatch||manualDecision;
     let acknowledgement;
     let previousLedger=null;
     if(!view.journalEntry&&area.getClientRects().length){
@@ -26643,7 +26668,8 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         await manualDiscardRegister(api,data,reviewed):null;
       const pending=manualDecision?"처리 응답 수신 · 재처리 전 장부를 확인하세요.":"저장 응답 수신 · 재입력 전 장부를 확인하세요.";
       const refreshed=verifyResult?await refresh(pending,"snapshot",snapshot=>{
-        receipt=fastDraft||quickCash?cashEntryResult(snapshot,data,fastDraft):
+        receipt=singleCopy?singleCopyResult(snapshot,data):
+          fastDraft||quickCash?cashEntryResult(snapshot,data,fastDraft):
           manualDecision?manualDecisionResult(snapshot,data,acknowledgement,reviewed,register):
           manualBatch?manualDraftResult(snapshot,data,acknowledgement):
           movementDraftResult(snapshot,data,movement,acknowledgement.duplicate===true);

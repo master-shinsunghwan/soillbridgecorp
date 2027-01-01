@@ -5994,7 +5994,26 @@ import {repeatedCashWarning,repeatedCategoryChange} from "../static/erp/ledger.j
   assert.equal(repeatedCategoryChange({slip_category:memo},active,[]),"대표 거래범주 변경 · 직전 적요범주 · 배송 → 현재 미지정");
   console.log("PASS repeated voucher compares category identities across versions and keeps secondary order irrelevant");
 }
-import {closedDateChoice,copiedTradeDateChoice,rejectedTradeDay,tradeDateReview,reversalArchiveReview,lockDraftEditor,fastDraftResult,cashEntryResult,nextDraftFocus,previousDraftReview,repeatedCashDraft,repeatedTradeLines,entryHistoryTable,manualLineIssue,dueAmountReview} from "../static/erp/ledger.js";
+import {closedDateChoice,copiedTradeDateChoice,rejectedTradeDay,tradeDateReview,reversalArchiveReview,lockDraftEditor,singleCopyResult,fastDraftResult,cashEntryResult,nextDraftFocus,previousDraftReview,repeatedCashDraft,repeatedTradeLines,entryHistoryTable,manualLineIssue,dueAmountReview} from "../static/erp/ledger.js";
+{
+  const data={actor:3,request:"new",copyOrigin:"original",kind:"purchase",party:"A",sku:"pan",
+    qty:1,price:2961,tax:299,date:"2026-12-29",reference:" COPY ",memo:" 수정 ",manualStock:"stock",noProof:false};
+  const row={id:"new",author:3,copy_origin_id:"original",state:"draft",kind:data.kind,party_id:"A",sku_id:"pan",
+    trade_date:data.date,quantity:1,price:2961,tax:299,gross:3260,reference:"COPY",memo:"수정",manual_stock_id:"stock",no_proof:false};
+  const check=(changes={},input={},actor=3)=>singleCopyResult({actor,finance:{entries:[{...row,...changes}]}},{...data,...input}).ok;
+  assert.equal(check(),true);
+  assert.equal(check({}, {},4),false);
+  assert.equal(check({reference:"SB-00000008"},{reference:"",autoReference:true}),true);
+  for(const bad of [{state:"posted"},{copy_origin_id:null},{author:4},{trade_date:"2026-12-28"},{party_id:"B"},
+      {manual_stock_id:null},{movement_id:"m"},{balju_order:"o"},{quantity:2},{tax:296,gross:3257},
+      {price:3000},{gross:3257},{memo:"전표"},{no_proof:true},{slip_category:{category:"c"}}])
+    assert.equal(check(bad),false);
+  const cash={kind:"expense",party:null,sku:null,manualStock:null,book:"B",price:3257};
+  const saved={kind:"expense",party_id:null,sku_id:null,manual_stock_id:null,book_id:"B",price:3257,tax:0,gross:3257};
+  assert.equal(check(saved,cash),true);
+  assert.equal(check({...saved,book_id:"C"},cash),false);
+  console.log("PASS single copies verify edited amounts, author, stock choice and exact origin");
+}
 {
   const data={op:"draft",actor:3,request:"req",favoriteOrigin:"old",book:"B",kind:"expense",
     date:"2024-02-23",price:3257,reference:" FAST ",memo:" 배송비 "};
