@@ -1013,6 +1013,12 @@ header:has(#moveHeading)>button{flex:none}
  #slipSearch section{overflow:visible;max-height:none;scroll-margin-top:56px}
  #slipSearch :is(table,tbody){display:block}
  #slipSearch thead{display:none}
+ #slipSearch thead:has([data-slip-sort]){display:block}
+ #slipSearch thead tr{display:flex;flex-wrap:wrap;gap:4px;padding:6px}
+ #slipSearch thead th{display:none}
+ #slipSearch thead th:has([data-slip-sort]){display:block;position:static;min-width:0;padding:0;border:none}
+ #slipSearch th [data-slip-sort]{min-height:40px;padding:4px 8px;font-size:13px}
+ #slipSearch th[aria-sort] [data-slip-sort]{background:var(--selected);color:var(--green)}
  #slipSearch tr{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px 10px;padding:12px;border-bottom:1px solid var(--control)}
  #slipSearch tr[data-hit] td:nth-child(n){min-width:0;white-space:normal;overflow-wrap:anywhere;text-align:left;border:none;padding:0}
  #slipSearch tr[data-hit] td:is([data-label="품목코드 · 품목명"],[data-label="적요"],.slipNote){grid-column:1/-1}

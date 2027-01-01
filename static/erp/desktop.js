@@ -2427,6 +2427,15 @@ export function itemHistoryOrder(value,productHistory=false){
   return productHistory?"first":"last";
 }
 
+// Trade and combined searches share their retrieval order. Item search has its own.
+export function resetSlipDisplayOrders(orders,mode){
+  if(mode==="item")orders.delete("item");
+  else{
+    orders.delete("trade");
+    orders.delete("all");
+  }
+}
+
 export function slipHeaderOrder(title,order){
   const choices=slipOrders.get(title==="거래일자"?"날짜":title==="거래처명"?"장부명 · 코드":title);
   if(!choices)return null;
@@ -3258,7 +3267,7 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
     if(field===fields.limit)return refreshLimit();
     if(field===fields.count)limitMode();
     if(field===fields.order){
-      displayOrders.clear();
+      resetSlipDisplayOrders(displayOrders,mode);
       saveHistoryOrder();
     }
     if([fields.count,fields.direction,fields.remember].includes(field)){
@@ -3282,7 +3291,7 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
   form.onreset=()=>setTimeout(()=>{
     pickedProduct=null;
     followCutoff=true;
-    displayOrders.clear();
+    resetSlipDisplayOrders(displayOrders,mode);
     limitMode();
     saveHistoryOrder(true);
     if(mode==="item"||historyFilters)saveItemOptions();

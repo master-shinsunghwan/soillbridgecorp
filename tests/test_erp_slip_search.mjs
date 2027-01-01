@@ -8120,7 +8120,16 @@ import {historyPrintScope,slipPrintConditions} from "../static/erp/desktop.js";
   assert.doesNotMatch(filtered,/내부 팬/);
   console.log("PASS item history uses the applied private revision and keeps alias text out of print scope");
 }
-import {slipHeaderOrder,itemHistoryOrder} from "../static/erp/desktop.js";
+import {slipHeaderOrder,itemHistoryOrder,resetSlipDisplayOrders} from "../static/erp/desktop.js";
+{
+  const orders=new Map([["trade","last"],["all","party"],["item","price"]]);
+  for(const mode of ["trade","all","item"]){
+    const copy=new Map(orders);
+    resetSlipDisplayOrders(copy,mode);
+    assert.deepEqual([...copy],mode==="item"?[["trade","last"],["all","party"]]:[["item","price"]]);
+  }
+  console.log("PASS slip search order changes preserve the independent tab's display order");
+}
 {
   for(const key of [null,"","unknown","__proto__"]){
     assert.equal(itemHistoryOrder(key,true),"first");
