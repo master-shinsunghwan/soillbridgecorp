@@ -1175,6 +1175,7 @@ header:has(#moveHeading)>button{flex:none}
 #tradePreview.orderReport [role=status]{color:var(--green);overflow-wrap:anywhere}
 #tradePreview.orderHistory{width:min(1300px,96vw)}
 #tradePreview.orderHistory h2{margin:0}
+#tradePreview.movementPrint section p,
 #tradePreview.orderHistory p{overflow-wrap:anywhere}
 #tradePreview.orderHistory [data-order]{font-size:15px;color:var(--green);font-weight:600}
 #tradePreview.orderHistory [role=status]{font-size:13px;color:var(--muted)}

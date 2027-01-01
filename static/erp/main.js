@@ -730,14 +730,18 @@ function bindMovementHeading(v){
   const stock=stockById.get(v.exactStock),party=db.parties.find(p=>p.id===v.moveParty);
   const profile=stock&&profileOf(stock);
   const product=stock?[stock.code,stock.name,profile.alias,profile.brand].filter(Boolean).join(" · "):"";
-  const partner=party?party.name+" · "+party.code:"";
+  const partner=party?tradeLabel(party)+" · "+party.code+" · "+party.name:"";
   const period=v.from&&v.from===v.to?v.from:v.from||v.to?(v.from||"처음")+" ~ "+(v.to||"현재"):"전체 기간";
   const heading=document.createElement("button");
   heading.id="moveHeading";
   const base=document.createElement("span");
   base.className="moveBase";
   base.textContent=labels.moves+" · ";
-  heading.append(base,product||partner||period);
+  const scope=[product,v.warehouse,partner].filter(Boolean).join(" · ");
+  const query=v.query.trim();
+  const searched=query&&query!==stock?.code&&query!==party?.code;
+  const summary=[scope,period,searched?"검색어 적용":""].filter(Boolean).join("　|　");
+  heading.append(base,summary);
   heading.title=heading.textContent+" · "+(stock?"품목 선택":party?"거래처 선택":"자료일자 찾기");
   heading.setAttribute("aria-label",heading.title);
   title.replaceChildren(heading);
@@ -751,8 +755,8 @@ function bindMovementHeading(v){
       const day=kst(row.created_at).slice(0,10);
       counts.set(day,(counts.get(day)||0)+1);
     }
-    const scope=[product,v.warehouse,partner].filter(Boolean).join(" · ")||"전체 수불";
-    findMovementDate(v,counts,selected&&kst(selected.created_at).slice(0,10),scope,(from,to,period)=>{
+    const dateScope=scope||"전체 수불";
+    findMovementDate(v,counts,selected&&kst(selected.created_at).slice(0,10),dateScope,(from,to,period)=>{
       Object.assign(v,{from,to,period,scroll:0,id:null,filters:{},query:stock?.code||"",printSelection:null});
       draw();
       $("moveDatePick")?.focus({preventScroll:true});
@@ -766,6 +770,7 @@ function bindMovementHeading(v){
       try{select.showPicker?.();}catch{}
     }else dates.click();
   };
+  return summary;
 }
 function draw(){
   const v=view(), warehouses=[...new Set(db.stock.map(s=>s.warehouse))];
@@ -1141,7 +1146,7 @@ function draw(){
       $("moveItemOpen").onclick=()=>movementItemsDialog(db,v,navigate);
       $("commands").insertAdjacentHTML("beforeend",button("자료일자 찾기",'id="moveDatePick" aria-haspopup="dialog"'));
     }
-    bindMovementHeading(v);
+    const movementScope=bindMovementHeading(v);
     $("commands").insertAdjacentHTML("beforeend",button("물류거래내역",'id="movementReport"'));
     $("movementReport").onclick=()=>movementReport(v,warehouses);
     if(v.movementOrigin&&v.movementOrigin.actor===db.actor){
@@ -1184,7 +1189,8 @@ function draw(){
           copy[3]=item(records[i]).code+" · "+row[3];
           return copy;
         });
-        const hints=[v.moveField==="specification"?"규격은 현재 품목대장 기준입니다.":"",measure?.hint,sorting?.hint];
+        const filtered=Object.values(v.filters||{}).some(value=>value?.trim());
+        const hints=[movementScope,filtered?"열 검색 적용":"",v.moveField==="specification"?"규격은 현재 품목대장 기준입니다.":"",measure?.hint,sorting?.hint];
         printMovements("재고 수불부",headers,printable,records.indexOf(selected),hints.filter(Boolean).join(" "),v.printSelection);
       };
     }
