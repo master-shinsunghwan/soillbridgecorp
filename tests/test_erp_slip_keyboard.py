@@ -527,7 +527,13 @@ class SlipKeyboardTests(unittest.TestCase):
                         window.submission=headers;
                         return Response.json({count:4,batch:"test"});
                       }
-                      return Response.json({rows,dispatch,version:"test"});
+                      const preview=structuredClone(dispatch);
+                      if(window.checkRates){
+                        Object.assign(preview[0],{fee:null,lineFees:[3257,3800]});
+                        Object.assign(preview[1],{fee:null,lineFees:[null],blocked:[true]});
+                        Object.assign(preview[2],{fee:null,lineFees:[null],own:null});
+                      }
+                      return Response.json({rows,dispatch:preview,version:"test"});
                     };
                     bookingReview({actor:1,permissions:["erp_finance_write"]},[new Blob(["test"])],
                       async()=>true,()=>{},true);
@@ -536,6 +542,35 @@ class SlipKeyboardTests(unittest.TestCase):
                 date, party = filters.nth(0), filters.nth(1)
                 summary = page.locator("#batchSummary")
                 approve = page.get_by_label("합포 · 주문 전체 택배비 확인")
+                expect(summary).to_contain_text("선택 1건")
+                page.evaluate("window.checkRates=true")
+                page.locator("#batchReview").click()
+                expect(summary).to_contain_text("선택 0건")
+                cards = page.locator(".dispatchOrder")
+                parcel = cards.filter(has_text="품목별 운임이 다릅니다")
+                fee = parcel.get_by_label("택배비", exact=True)
+                expect(fee).to_have_value("")
+                expect(cards.filter(has_text="매출 P2")).to_contain_text("개별배송 불가")
+                approve.check()
+                expect(page.locator("#batchSave")).to_be_disabled()
+                fee.fill("0")
+                expect(approve).not_to_be_checked()
+                approve.check()
+                expect(parcel).to_contain_text("택배비 0원")
+                expect(page.locator("#batchAmounts")).to_contain_text("초안 4건 · 매입 2,200원 · 매출 2,200원")
+                fee.fill("3800")
+                expect(approve).not_to_be_checked()
+                expect(page.locator("#batchSave")).to_be_disabled()
+                date.select_option("2027-01-01")
+                unknown = page.locator(".dispatchOrder:visible")
+                expect(unknown).not_to_contain_text("매입·매출 동일 택배비")
+                unknown.get_by_label("택배비", exact=True).fill("3257")
+                expect(page.locator("#batchSave")).to_be_disabled()
+                unknown.locator("select").select_option("own")
+                expect(page.locator("#batchAmounts")).to_contain_text("초안 3건 · 매입 1,100원 · 매출 4,357원")
+                date.select_option("2027-01-02")
+                page.evaluate("window.checkRates=false")
+                page.locator("#batchReview").click()
                 expect(summary).to_contain_text("선택 1건")
                 approve.check()
                 expect(summary).to_contain_text("선택 2건")

@@ -123,7 +123,8 @@ function dailyReview(db,rows,groups,host,chosen,canWrite,update,scope){
       const key=g.lines[0];
       card.freightDay.textContent=freight>0n&&choice.value?
         "택배비 전표일 · "+dispatchPostingDates(rows[key],rows[key+1],own):"";
-      const summary=(own?"소일브릿지 택배비":"매입·매출 동일 택배비")+" "+won(charge)+
+      const basis=!choice.value?"배송 기준 미선택":own?"소일브릿지 택배비":"매입·매출 동일 택배비";
+      const summary=basis+" "+(charge==null?"금액 미확인":won(charge))+
         (issue?"":" · "+(g.saleOnly?"":"매입 합계 "+won(cost+(own?0n:freight))+" · ")+"매출 합계 "+won(goods+freight));
       result.textContent=issue?issue+" · "+summary:summary;
       result.className=issue?"check":"ready";
@@ -172,7 +173,7 @@ function dailyReview(db,rows,groups,host,chosen,canWrite,update,scope){
     choice.value=g.own==null?"":g.own?"own":"vendor";
     if(g.own!=null||!canWrite)choice.parentElement.hidden=true;
     const fee=card.fee=field(freight,"택배비",g.fee);
-    if(g.own==null)fee.placeholder="운임 확인";
+    if(g.fee==null)fee.placeholder="운임 직접 확인";
     const mixed=g.lineFees.some(n=>n!==g.lineFees[0]);
     cell(freight,"small",mixed?"품목별 운임이 다릅니다. 합포 운임을 확인하세요.":
       g.fee==null?"제품 운임 미확인":"제품별 기준 "+won(g.fee));
@@ -182,7 +183,7 @@ function dailyReview(db,rows,groups,host,chosen,canWrite,update,scope){
       const item=cell(box,"div","");
       cell(item,"b",r.code+" · "+r.product+" · "+r.uid);
       cell(item,"small","상품 전표일 · "+dispatchPostingDates(b,r,g.saleOnly));
-      if(g.combined)cell(item,"small",g.blocked[position]?"개별배송 불가":
+      if(g.combined||g.blocked[position])cell(item,"small",g.blocked[position]?"개별배송 불가":
         "개별 운임 "+(g.lineFees[position]==null?"미확인":won(g.lineFees[position])));
       const fields=cell(item,"div","");
       fields.className="dispatchInputs";
