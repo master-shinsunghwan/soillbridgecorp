@@ -5284,6 +5284,35 @@ function openDateSearch(v,counts,selectedDate,message,formatCount,empty,apply,to
     let active=days.find(button=>button.dataset.date===anchor)||days[0];
     for(const button of days)button.tabIndex=button===active?0:-1;
     active.autofocus=true;
+    // Jump within the loaded results only. A month change never applies a period.
+    const months=new Map();
+    for(const button of days){
+      const key=button.dataset.date.slice(0,7);
+      if(!months.has(key))months.set(key,[]);
+      months.get(key).push(button);
+    }
+    if(months.size>1){
+      const bar=document.createElement("div");
+      bar.className="buttons";
+      bar.innerHTML='<select data-trade-month aria-label="자료가 있는 연월"></select><button type="button" data-month-jump>해당 월로 이동</button>';
+      const month=bar.querySelector("select");
+      for(const [key,rows] of months)month.add(new Option(key+" · "+rows.length+"일",key));
+      month.value=active.dataset.date.slice(0,7);
+      bar.querySelector("button").onclick=()=>months.get(month.value)[0].focus();
+      list.before(bar);
+      list.addEventListener("focusin",e=>{
+        if(e.target.dataset.date)month.value=e.target.dataset.date.slice(0,7);
+      });
+      const keys=[...months.keys()];
+      list.addEventListener("keydown",e=>{
+        if(!plainTradeKey(e)||!["PageUp","PageDown"].includes(e.key))return;
+        e.preventDefault();
+        const index=keys.indexOf(active.dataset.date.slice(0,7));
+        const rows=months.get(keys[index+(e.key==="PageUp"?-1:1)]);
+        if(rows)rows[0].focus();
+      });
+      modal.querySelector("[role=status]").textContent+=" 목록에서 PgUp·PgDn 월 이동.";
+    }
     list.addEventListener("focusin",e=>{
       if(!days.includes(e.target))return;
       active.tabIndex=-1;
