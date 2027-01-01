@@ -13816,6 +13816,21 @@ import {ledgerClosingNote} from "../static/erp/ledger.js";
   assert.equal(ledgerClosingNote(periods,{...r,party_id:"P2"}),"");
   console.log("PASS ledger settlement period follows draft, posted and canceled trade dates");
 }
+import {tradePaymentCells} from "../static/erp/ledger.js";
+{
+  for(const [types,values] of [
+    [["sale","purchase"],["3,260",""]],
+    [["sale_return","purchase_return"],["-3,260",""]],
+    [["receipt","payment","sale_credit","purchase_credit"],["","3,260"]],
+    [["sale_refund","purchase_refund"],["","-3,260"]],
+    [["expense","income"],["",""]]
+  ])for(const kind of types){
+    const row={kind,gross:3260,factor:1,credit_amount:600,balju_order:"SO-1"};
+    assert.deepEqual(tradePaymentCells(row),values);
+    assert.deepEqual(tradePaymentCells({...row,factor:-1}),values.map(v=>v.startsWith("-")?v.slice(1):v?"-"+v:""));
+  }
+  console.log("PASS party ledger separates signed trades, payments and refund rows");
+}
 import {journalClosingNote,journalClosingSummary} from "../static/erp/desktop.js";
 {
   const p={party:"A",side:"sale",start:"2026-12-28",end:"2026-12-31"};
