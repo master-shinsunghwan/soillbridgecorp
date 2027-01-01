@@ -25915,7 +25915,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
           use.onclick=async()=>{
             if(!await checkPrice(use,basis,true))return;
             const f=form.elements;
-            const reviewTax=f.costType&&f.price.value!==String(basis.price);
+            const reviewTax=resetsTax();
             if(reviewTax)f.tax.value="";
             f.price.value=basis.price;
             // Track the chosen receipt without implying its quantity or VAT was applied.
@@ -25924,6 +25924,19 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
             if(reviewTax)f.tax.focus();
           };
           info.append(use);
+          function resetsTax(){
+            const f=form.elements;
+            return f.costType&&f.price.value!==String(basis.price);
+          }
+          if(!issue&&resetsTax()&&form.elements.tax.value!==""){
+            const warning=document.createElement("small");
+            warning.id="recentTaxReset";
+            warning.dataset.recentTaxReset="";
+            warning.className="baljuWarning";
+            warning.textContent="이전 단가 적용 시 세액이 지워집니다. 적용 후 다시 입력하세요.";
+            use.setAttribute("aria-describedby",warning.id);
+            info.append(warning);
+          }
           const pair=totalDeal&&!blocked&&!form.elements.qty.readOnly&&latestTradePair(basis,scope);
           if(pair){
             const both=document.createElement("button");
