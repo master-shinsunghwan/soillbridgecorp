@@ -3702,7 +3702,7 @@ function showQuickDateNotice(container,notice){
   return hint;
 }
 
-function bindQuickDate(root,initial,notice,confirmMonth){
+function bindQuickDate(root,initial,notice,confirmMonth,serverDay){
   const year=root.querySelector("[name=quickYear]"),month=root.querySelector("[name=quickMonth]");
   const day=root.querySelector("[name=quickDay]"),weekday=root.querySelector("small");
   const options=(count,label,start=1)=>Array.from({length:count},(_,i)=>[start+i,(start+i)+label]);
@@ -3723,8 +3723,8 @@ function bindQuickDate(root,initial,notice,confirmMonth){
     root.before(warning);
   }
   function change(reset){
-    // An open picker can cross midnight. Refresh its entire range together.
-    const today=kstDate();
+    // History may have refreshed across midnight while the picker stayed open.
+    const today=serverDay();
     const parts=reset?null:[year,month,day].map(field=>Number(field.value));
     const {choice:next,notice:message}=quickDateSelection(today,parts);
     const apply=()=>{
@@ -3737,7 +3737,7 @@ function bindQuickDate(root,initial,notice,confirmMonth){
   }
   root.onchange=()=>change(false);
   root.querySelector("[data-today]").onclick=()=>change(true);
-  const today=kstDate();
+  const today=serverDay();
   const selected=quickDateSelection(today,initial,notice);
   draw(selected.choice,today);
   warn(selected.notice);
@@ -5643,7 +5643,7 @@ function editQuickDraft(db,api,row,done,column){
   if(lookup)lookup.onclick=()=>{
     if(!ready()||uncertain||checkError)return;
     const day=f.day.value,date=row.trade_date.slice(0,8)+day.padStart(2,"0");
-    if(!/^\d{1,2}$/.test(day)||!tradeWeekday(date)||date>kstDate()){
+    if(!/^\d{1,2}$/.test(day)||!tradeWeekday(date)||date>ledgerServerDay(asOf)){
       f.day.focus();
       return;
     }
@@ -5699,7 +5699,7 @@ function editQuickDraft(db,api,row,done,column){
   function review(){
     const values=Object.fromEntries(new FormData(form));
     if(lookup)values.revisionBook=bookId;
-    let result=quickRevisionData(row,values,db.actor,request,exempt);
+    let result=quickRevisionData(row,values,db.actor,request,exempt,ledgerServerDay(asOf));
     if(result.data?.previousQuickDate&&closedTradePeriod(db.finance.closedPeriods,row.party_id,row.kind,result.data.date))
       result={field:"day",error:"마감된 거래일입니다. 같은 달의 다른 일자를 확인하세요."};
     const info=proposed()&&!result.data?
@@ -6578,7 +6578,7 @@ function quickTrade(db,cash,source,choose,startNew,products,{switchBook,date,dat
       <button type="button" data-close>닫기</button></div>`;
   const form=modal.querySelector("form"),input=form.elements.slot;
   const history=source?null:quickHistoryLauncher(db,api,()=>day(),{onSaved:syncFavorites,onReport:syncRecent,report:historyReport});
-  const day=source?null:bindQuickDate(modal.querySelector(".quickDate"),date,dateNotice,history.confirmMonth);
+  const day=source?null:bindQuickDate(modal.querySelector(".quickDate"),date,dateNotice,history.confirmMonth,()=>ledgerServerDay(historyReport.asOf));
   const changeBook=modal.querySelector("[data-quick-switch]");
   if(changeBook)changeBook.onclick=()=>{
     const chosen=day(),notice=day.notice();
@@ -23363,7 +23363,14 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       if(op==="favorite"&&!copyableSlip(selected,isCash()))return;
       // Only the journal uses a temporary, unfiltered view. Never change a ledger tab's scope.
       // Keep verified history and any failed review within this F9 session.
-      if(op==="quickTrade")historyReport??=quickHistoryReport(db,refresh,navigate);
+      if(op==="quickTrade"){
+        historyReport??=quickHistoryReport(db,refresh,navigate);
+        if(!ledgerServerDay(historyReport.asOf)){
+          $("notice").classList.remove("success");
+          $("notice").textContent="빠른전표 기준일을 확인하지 못했습니다. 장부를 다시 조회하세요.";
+          return;
+        }
+      }
       const switchBook=view.journalEntry&&op==="quickTrade"?(day,notice)=>{
         mode=isCash()?"ledger":"cash";
         openForm("quickTrade",{quickDay:day,dateNotice:notice,historyReport});
