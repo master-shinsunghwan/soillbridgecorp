@@ -9,6 +9,33 @@ ERP = Path(__file__).resolve().parents[1] / "static" / "erp"
 
 @unittest.skipUnless(importlib.util.find_spec("playwright"), "Playwright is optional")
 class SlipKeyboardTests(unittest.TestCase):
+    def test_manual_sort_columns_with_native_scrollbar(self):
+        from playwright.sync_api import Error, sync_playwright
+        with sync_playwright() as p:
+            try:
+                browser = p.chromium.launch(executable_path=os.environ.get("WORKHUB_TEST_BROWSER"),
+                                            ignore_default_args=["--hide-scrollbars"])
+            except Error:
+                self.skipTest("Install a Playwright Chromium browser to run UI checks")
+            page = browser.new_page()
+            page.route("**/*", lambda route: route.abort())
+            page.set_content("""<style>*{box-sizing:border-box} :root{--line:#aaa}</style>
+                <dialog open id="manualSort"><div class="orderHeader"></div>
+                <div class="manualOrder" style="height:130px"></div></dialog>""")
+            page.add_style_tag(path=ERP / "desktop.css")
+            for width, count in ((1180, 1), (1180, 20), (901, 20)):
+                page.set_viewport_size({"width":width,"height":700})
+                scrolling, header, row = page.evaluate("""count=>{
+                  const head=document.querySelector(".orderHeader"),list=document.querySelector(".manualOrder");
+                  head.innerHTML="<span>순서</span>"+"<button>열</button>".repeat(8);
+                  list.innerHTML=("<button>"+"<span>1</span>".repeat(9)+"</button>").repeat(count);
+                  const positions=node=>Array.from(node.children,c=>Math.round(c.getBoundingClientRect().left));
+                  return [list.scrollHeight>list.clientHeight,positions(head),positions(list.firstChild)];
+                }""", count)
+                self.assertEqual(scrolling, count>1)
+                self.assertEqual(header, row)
+            browser.close()
+
     def test_search_focus_and_read_only_picker(self):
         from playwright.sync_api import Error, expect, sync_playwright
 

@@ -2071,6 +2071,11 @@ header:has(#moveHeading)>button{flex:none}
 :is(#manualSort,#manualPreview) :is([data-adjustment-total],strong) [data-amount]{font-weight:700}
 #manualSort .buttons{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));padding:12px}
 #manualSort .buttons button{padding-inline:3px}
+@media(min-width:901px){
+ /* Reserve the same space on both grids when Windows shows a vertical scrollbar. */
+ #manualSort .orderHeader{overflow:hidden}
+ #manualSort :is(.orderHeader,.manualOrder){scrollbar-gutter:stable}
+}
 @media(max-width:900px){
  #manualSort[open]{width:min(560px,96vw)}
  #manualSort .orderHeader{display:none}
