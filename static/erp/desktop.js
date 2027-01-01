@@ -4799,6 +4799,12 @@ export function currentJournalContext(finance,row,detail=true){
 }
 
 // Only appearance is remembered. Never carry a row filter across print sessions.
+export function journalFormatKey(actor,{cash,manual,currentOnly,settlement}){
+  if(!actor||cash||manual)return null;
+  const scope=settlement?"settlement":currentOnly?"current":"format";
+  return "erp.journal."+scope+".v1."+actor;
+}
+
 export function journalPrintFormat(value){
   return {layout:value?.layout==="single"?"single":"list",detail:value?.detail!==false};
 }
@@ -4871,7 +4877,7 @@ export function journalPrint(db,rows,current,{cash=false,cashPeriod=null,cashSea
     <label>인쇄 양식<select name="layout"><option value="list">한장에 모아서</option><option value="single">한장에 하나씩</option>
       ${cash?'<option value="cashSimple">입출금 장부 · 간단히</option>':""}
       ${canCompact?`<option value="compact">${compactTitle} · 간단히</option>`:""}
-      ${cash?"":`<option value="items">${itemTitle}</option>`}</select></label>
+      ${cash||settlement?"":`<option value="items">${itemTitle}</option>`}</select></label>
     ${canCompact?`<label hidden>전체 장부 잔액 기준일<select name="balanceDate">
       <option value="">표시 안 함</option>
       ${!daily&&from&&from<=today?`<option value="start">시작일 · ${esc(from)}</option>`:""}
@@ -4896,9 +4902,9 @@ export function journalPrint(db,rows,current,{cash=false,cashPeriod=null,cashSea
   const form=modal.querySelector("form"),sheets=modal.querySelector(".sheets"),f=form.elements;
   const print=form.querySelector("[type=submit]");
   // Printing a single voucher has its own detail preference, initially on.
-  const formatKey=!cash&&!manual&&db.actor?
-    (currentOnly?"erp.journal.current.v1.":"erp.journal.format.v1.")+db.actor:null;
-  const updateItems=formatKey&&!currentOnly?
+  const formatKey=journalFormatKey(db.actor,{cash,manual,currentOnly,settlement});
+
+  const updateItems=formatKey&&!currentOnly&&!settlement?
     bindJournalItemFormat(f,formatKey+(daily?".daily":".period"),daily):null;
   let format=journalPrintFormat();
   if(formatKey){
@@ -4910,7 +4916,7 @@ export function journalPrint(db,rows,current,{cash=false,cashPeriod=null,cashSea
     f.scope.options[0].text="결제 전표 전체 배정";
     f.scope.querySelector('[value="current"]').textContent="선택 배정 · "+printedVoucherNumber(current);
     f.scope.querySelector('[value="selected"]').remove();
-    f.layout.value="list";
+    f.order.closest("label").hidden=true;
   }
   if(manual){
     f.scope.options[0].text="함께 입력한 원거래";
@@ -5010,9 +5016,10 @@ export function journalPrint(db,rows,current,{cash=false,cashPeriod=null,cashSea
     {
       const download=form.querySelector("[data-xlsx]"),status=form.querySelector("[data-sheet-status]");
       const tooMany=data.length>300;
-      status.textContent=tooMany?"엑셀은 상세 300행까지 지원합니다. 기간이나 선택 범위를 줄이세요.":
+      const allocationNote=settlement&&data.length?(data.length===rows.length?"결제 전체":"결제 일부")+" · "+fmt(data.length)+"/"+fmt(rows.length)+"행 · ":"";
+      status.textContent=allocationNote+(tooMany?"엑셀은 상세 300행까지 지원합니다. 기간이나 선택 범위를 줄이세요.":
         cash?"엑셀은 조회 행과 거래 직후 잔액만 저장 · 소계·기간 잔액 제외 · 최대 300행":
-        compact?"엑셀은 거래행만 저장 · 소계와 잔액 제외":"엑셀은 소계 제외 · 최대 300행";
+        compact?"엑셀은 거래행만 저장 · 소계와 잔액 제외":"엑셀은 소계 제외 · 최대 300행");
       download.disabled=!data.length||tooMany;
       download.onclick=async()=>{
         const inputs=[...form.querySelectorAll("select:enabled,input:enabled,button:enabled")];
@@ -5026,7 +5033,7 @@ export function journalPrint(db,rows,current,{cash=false,cashPeriod=null,cashSea
             {op:"journal_xlsx",detail:!!q.detail};
           await downloadSheet({...sheet,actor:db.actor,
             rows:data.map(({entry})=>[entry.id,entry.factor])});
-          status.textContent="엑셀 "+fmt(data.length)+"행 · 소계 제외";
+          status.textContent=allocationNote+"엑셀 "+fmt(data.length)+"행 · 소계 제외";
         }catch(err){status.textContent=err.message;}
         finally{for(const control of inputs)control.disabled=false;}
       };

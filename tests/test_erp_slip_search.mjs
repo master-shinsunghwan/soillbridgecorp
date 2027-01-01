@@ -14780,7 +14780,7 @@ assert.deepEqual(voucherRows(["transfer","out"],"selected"),[journal[1],paid]);
 assert.deepEqual(voucherRows(["transfer","out"],"period","in"),[]);
 assert.deepEqual(voucherRows(["transfer","out","in"]),journal.slice(0,4));
 console.log("PASS journal voucher combinations and scopes");
-import {journalPrintCells,journalPrintCount,journalPartialNote,journalPrintFormat,journalItemFormat,journalKindTotals,checkedJournalTotals,journalCreditTotals} from "../static/erp/desktop.js";
+import {journalPrintCells,journalPrintCount,journalPartialNote,journalFormatKey,journalPrintFormat,journalItemFormat,journalKindTotals,checkedJournalTotals,journalCreditTotals} from "../static/erp/desktop.js";
 {
   const first={id:"one",manual_group:"one",voucher_ref:"shared",voucher_count:2,kind:"sale",party_id:"P",factor:1};
   const second={...first,id:"two"};
@@ -14890,6 +14890,12 @@ import {journalPrintCells,journalPrintCount,journalPartialNote,journalPrintForma
   assert.equal(checkedJournalTotals([],true),emptyMovements);
   assert.equal(checkedJournalTotals([row("purchase_credit",350).entry,row("sale_credit",150).entry,
     row("sale_credit",150,-1).entry],true),emptyMovements+"　매출 차감 0원　매입 차감 350원");
+  assert.equal(journalFormatKey(1,{}),"erp.journal.format.v1.1");
+  assert.equal(journalFormatKey(1,{currentOnly:true}),"erp.journal.current.v1.1");
+  assert.equal(journalFormatKey(1,{settlement:true}),"erp.journal.settlement.v1.1");
+  assert.notEqual(journalFormatKey(2,{settlement:true}),journalFormatKey(1,{settlement:true}));
+  for(const opts of [{cash:true},{manual:true}])assert.equal(journalFormatKey(1,opts),null);
+  console.log("PASS journal export layout per user and settlement view");
   assert.equal(journalPrintFormat({layout:"compact",balanceDate:"end"}).layout,"list");
   console.log("PASS compact journal keeps returns and cash separate, reverses original totals and ignores credit carryovers");
 }
