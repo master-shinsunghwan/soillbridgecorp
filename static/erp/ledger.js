@@ -5633,6 +5633,7 @@ function editQuickDraft(db,api,row,done,column){
         <button type="button" data-revision-description aria-haspopup="dialog">적요 찾기 (F12)</button></div>
       <button type="button" id="revisionNumber" data-revision-number aria-live="polite" tabindex="-1" hidden></button>
       <p data-change></p>
+      ${trade?'<p data-revision-price-history data-internal-note hidden></p>':""}
       <p><span data-quick-payment aria-live="polite"></span>
         ${trade&&row.payment_plan?.book?'<button type="button" name="revisionBook" data-revision-book aria-keyshortcuts="F12" aria-haspopup="dialog">결제장부 찾기 (F12)</button>':""}
         <button type="button" data-slip-book-info aria-haspopup="dialog">장부 정보</button>
@@ -5715,12 +5716,27 @@ function editQuickDraft(db,api,row,done,column){
   const editableTax=trade&&!exempt;
   const taxBasis=()=>quickRevisionTaxBasis({qty:f.qty.value,price:f.price.value,tax:f.tax.value});
   let retainedTax=editableTax&&taxBasis();
+  const history=form.querySelector("[data-revision-price-history]");
+  const pricesByDay=new Map();
+  function comparePrice(result){
+    if(!history)return;
+    const date=result.data?.date||(result.unchanged?row.trade_date:"");
+    history.hidden=!date;
+    if(!date){history.replaceChildren();return;}
+    // Use the same snapshot as the draft, without re-pricing its saved terms.
+    if(!pricesByDay.has(date))pricesByDay.set(date,latestPrice(db.finance.entries,{...row,trade_date:date}));
+    const previous=pricesByDay.get(date);
+    history.innerHTML="최근단가 · 동일 거래처 · "+esc(date)+"까지　"+
+      previousPriceHTML(previous,result.data?.price??row.price)+
+      "<br><small>"+esc(db.asOf.slice(0,16).replace("T"," "))+" 조회 기준 · 참고용</small>";
+  }
   function review(){
     const values=Object.fromEntries(new FormData(form));
     if(lookup)values.revisionBook=bookId;
     let result=quickRevisionData(row,values,db.actor,request,exempt,ledgerServerDay(asOf));
     if(result.data?.previousQuickDate&&closedTradePeriod(db.finance.closedPeriods,row.party_id,row.kind,result.data.date))
       result={field:"day",error:"마감된 거래일입니다. 같은 달의 다른 일자를 확인하세요."};
+    comparePrice(result);
     const info=proposed()&&!result.data?
       {label:"결제 예정 장부 변경 검토 중",preview:""}:quickRevisionPayment(row,books,result);
     if(info.field)result={error:info.error,field:info.field};
