@@ -1298,6 +1298,10 @@ function draw(){
     '<div class="empty">'+(missingHolds?"업체별 홀딩 확인 필요":db.stock.length||!stockView()?"조건에 맞는 자료가 없습니다.":"품목과 창고를 등록한 뒤 입고 수량을 입력하세요.")+"</div>");
   bindColumns($("list"),v,drawFilteredList);
   if(active==="products"){
+    for(const row of $("list").querySelectorAll("[data-row]")){
+      row.setAttribute("aria-keyshortcuts","Shift+F10");
+      row.title="품목 작업 · 오른쪽 클릭 또는 Shift+F10";
+    }
     const names=new Set(productLeadFields.values());
     for(const th of $("list").querySelectorAll("thead tr:first-child th")){
       if(!names.has(th.textContent))continue;
@@ -2258,6 +2262,42 @@ function bindStockReport(modal,actor,type,describe,resume=null){
   modal.showModal();
   form.requestSubmit();
 }
+// Route the row menu through the same permission-checked controls as the toolbar.
+function showProductActions(row){
+  if(active!=="products"||!row.isConnected||document.querySelector("dialog[open]"))return;
+  const product=records[Number(row.dataset.row)];
+  if(!product)return;
+  row.focus({preventScroll:true});
+  if(selected!==product)row.click();
+  if(selected!==product)return;
+  const stock=item(product),dialog=document.createElement("dialog");
+  dialog.id="productActions";
+  dialog.setAttribute("aria-labelledby","productActionTitle");
+  dialog.innerHTML='<h2 id="productActionTitle">품목 작업</h2><p></p>';
+  dialog.querySelector("p").textContent=[stock.code,stock.name,stock.warehouse].join(" · ");
+  for(const selector of ["#commands [data-op=sku]","#detail [data-op=item_profile]",
+      "#detail [data-sku-mode=copy]","#detail [data-sku-mode=warehouse]","#detail [data-slip-find]",
+      "#detail [data-jump=moves]","#productPrint"]){
+    const action=document.querySelector(selector);
+    if(!action||action.disabled||action.hidden)continue;
+    const button=document.createElement("button");
+    button.type="button";
+    button.textContent=action.textContent;
+    button.onclick=()=>{
+      dialog.close();
+      if(active==="products"&&product===selected&&row.isConnected&&action.isConnected&&!action.disabled)action.click();
+    };
+    dialog.append(button);
+  }
+  const close=document.createElement("button");
+  close.textContent="닫기";
+  close.onclick=()=>dialog.close();
+  dialog.append(close);
+  dialog.onclose=()=>dialog.remove();
+  document.body.append(dialog);
+  dialog.showModal();
+}
+
 function showMovementActions(){
   if(active!=="moves"||!selected||view().transfers||view().losses||document.querySelector("dialog[open]"))return;
   const movement=selected,stock=item(movement);
@@ -3195,6 +3235,16 @@ function filterWarehouse(w){
   view().warehouse=w;view().scroll=0;if(db)drawFilteredList();
 }
 $("warehouse").onchange=e=>filterWarehouse(e.target.value);
+function productMenuEvent(event){
+  if(active!=="products"||event.defaultPrevented)return;
+  const row=event.target.closest("[data-row]");
+  if(!row)return;
+  if(event.type==="keydown"&&(event.target!==row||!(event.key==="ContextMenu"||event.key==="F10"&&event.shiftKey)))return;
+  event.preventDefault();
+  showProductActions(row);
+}
+$("list").addEventListener("contextmenu",productMenuEvent);
+$("list").addEventListener("keydown",productMenuEvent);
 document.addEventListener("click",e=>{
   const el=e.target.closest("button,[data-row]");
   if(!el)return;
