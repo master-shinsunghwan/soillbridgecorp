@@ -6581,6 +6581,13 @@ export function copiedCashLabel(books,scope,source,target){
   return parts.join(" / ");
 }
 
+// Keep only a focus preference for this ERP window, never the previous party or amount.
+let lastQuickSide;
+export function quickTradePreference(db,previous,scopeId,cash,source){
+  if(source||cash||scopeId||db.actor==null||previous?.actor!==db.actor||!trades.includes(previous.kind))return null;
+  return db.parties.some(p=>p.trade_side===previous.kind)?previous.kind:null;
+}
+
 function quickTrade(db,cash,source,choose,startNew,products,{switchBook,date,dateNotice,scopeId,api,historyReport,previousFast}={}){
   if(document.querySelector("dialog[open]"))return;
   const actor=db.actor,unavailable=new Set();
@@ -6666,10 +6673,11 @@ function quickTrade(db,cash,source,choose,startNew,products,{switchBook,date,dat
   }
   const buttons=modal.querySelectorAll("[data-quick-kind]");
   bindTradeNumbers(buttons);
-  const side=ledger?.trade_side;
+  const recent=quickTradePreference(db,lastQuickSide,scopeId,cash,source);
+  const side=ledger?.trade_side||recent;
   const preferred=Array.from(buttons).find(button=>button.dataset.quickKind===side);
   if(preferred){
-    modal.querySelector("h2 + p").textContent="일자에서 Enter를 누르면 "+preferred.textContent.trim()+
+    modal.querySelector("h2 + p").textContent=(recent?"직전 빠른전표 기준 · ":"")+"일자에서 Enter를 누르면 "+preferred.textContent.trim()+
       "에 초점이 이동합니다. Enter로 열거나 다른 거래 번호를 누르세요. 장부와 재고는 확정할 때 반영됩니다.";
   }
   if(ledger||book){
@@ -27444,6 +27452,11 @@ export function ledgerUI({refresh,api,navigate,openPickerItem,openParty,showJour
         notice.classList.toggle("success",receipt.ok);
         notice.textContent=receipt.message??next;
         if(!receipt.ok)return;
+      }
+      if(refreshed&&receipt?.ok&&data.quickEntry&&(singleDraft||manualBatch)&&trades.includes(data.kind)&&
+          !data.copyOrigin&&!data.replacesQuick&&!data.statementSources&&!data.baljuLine&&!data.baljuOrder&&
+          !data.bookingBatch&&!data.movement&&data.actor!=null&&data.actor===db.actor){
+        lastQuickSide={actor:data.actor,kind:data.kind};
       }
       if(previousLedger&&refreshed&&view===savedView&&area.getClientRects().length){
         if(isDraft&&selected?.id===data.request&&selected.state==="draft"){

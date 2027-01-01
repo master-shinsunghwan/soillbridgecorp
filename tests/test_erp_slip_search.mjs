@@ -8645,7 +8645,7 @@ import {missingTradeParty} from "../static/erp/ledger.js";
   assert.doesNotMatch(missingTradeParty("sale",null,true),/등록/);
   console.log("PASS ledger party prompt separates codes without assuming legacy roles");
 }
-import {recentQuickParty,quickCashEntry,revealQuickDescription,quickDescriptionStep,quickEntryKey,quickFavoriteEnter,quickSettlementRows,manualKindKey,cashDateLimit,quickHistoryRows,quickHistoryTotals,quickHistoryAmounts,quickBookAmountReview,quickSlipStep,directSlipStep,slipDateDigits,slipDatePreview,quickFavoriteNumbers,quickFavoritePrefix,registerQuickFavorite,slipArrow,recentPriceMove,selectSlipZero} from "../static/erp/ledger.js";
+import {quickTradePreference,recentQuickParty,quickCashEntry,revealQuickDescription,quickDescriptionStep,quickEntryKey,quickFavoriteEnter,quickSettlementRows,manualKindKey,cashDateLimit,quickHistoryRows,quickHistoryTotals,quickHistoryAmounts,quickBookAmountReview,quickSlipStep,directSlipStep,slipDateDigits,slipDatePreview,quickFavoriteNumbers,quickFavoritePrefix,registerQuickFavorite,slipArrow,recentPriceMove,selectSlipZero} from "../static/erp/ledger.js";
 {
   const go=(key,index=-1,active=0,extra={})=>quickDescriptionStep({key,...extra},index,25,active);
   assert.equal(go("ArrowUp"),24);
@@ -9638,6 +9638,15 @@ import {exemptRoundingField,slipButtonStep} from "../static/erp/ledger.js";
   console.log("PASS favorite number Enter advances to amount without submitting and blocks repeats, composition and modifiers");
 }
 {
+  const prefer=(actor,kind,scope=null,cash=false,source=null)=>quickTradePreference(
+    {actor:4,parties:[{trade_side:"sale"}]},{actor,kind},scope,cash,source);
+  assert.equal(prefer(4,"sale"),"sale");
+  assert.equal(prefer(4,"purchase"),null);
+  assert.equal(prefer(4,"payment"),null);
+  assert.equal(prefer(5,"sale"),null);
+  assert.equal(prefer(4,"sale","party"),null);
+  assert.equal(prefer(4,"sale",null,true),null);
+  assert.equal(prefer(4,"sale",null,false,{}),null);
   assert.equal(quickEntryKey({key:"Insert"},false),"day");
   assert.equal(quickEntryKey({key:"Enter"},true),"kinds");
   assert.equal(quickEntryKey({key:"Enter"},false),undefined);
