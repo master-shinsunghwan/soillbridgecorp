@@ -564,6 +564,11 @@ class Inventory(unittest.TestCase):
         self.assertEqual((original["parties"], original["lines"]), (1, 2))
         self.assertEqual(original["headers"][11:13], ["처리 상태", "최근 출고일"])
         self.assertTrue(all(r[11:13] == ["접수", ""] for r in original["rows"]))
+        def shipped_day():
+            with erp.connect() as db:
+                return next(r["last_shipped"] for r in erp.snapshot(db, ["erp_view"])["orders"]
+                            if r["line_ref"] == ref)
+        self.assertEqual(shipped_day(), "")
         self.assertEqual(report(itemCode=self.code.lower(),orderLine=ref)["lines"],1)
         self.assertEqual(report(orderLine=ref[:-1])["rows"],[])
         self.assertEqual(report(orderNumber="missing")["rows"],[])
@@ -582,6 +587,12 @@ class Inventory(unittest.TestCase):
         self.assertEqual(len(due["rows"]),1)
         self.assertEqual(due["rows"][0][-5:],[8,4,1,2,3])
         self.assertEqual(due["rows"][0][11:13], ["부분 출고 · 취소 포함 · 반품 포함", day])
+        self.assertEqual(shipped_day(), due["rows"][0][12])
+        recent = report(basis="last_ship")
+        self.assertEqual(recent["rows"], due["rows"])
+        self.assertNotEqual(recent["revision"], due["revision"])
+        with self.assertRaises(erp.Invalid):
+            report(op="order_xlsx", basis="last_ship", revision=due["revision"])
         self.assertEqual(report(orderLine=self.code)["rows"][0][11:13], ["접수", ""])
         for mode in ("qty","hidden"):
             view = report(basis="due",display=mode)

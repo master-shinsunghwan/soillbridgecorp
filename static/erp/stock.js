@@ -703,7 +703,8 @@ function stockRowMatcher(query,pattern){
     if(!token){terms.push(part.replace(/^"(.*)"$/,"$1").toLowerCase());continue;}
     const value=token[2].replace(/^"(.*)"$/,"$1");
     if(!value)return ()=>false;
-    tests.push([token[1],value]);
+    const dateKey=token[1]==="최근출고일"||token[1]==="전량출고일";
+    tests.push([token[1],dateKey?value.replace(/^(\d{4})(\d{2})(\d{2})$/,"$1-$2-$3"):value]);
   }
   return (values,fields)=>{
     if(!tests.every(([key,value])=>values[key]===value))return false;
@@ -724,11 +725,12 @@ export function transferRowSearch(query){
 // A kit's original order line and the individual reservation rows are distinct.
 export function orderRowSearch(query,parties=[],names=new Map()){
   const partyCodes=new Map(parties.map(p=>[p.id,p.code]));
-  const match=stockRowMatcher(query,/^(거래처코드|품목코드|세트코드|주문번호|주문행|예약행|주문분류|창고)[:：](.*)$/);
+  const match=stockRowMatcher(query,/^(거래처코드|품목코드|세트코드|주문번호|주문행|예약행|주문분류|최근출고일|전량출고일|창고)[:：](.*)$/);
   return (row,stock,parent,fields)=>{
-    const values={주문분류:names.get(row.order_category),거래처코드:partyCodes.get(row.party_id),품목코드:stock?.code,세트코드:parent?.code,
+    const values={최근출고일:row.last_shipped,전량출고일:orderMatches(row,"shipped")?row.last_shipped:null,
+      주문분류:names.get(row.order_category),거래처코드:partyCodes.get(row.party_id),품목코드:stock?.code,세트코드:parent?.code,
       주문번호:row.balju_order,주문행:row.component_line||row.line_ref,예약행:row.line_ref,창고:stock?.warehouse};
-    return match(values,[...fields,values.주문분류,row.order_memo,stock?.warehouse,values.거래처코드]);
+    return match(values,[...fields,row.last_shipped,row.last_shipped?.replaceAll("-",""),values.주문분류,row.order_memo,stock?.warehouse,values.거래처코드]);
   };
 }
 
@@ -780,6 +782,7 @@ export function sortOrderRows(rows,order,filter){
   const byLine=(a,b)=>compare(a.line_ref,b.line_ref);
   const byDue=(a,b)=>compare(a.ship_by||"9999-99-99",b.ship_by||"9999-99-99")||byLine(a,b);
   if(order==="party")rows.sort((a,b)=>compare(a.party,b.party)||compare(a.party_id,b.party_id)||byLine(a,b));
+  else if(order==="lastShip")rows.sort((a,b)=>compare(b.last_shipped||"",a.last_shipped||"")||byLine(a,b));
   else if(order==="line")rows.sort(byLine);
   else if(order==="oldest")rows.reverse();
   else if(order==="due"||(!order&&["open","late","today","upcoming","unset"].includes(filter)))rows.sort(byDue);

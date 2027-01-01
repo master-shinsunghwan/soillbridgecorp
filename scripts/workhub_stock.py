@@ -262,6 +262,13 @@ def order_rows(db, group=None):
     rows = db.execute(ORDER_ROWS_SQL + """
         WHERE (%s::uuid IS NULL OR kit.group_id=%s)
         ORDER BY r.created_at DESC,r.id""", (group,group)).fetchall()
+    if group is None:
+        # Match the order report's Korean business date. A return is not another shipment.
+        dates = {m["reservation_id"]: m["last_shipped"].isoformat() for m in db.execute("""
+            SELECT reservation_id,max(moved_on) AS last_shipped FROM erp.fulfilment
+            WHERE operation='ship' GROUP BY reservation_id""").fetchall()}
+        for row in rows:
+            row["last_shipped"] = dates.get(row["id"], "")
     groups = {}
     for row in rows:
         if row["component_id"]:
@@ -754,7 +761,7 @@ def order_report(db, data):
     titles = {"open": "기간 미출고 내역서", "daily": "일일 수주 내역서", "party": "거래처별 수주내역",
               "category": "분류별 수주 내역서 (내부용)",
               "author": "예약 입력자별 수주내역 (내부용)", "mine": "내가 입력한 수주내역 (내부용)"}
-    if scope not in titles or basis not in ("created", "due") or display not in ("qty", "hidden"):
+    if scope not in titles or basis not in ("created", "due", "last_ship") or display not in ("qty", "hidden"):
         raise Invalid("수주내역 종류와 날짜 기준, 수량 표시를 확인하세요.")
     warehouse = text(data, "warehouse", 40, True)
     party = text(data, "party", 32, True).upper()
@@ -776,6 +783,11 @@ def order_report(db, data):
     date_filter = ("r.created_at >= %s AND r.created_at < %s" if basis == "created"
                    else "r.ship_by >= %s AND r.ship_by < %s")
     period = (start, stop) if basis == "created" else (start.date().isoformat(), stop.date().isoformat())
+    if basis == "last_ship":
+        # Filter by the most recent shipment overall, before applying the row limit.
+        date_filter = """r.id IN (SELECT reservation_id FROM erp.fulfilment WHERE operation='ship'
+                         GROUP BY reservation_id HAVING max(moved_on) >= %s AND max(moved_on) < %s)"""
+        period = (start.date(), stop.date())
     source = _order_report_source(True) if by_category else ORDER_REPORT_SQL
     category_filter = "AND coalesce(r.category_code::text,'none')=%s" if category else ""
     category_params = (category,) if category else ()
@@ -813,7 +825,8 @@ def order_report(db, data):
         widths += [14, 13, 10, 10, 11]
     rows = []
     def sort_key(r):
-        day = r["ship_by"] if basis == "due" else r["created_at"].astimezone(KST).date().isoformat()
+        day = r["last_shipped"].isoformat() if basis == "last_ship" else (
+            r["ship_by"] if basis == "due" else r["created_at"].astimezone(KST).date().isoformat())
         party_key = (r["party"], r["party_code"])
         group = (*party_key, day) if scope == "party" else (day, *party_key)
         if by_category:

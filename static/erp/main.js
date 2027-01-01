@@ -491,9 +491,9 @@ function grid(measure) {
       db.orders.filter(o=>o.party_id===r.id&&o.remaining).length])];
     case "holds": return [["거래처","품목명","창고",">요청",">확정 잔량",">자동 해제","만료 (한국)","상태"],rows.map(r=>[
       r.party,nameOf(r),item(r).warehouse,r.quantity,r.status==="approved"?r.remaining:0,r.autoReleased?r.remaining:0,stamp(r.expires_at),holdLabel(r,states)])];
-    case "orders": return [["주문행 번호","거래처","품목명","창고","출고요망일","출고 일정",">주문",">출고",">예약",">취소",">반품","처리 상태","예약 등록일","주문번호",...(orderNames.size?["주문분류"]:[])],rows.map(r=>[
+    case "orders": return [["주문행 번호","거래처","품목명","창고","출고요망일","출고 일정",">주문",">출고",">예약",">취소",">반품","처리 상태","예약 등록일","주문번호","최근 출고일",...(orderNames.size?["주문분류"]:[])],rows.map(r=>[
       r.line_ref,r.party,nameOf(r),item(r).warehouse,r.ship_by||"—",shippingLabel(r),
-      r.quantity,r.shipped,r.remaining,r.quantity-r.shipped-r.remaining,r.returned,orderStatus(r),kst(r.created_at).slice(0,10),r.balju_order||"",...(orderNames.size?[orderNames.get(r.order_category)||"—"]:[])])];
+      r.quantity,r.shipped,r.remaining,r.quantity-r.shipped-r.remaining,r.returned,orderStatus(r),kst(r.created_at).slice(0,10),r.balju_order||"",r.last_shipped||"—",...(orderNames.size?[orderNames.get(r.order_category)||"—"]:[])])];
     case "moves": {
       const field=movementField(view().moveField);
       const headings=["일시 (한국)","처리","창고","품목명","거래처",">처리량",">실물 증감",">검수 증감","주문행 · 전표번호",field.label];
@@ -583,6 +583,7 @@ function card(r,i,fields,measure,lead) {
     if(r.autoReleased)sub+=" · 해제 "+fmt(r.remaining)+s.unit;
   } else if (active==="orders") {
     sub=`${r.party} · ${r.balju_order?r.balju_order+" · ":""}${r.line_ref} · 출고 ${r.shipped}${s.unit}`;
+    if(r.last_shipped)sub+=" · 최근 출고일 "+r.last_shipped;
     if(orderNames.has(r.order_category))sub+=" · 주문분류 "+orderNames.get(r.order_category);
     if(r.remaining)sub+=" · "+(r.ship_by?r.ship_by+" ":"")+shippingLabel(r);
     value=r.remaining?"예약 "+r.remaining+s.unit:orderStatus(r);
@@ -681,6 +682,8 @@ function detail(r) {
       "최초 예약 "+qty(r.quantity),"미출고 "+qty(r.remaining),"반품 가능 "+qty(orderReturnLimit(r))].join(" · "));
     desc+="<p>"+escapeHTML("출고요망일 "+(r.ship_by||"미지정")+" · "+shippingLabel(r))+" · "+
       orderStateMarkup(orderStatus(r),escapeHTML)+"</p>";
+    if(r.last_shipped)desc+=info("최근 출고일 "+r.last_shipped+
+      (orderMatches(r,"shipped")?" · 전량 출고 이력":" · 일부 출고 이력")+" · 품목별 물류 기준");
     if(r.order_category){
       const name=orderNames.get(r.order_category);
       desc+='<p data-order-category>주문분류 · '+escapeHTML(name||String(r.order_category))+'</p>';
@@ -936,7 +939,7 @@ function draw(){
   if(active==="orders")$("search").placeholder="주문번호 · 품목 · 거래처 · 주문분류 · 상태 · 날짜";
   const matchOrder=active==="orders"&&q?orderRowSearch(v.query,db.parties,orderNames):null;
   const matchTransfer=active==="moves"&&v.transfers&&q?transferRowSearch(v.query):null;
-  if(active==="orders")$("search").title="수주 비고 검색 가능 · 공백으로 조건 조합 · 정확히 찾기 예시 주문분류:\"기관 전용\" 거래처코드:S1 품목코드:P1 창고:본창고 주문번호:SO-1 주문행:UID-1 · 세트코드:SET1 예약행:UID-1#2 (대소문자 구분)";
+  if(active==="orders")$("search").title="수주 비고 검색 가능 · 공백으로 조건 조합 · 정확히 찾기 예시 최근출고일:20261223 또는 전량출고일:2026-12-23 · 주문분류:\"기관 전용\" 거래처코드:S1 품목코드:P1 창고:본창고 주문번호:SO-1 주문행:UID-1 · 세트코드:SET1 예약행:UID-1#2 (대소문자 구분)";
   else if(active==="moves"&&v.transfers)$("search").title='조건 조합 예시 기존창고:본창고 이동창고:"제2 창고" 품목코드:PAN';
   else $("search").removeAttribute("title");
   if(active==="orders"&&v.orderCategory&&v.orderCategory!=="none"&&
@@ -1086,7 +1089,7 @@ function draw(){
       <option value="returned">반품 포함</option></optgroup></select>
       <select id="orderSort" aria-label="주문 정렬"><option value="">기본 정렬</option>
       <option value="newest">최근 등록순</option><option value="oldest">등록일순</option>
-      <option value="due">출고요망일순</option><option value="line">주문행 번호순</option>
+      <option value="lastShip">최근 출고일순</option><option value="due">출고요망일순</option><option value="line">주문행 번호순</option>
       <option value="party">거래처명순</option></select>`);
     if(db.orderCategories?.rows.length){
       const filter=document.createElement("select");
@@ -1858,7 +1861,7 @@ function orderReport(v,warehouses){
     <label>시작일<input type="date" name="from" required></label>
     <label>종료일<input type="date" name="to" required></label>
     <label>날짜 기준<select name="basis"><option value="created">예약 등록일</option>
-      <option value="due">출고요망일 (미지정 제외)</option></select></label>
+      <option value="due">출고요망일 (미지정 제외)</option><option value="last_ship">최근 출고일 (출고 이력 필수)</option></select></label>
     <label>창고<select name="warehouse"><option value="">전체 창고</option>${warehouses.map(w=>`<option>${escapeHTML(w)}</option>`).join("")}</select></label>
     <label>거래처코드<input name="party" maxlength="32" placeholder="전체 또는 정확한 코드"></label>
       <label>품목코드<input name="itemCode" maxlength="32" placeholder="단품 또는 구성품 코드"></label>
@@ -1871,7 +1874,7 @@ function orderReport(v,warehouses){
     </form><section><h2>수주내역 인쇄</h2>
     <p data-category-hint hidden>분류별 수주 내역서에서만 목록의 주문분류가 적용됩니다.</p>
     <p>ERP 예약 기준 · 조회 시점의 잔량 · 세트는 구성품별 표시 · 한국 시간 · 최대 366일, 2,000행</p>
-    <p>최근 출고일은 품목별 마지막 출고 확정일입니다. 잔량을 취소해도 출고 종료로 표시될 수 있으며 매출 기장 여부는 별도로 확인하세요.</p>
+    <p>최근 출고일은 주문행별 마지막 출고 확정일입니다. 기간 미출고 내역서에서 이 기준을 고르면 일부 출고 후 잔량이 있는 행만 나옵니다. 잔량을 취소해도 출고 종료로 표시될 수 있으며 매출 기장 여부는 별도로 확인하세요.</p>
     <p role="status"></p><div data-results></div></section>`;
   const fields=modal.querySelector("form").elements;
   fields.from.value=today.slice(0,8)+"01";
