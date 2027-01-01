@@ -847,6 +847,7 @@ function draw(){
       try{
         const sort=localStorage.getItem(productLayoutKey("Sort"));
         if(productSorts.includes(sort))v.sort=sort;
+        v.reportFilter??=localStorage.getItem(productLayoutKey("ShowNotPrint"))==="0"?"included":"";
         v.showItemDetail??=localStorage.getItem(productLayoutKey("Detail"))==="1";
       }catch{}
     }
@@ -1057,7 +1058,7 @@ function draw(){
       <label><input type="checkbox" id="showItemDetail" title="이 브라우저에서 사용자별로 기억합니다. 초기화하면 기본 보기로 돌아갑니다." ${v.showItemDetail?"checked":""}> 품목명칭 상세히</label>
       <select id="productType" aria-label="품목구분 조회"><option value="">전체 구분</option><option value="none">미지정</option>
         ${itemTypes.map(type=>`<option>${type}</option>`).join("")}<option value="kit">세트 · 구성 등록</option></select>
-      <select id="reportFilter" aria-label="보고서 출력 설정 조회"><option value="">미출력 포함 전체</option>
+      <select id="reportFilter" aria-keyshortcuts="Control+Alt+S" title="Ctrl+Alt+S 미출력 품목 포함 전환 · 미출력만 조회는 현재 탭에만 적용" aria-label="보고서 출력 설정 조회"><option value="">미출력 포함 전체</option>
         <option value="included">보고서 출력 품목만</option><option value="excluded">미출력 품목만</option></select>
       <select id="productLead" aria-label="품목대장 첫 표시 항목" title="목록의 첫 열과 모바일 카드 제목만 바꿉니다. 검색·정렬·인쇄는 유지됩니다."><option value="">기본 배치</option></select>
       <select id="productSort" aria-label="품목 정렬" title="정렬별로 첫 칸과 상세 표시 열을 기억합니다. 초기화하면 모든 정렬이 기본 배치로 돌아갑니다."><option value="code">품목코드순</option><option value="name">품목명순</option><option value="brand">브랜드순</option>
@@ -1148,7 +1149,14 @@ function draw(){
     }
     $("onlyStock").onchange=e=>{v.hasStock=e.target.checked;drawFilteredList();};
     $("reportFilter").value=v.reportFilter||"";
-    $("reportFilter").onchange=e=>{v.reportFilter=e.target.value;v.scroll=0;drawFilteredList();};
+    $("reportFilter").onchange=e=>{
+      v.reportFilter=e.target.value;
+      if(db.actor!=null&&v.reportFilter!=="excluded"){
+        try{localStorage.setItem(productLayoutKey("ShowNotPrint"),v.reportFilter==="included"?"0":"1");}catch{}
+      }
+      v.scroll=0;
+      drawFilteredList();
+    };
     function changeProductColumns(){
       const next=productColumns(v.showItemDetail),filters={};
       for(const [index,value] of Object.entries(v.filters||{})){
@@ -3380,6 +3388,16 @@ document.addEventListener("keydown",e=>{
   // A child control or the Korean IME owns these keystrokes.
   if(e.defaultPrevented||e.isComposing||e.keyCode===229||e.getModifierState?.("AltGraph")||
       document.querySelector("dialog[open]"))return;
+  if(active==="products"&&e.ctrlKey&&e.altKey&&!e.shiftKey&&!e.metaKey&&
+      (e.code==="KeyS"||e.key==="s"||e.key==="S")&&$("reportFilter")&&
+      !e.target.closest("input,textarea,[contenteditable]")){
+    e.preventDefault();
+    if(e.repeat)return;
+    const filter=$("reportFilter");
+    filter.value=filter.value===""?"included":"";
+    filter.dispatchEvent(new Event("change",{bubbles:true}));
+    return;
+  }
   if(active==="journal"){
     const editing=!!e.target.closest("input:not([type=checkbox]),textarea,select,[contenteditable]");
     const plain=!e.shiftKey&&!e.altKey&&!e.metaKey&&!editing;
