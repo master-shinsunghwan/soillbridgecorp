@@ -5620,7 +5620,7 @@ export function batchLimitAlert(footer,limit){
   };
 }
 
-export function findLedgerRow(options,scope,type,actor,choose,db=null,field=null,traded=null,{initialQuery="",fromPrivate=false,showChoices=false,favoritesOnly=false,reviewCurrent=false,batchLimit=0,batchReference,verifyCatalog,stockSide,historyPartyId,openingApi,adjustPrice,privateNotice}={}){
+export function findLedgerRow(options,scope,type,actor,choose,db=null,field=null,traded=null,{initialQuery="",fromPrivate=false,showChoices=false,favoritesOnly=false,reviewCurrent=false,batchLimit=0,batchReference,verifyCatalog,stockSide,historyPartyId,openingApi,adjustPrice,privateNotice,registerItem}={}){
   const item=type==="sku",cash=type==="cash",combined=type==="books";
   const search=item&&field?.closest("#slipSearch[open]");
   // A file preview stays open under its draft. Allow only its party field to
@@ -5909,6 +5909,22 @@ export function findLedgerRow(options,scope,type,actor,choose,db=null,field=null
     }
   }
   // One temporary view. Never persist relaxed filters or touch the ordered picks.
+  const addItem=item&&registerItem&&!bulk?document.createElement("button"):null;
+  if(addItem){
+    addItem.type="button";
+    addItem.dataset.registerItem="";
+    addItem.textContent="새로 등록";
+    addItem.setAttribute("aria-haspopup","dialog");
+    modal.querySelector("[data-close]").before(addItem);
+    addItem.onclick=()=>{
+      const match=/^(?:품목코드[:：])?([A-Za-z0-9._-]{1,32})$/.exec(input.value.trim());
+      registerItem(match?match[1].toUpperCase():"",id=>{
+        if(!modal.open)return;
+        if(id)select(id);
+        else modal.querySelector("[role=status]").textContent="품목 등록 완료 · 거래에 적용하려면 장부를 다시 조회하세요.";
+      });
+    };
+  }
   const retry=item&&["sale","purchase"].includes(stockSide)?document.createElement("button"):null;
   if(retry){
     retry.type="button";
@@ -6135,6 +6151,7 @@ export function findLedgerRow(options,scope,type,actor,choose,db=null,field=null
         item?"일치하는 품목이 없습니다.":"일치하는 장부가 없습니다.";
     if(reviewFavorites&&found.length)
       modal.querySelector("[role=status]").textContent+=" · 즐겨찾기가 변경되었습니다. 목록에서 장부를 확인한 뒤 선택하세요.";
+    if(addItem)addItem.hidden=found.length>0||!input.value.trim();
     showRetry(found);
     if(selectedOnly)showPickCount();
     list.innerHTML=renderRows(found,selectedOnly);

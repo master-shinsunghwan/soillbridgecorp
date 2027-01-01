@@ -370,6 +370,19 @@ def mutate(db, actor, data, staff=None, *, source_order=None, stock_allowed=True
                    (text(data, "code", 32).upper(), text(data, "name"), side))
         return {"saved": True}
     if op == "sku":
+        if data.get("skuMode") == "new":
+            # An unmatched search is not proof of a new SKU. Never attach a warehouse
+            # to a concurrent registration, even if every other field matches.
+            warehouse = text(data, "warehouse", 40)
+            product = db.execute("""INSERT INTO erp.sku(code,name,unit,safety)
+                VALUES (%s,%s,%s,%s) ON CONFLICT(code) DO NOTHING RETURNING id""",
+                (text(data, "code", 32).upper(), text(data, "name"), text(data, "unit", 10),
+                 number(data, "safety", 0))).fetchone()
+            if not product:
+                raise Invalid("이미 등록된 품목코드입니다. 품목대장에서 확인하세요.")
+            created = db.execute("""INSERT INTO erp.stock_key(sku_id,warehouse)
+                VALUES (%s,%s) RETURNING id""", (product["id"], warehouse)).fetchone()
+            return {"saved": True, "stock": str(created["id"]), "sku": str(product["id"])}
         if "skuMode" in data:
             # Copy creates a new SKU, while an extra warehouse shares the same
             # identity and safety policy. Neither operation moves any stock.

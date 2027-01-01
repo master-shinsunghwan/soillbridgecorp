@@ -88,6 +88,17 @@ class Inventory(unittest.TestCase):
         self.quantity(100, 10, 20, 70)
         return str(self.state()["orders"][0]["id"]), hold
 
+    def test_picker_new_item_never_adds_a_warehouse_to_an_existing_sku(self):
+        token = str(uuid4())
+        data = dict(skuMode="new", code=self.code+"-new", name="팬 30cm",
+                    unit="개", warehouse="본창고", safety=0)
+        created = self.write("sku", request=token, **data)
+        self.assertTrue(self.write("sku", request=token, **data)["duplicate"])
+        with self.assertRaises(erp.Invalid):
+            self.write("sku", **dict(data, code=data["code"].upper(), warehouse="추가창고"))
+        matches = [r for r in self.state()["stock"] if r["code"] == data["code"].upper()]
+        self.assertEqual([str(r["id"]) for r in matches], [created["stock"]])
+
     def test_sku_copy_and_new_warehouse_are_distinct(self):
         self.reserve()
         new_code = self.code + "-copy"

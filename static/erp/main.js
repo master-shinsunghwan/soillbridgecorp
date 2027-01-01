@@ -23,7 +23,7 @@ const icons = {stock:"warehouse",products:"package",parties:"briefcase-business"
   orders:"truck",moves:"clipboard-list",ledger:"file-spreadsheet",cash:"circle-dollar-sign"};
 const short = {stock:"재고",products:"품목",parties:"거래처",holds:"홀딩",orders:"주문",moves:"수불",ledger:"원장",cash:"입출금"};
 const inFinance = () => Object.hasOwn(financeLabels,active);
-const ledger = ledgerUI({refresh,api,navigate,openParty:()=>openEntry("party"),
+const ledger = ledgerUI({refresh,api,navigate,openPickerItem,openParty:()=>openEntry("party"),
   onLedgerReady:state=>{
     if(journalDestination===state&&view()===state)offerJournalReturn();
     if(lookupReturn?.destination===state&&view()===state)offerLookupReturn();
@@ -2687,6 +2687,19 @@ async function recheckOrderReturn(data){
   if(exhausted)retry.focus();
   else qty.focus();
 }
+const pickerRegistrations=new WeakMap();
+function openPickerItem(code,complete){
+  if(!can("item_profile")||!db.permissions.includes("erp_view")||$("dialog").open)return;
+  openEntry("sku");
+  if(!$("dialog").open)return;
+  pickerRegistrations.set(request,complete);
+  const fields=$("entry").elements;
+  $("caption").textContent="새 품목 등록";
+  $("fields").insertAdjacentHTML("beforeend","<p>저장하면 품목대장에 바로 등록됩니다. 입력 중인 거래는 저장되지 않습니다.</p>");
+  fields.code.value=code;
+  fields.code.dispatchEvent(new Event("input",{bubbles:true}));
+  if(code&&!registrationCode().blocked)fields.name.focus();
+}
 function openEntry(op,skuMode){
   if(!db||!can(op)||$("dialog").open) return;
   const r=selected, s=r&&item(r);
@@ -3101,6 +3114,7 @@ function registrationCode(){
     if(party)return {message:`이미 등록된 거래처코드입니다. ${tradeLabel(party)} · ${party.name} · 다른 코드를 입력하세요.`,blocked:true};
   }else{
     const row=db.stock.find(r=>r.code===code);
+    if(row&&pickerRegistrations.has(request))return {message:"이미 등록된 품목코드입니다. 다른 코드를 입력하세요.",blocked:true};
     if(row&&request.skuMode==="copy")return {message:"이미 등록된 품목코드입니다. 새 코드를 입력하거나 창고 추가를 사용하세요.",blocked:true};
     if(row)return {message:`기존 품목 · ${row.name} · ${row.unit} · 안전재고 ${row.safety}. 같은 품목은 다른 창고에만 추가할 수 있습니다.`,blocked:false};
   }
@@ -3318,7 +3332,17 @@ $("entry").onsubmit=async e=>{
   if(retryReturn)retryReturn.disabled=true;
   $("save").disabled=$("dismiss").disabled=true;
   try{
+    const complete=pickerRegistrations.get(request);
+    if(complete)data.skuMode="new";
     const result=await api(data);
+    if(complete){
+      // Keep the open trade and its unsubmitted fields in place.
+      let fresh;
+      try{fresh=await api();}catch{}
+      $("dialog").close();
+      complete(data,result,fresh);
+      return;
+    }
     if(data.op!=="item_profile")$("dialog").close();
     const next={party:"parties",sku:"products",hold:"holds",reserve:"orders",return:"stock"}[data.op];
     let registration=null;

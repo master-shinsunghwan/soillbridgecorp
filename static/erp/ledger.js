@@ -18841,6 +18841,7 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,{i
   let stockById=new Map(f.manualStock?db.stock.map(s=>[s.id,s]):[]);
   function replaceStock(snapshot){
     db=snapshot;
+    catalog=lineSpecs=undefined;
     stockById=new Map(snapshot.stock.map(s=>[s.id,s]));
     for(const row of lines)if(row.manualStock)row.warehouse=warehouseOption(stockById.get(row.manualStock));
   }
@@ -20366,7 +20367,7 @@ export function manualBookCaption(book,cash){
   return [code,book.name].filter(Boolean).join(" · ");
 }
 
-export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedgerReady}) {
+export function ledgerUI({refresh,api,navigate,openPickerItem,openParty,showJournalDraft,onLedgerReady}) {
   const area=$("finance"), dialog=$("moneyDialog"), form=$("moneyForm");
   function revealSlipField(){
     const field=document.activeElement;
@@ -25226,6 +25227,30 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       if(fromPrivate||document.activeElement===findItem)f.sku.focus();
       const options=voucherProducts(stockData||db,f.kind.value,f.party.value);
       const traded=tradedProductScope(historyDb.finance,f.kind.value,f.party.value);
+      const registerItem=quickDay&&op==="add"&&!f.sku.value&&!source&&!shipment&&openPickerItem&&canWrite()&&
+        db.permissions.includes("erp_manage")&&db.permissions.includes("erp_view")?
+        (code,done)=>openPickerItem(code,(data,result,fresh)=>{
+          if(!dialog.open||!f.sku.isConnected||f.sku.value||f.sku.disabled||
+             fresh?.actor!==db.actor||!fresh?.finance||String(fresh.permissions)!==String(db.permissions))return done();
+          const key=data.code.trim().toUpperCase();
+          const matches=fresh.finance.products.filter(p=>p.code===key);
+          const warehouses=fresh.stock.filter(s=>s.code===key);
+          const [p]=matches,[s]=warehouses;
+          if(matches.length!==1||warehouses.length!==1||p.id!==result.sku||s.id!==result.stock||
+             p.name!==data.name.trim()||p.unit!==data.unit.trim()||s.warehouse!==data.warehouse.trim()||
+             fresh.itemProfiles?.some(row=>row.code===key)||products.has(p.id))return done();
+          // Merge only the newly verified SKU. Existing price, order and tax bases stay frozen.
+          const snapshots=new Set([db,historyDb,stockData]);
+          for(const source of snapshots)if(!source||source.finance.products.some(row=>row.code===key||row.id===p.id)||
+            source.stock.some(row=>row.code===key||row.id===s.id))return done();
+          for(const rows of new Set([...snapshots].map(source=>source.finance.products)))rows.push(p);
+          for(const rows of new Set([...snapshots].map(source=>source.stock)))rows.push(s);
+          products.set(p.id,p.code+" · "+p.name+" ("+p.unit+")");
+          skuCodes.set(p.id,p.code);
+          batch?.replaceStock(stockData);
+          f.sku.add(new Option(products.get(p.id),p.id));
+          done(p.id);
+        }):null;
       findLedgerRow(options,f.sku.value,"sku",db.actor,id=>{
         if(!dialog.open||f.sku.disabled||!products.has(id))return;
         f.sku.value=id;
@@ -25236,7 +25261,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
           if(quickDay||f.qty.disabled||f.qty.readOnly)f.sku.focus();
           else focusSlipField(f.qty);
         });
-      },stockData||db,null,traded,{initialQuery,fromPrivate,stockSide:f.kind.value,historyPartyId:f.party.value,openingApi:api});
+      },stockData||db,null,traded,{initialQuery,fromPrivate,registerItem,stockSide:f.kind.value,historyPartyId:f.party.value,openingApi:api});
     }
     if(findItem)findItem.onclick=()=>findCatalog();
     if(manualAmountsEntry&&findItem&&form.elements.sku&&form.elements.qty){
