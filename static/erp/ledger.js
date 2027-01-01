@@ -15843,10 +15843,19 @@ function discardedResults(db,body,items,more,openHistory,selectedId,onSelect){
     button.scrollIntoView({block:"center",inline:"nearest"});
   }
   tbody.onclick=e=>{
-    const button=e.target.closest("[data-history]");
-    if(!button)return;
-    const row=visible[button.closest("tr").sectionRowIndex]?.entry;
-    if(!row||row.id!==button.dataset.history)return;
+    const tr=e.target.closest("tr");
+    if(tr?.parentElement!==tbody)return;
+    const button=tr.querySelector("[data-history]");
+    const row=visible[tr.sectionRowIndex]?.entry;
+    if(!row||row.id!==button?.dataset.history)return;
+    // Selecting a data cell must not open history or interrupt text copying.
+    if(!button.contains(e.target)){
+      const selection=window.getSelection();
+      if(selection&&!selection.isCollapsed&&selection.containsNode(tr,true))return;
+      origin=null;
+      button.focus({preventScroll:true});
+      return;
+    }
     button.focus({preventScroll:true});
     openHistory(row);
   };
