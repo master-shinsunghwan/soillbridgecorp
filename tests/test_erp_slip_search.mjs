@@ -14500,6 +14500,12 @@ console.log("PASS quick history caps month at Korean snapshot day");
   assert.match(copyDateError("2026-12-31T14:59:59Z","2027-01-01"),/2026-12-31/);
   assert.match(copyDateError(null,"2027-01-01"),/서버/);
   console.log("PASS single slip and statement copies recheck server date");
+  for(const kind of ["credit","settle"]){
+    const day=ledgerServerDay("2026-12-31T15:00:00Z");
+    assert.equal(reselectDay(kind,day,day,day),"2027-01-01");
+    assert.equal(reselectDay(kind,day,"2027-01-02",day),null);
+  }
+  console.log("PASS F9 return and settlement reselection use the snapshot cutoff");
   const cutoff=ledgerServerDay("2026-12-31T15:00:00Z");
   assert.equal(quickDateSelection(cutoff).choice.date,"2027-01-01");
   assert.equal(quickDateSelection(cutoff,"2026-12-23").choice.date,"2026-12-23");
