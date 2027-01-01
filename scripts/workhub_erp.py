@@ -247,6 +247,12 @@ def mutate(db, actor, data, staff=None, *, source_order=None, stock_allowed=True
         if (op not in ("draft", "voucher_settlement") or not isinstance(note, str) or len(note) > 1000
                 or any(ord(c) < 32 and c != "\n" for c in note)):
             raise Invalid("전표 참고사항은 줄바꿈을 포함해 1,000자 이내로 입력하세요.")
+    if "orderMemo" in data:
+        memo = data["orderMemo"]
+        if (op not in ("reserve", "reserve_components") or source_order is not None
+                or component_parent is not None or not isinstance(memo, str) or len(memo) > 180
+                or any((ord(c) < 32 and c != "\n") or c in "\x7f\x85\u2028\u2029" for c in memo)):
+            raise Invalid("수주 비고는 직접 예약할 때 줄바꿈을 포함해 180자 이내로 입력하세요.")
     if op == "reserve" and "componentOrder" in data and (
             component_parent is None or data["componentOrder"] != str(component_parent)):
         raise Invalid("구성품 예약은 세트 주문에서 처리하세요.")

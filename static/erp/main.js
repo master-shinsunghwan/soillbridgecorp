@@ -580,6 +580,7 @@ function detail(r) {
       "최초 예약 "+qty(r.quantity),"미출고 "+qty(r.remaining),"반품 가능 "+qty(orderReturnLimit(r))].join(" · "));
     desc+="<p>"+escapeHTML("출고요망일 "+(r.ship_by||"미지정")+" · "+shippingLabel(r))+" · "+
       orderStateMarkup(orderStatus(r),escapeHTML)+"</p>";
+    if(r.order_memo)desc+='<p class="orderMemo"><b>수주 비고 (내부용)</b>\n'+escapeHTML(r.order_memo)+"</p>";
     actions+=button("처리 이력","data-order-history")+button("수주서 인쇄","data-order-slip");
     if(can("reserve"))actions+=button("자료복사","data-copy-order");
     if(r.remaining)actions+=command("order_due");
@@ -820,7 +821,7 @@ function draw(){
   if(active==="orders")$("search").placeholder="주문번호 · 품목 · 거래처 · 상태 · 날짜";
   const matchOrder=active==="orders"&&q?orderRowSearch(v.query,db.parties):null;
   const matchTransfer=active==="moves"&&v.transfers&&q?transferRowSearch(v.query):null;
-  if(active==="orders")$("search").title="공백으로 조건 조합 · 정확히 찾기 예시 거래처코드:S1 품목코드:P1 창고:본창고 주문번호:SO-1 주문행:UID-1 · 세트코드:SET1 예약행:UID-1#2 (대소문자 구분)";
+  if(active==="orders")$("search").title="수주 비고 검색 가능 · 공백으로 조건 조합 · 정확히 찾기 예시 거래처코드:S1 품목코드:P1 창고:본창고 주문번호:SO-1 주문행:UID-1 · 세트코드:SET1 예약행:UID-1#2 (대소문자 구분)";
   else if(active==="moves"&&v.transfers)$("search").title='조건 조합 예시 기존창고:본창고 이동창고:"제2 창고" 품목코드:PAN';
   else $("search").removeAttribute("title");
   const missingHolds=active==="holds"&&db.holds===null;
@@ -2561,7 +2562,7 @@ function openEntry(op,skuMode){
     if(op==="return")html+='<div id="returnWarning" class="baljuWarning" role="alert" hidden></div>';
     if(op==="hold") html+=input("expiry","만료 (한국)",kst(Date.now()+86400000).slice(0,10)+"T17:00","datetime-local");
     const required=["hold","receive","return"].includes(op);
-    html+=input("note",required?"필수 사유":"메모","","text",180,required);
+    html+=input("note",required?"필수 사유":op==="reserve"?"수불 메모":"메모","","text",180,required);
     const help={return:"회수 수량은 검수 대기로 입고됩니다.",inspect:"검수 대기 수량을 판매가능 재고로 전환합니다.",
       cancel:"기한 내 유효한 원홀딩에서 전환한 예약은 해당 홀딩으로 돌아갑니다.",
       approve:"승인하면 판매가능 재고에서 차감됩니다.",hold:"승인 전까지 판매가능 재고는 유지됩니다.",
@@ -2966,6 +2967,7 @@ $("entry").onsubmit=async e=>{
   if($("save").disabled)return;
   if(["party","sku"].includes(request.op)&&!checkRegistration())return;
   const data={...request,...Object.fromEntries(new FormData(e.target))};
+  if(data.op==="reserve"&&!data.orderMemo?.trim())delete data.orderMemo;
   const profileRow=data.op==="item_profile"&&active==="products"?selected:null;
   if(data.op==="order_due"&&!data.shipBy){
     if(!confirm("출고요망일을 해제할까요?"))return;

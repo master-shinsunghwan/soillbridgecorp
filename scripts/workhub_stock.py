@@ -126,6 +126,8 @@ _ORDER_ROWS_QUERY = """
         FROM erp.reservation r JOIN erp.party p ON p.id=r.party_id
         LEFT JOIN (
             SELECT m.reservation_id,m.note,parent.id AS group_id,
+                   CASE WHEN parent.id IS NULL THEN a.payload->>'orderMemo'
+                        ELSE parent.payload->>'orderMemo' END AS order_memo,
                    CASE WHEN a.payload->>'componentOrder' IS NULL OR a.actor=parent.actor
                         THEN a.actor END AS reserved_by,
                    parent.payload->'qty' AS lots,
@@ -141,7 +143,7 @@ _ORDER_ROWS_QUERY = """
         ) due ON due.anchor=coalesce(kit.group_id,r.id)::text
         """
 # Keep the internal report column out of the general order snapshot.
-ORDER_ROWS_SQL = _ORDER_ROWS_QUERY.format(author_column="")
+ORDER_ROWS_SQL = _ORDER_ROWS_QUERY.format(author_column=",kit.order_memo")
 
 
 def verified_order_parts(rows, parts, party):

@@ -650,6 +650,14 @@ export function bindShippingDay(input,order=null){
   add("clear","미지정",()=>"");
   if(order)add("reset","기존 일정",()=>initial);
   input.closest("label").after(tools);
+  if(!order){
+    const label=document.createElement("label"),memo=document.createElement("textarea");
+    label.className="orderMemo";
+    label.textContent="수주 비고 (내부용)";
+    Object.assign(memo,{name:"orderMemo",rows:2,maxLength:180,placeholder:"줄바꿈 가능 · 수주서에는 표시하지 않습니다."});
+    label.append(memo);
+    tools.after(label);
+  }
 }
 
 export function shippingState(row,today){
@@ -690,7 +698,7 @@ export function orderRowSearch(query,parties=[]){
   return (row,stock,parent,fields)=>{
     const values={거래처코드:partyCodes.get(row.party_id),품목코드:stock?.code,세트코드:parent?.code,
       주문번호:row.balju_order,주문행:row.component_line||row.line_ref,예약행:row.line_ref,창고:stock?.warehouse};
-    return match(values,[...fields,stock?.warehouse,values.거래처코드]);
+    return match(values,[...fields,row.order_memo,stock?.warehouse,values.거래처코드]);
   };
 }
 
@@ -775,7 +783,7 @@ export function copyOrder(db,row,api,refresh,select){
   modal.setAttribute("aria-label","수주 자료복사");
   modal.innerHTML=`<h2>수주 자료복사</h2><form>
     <div data-inputs>
-      <p data-source></p><p>최초 주문 수량을 불러왔습니다. 기존 홀딩과 출고요망일, 발주모아 연결, 출고·반품·전표 이력은 복사하지 않습니다.</p>
+      <p data-source></p><p>최초 주문 수량을 불러왔습니다. 수주 비고, 기존 홀딩과 출고요망일, 발주모아 연결, 출고·반품·전표 이력은 복사하지 않습니다.</p>
       <label>거래처<select name="party" required><option value="">거래처 선택</option></select></label>
       <label>새 주문행 번호<span><input name="line" required autocomplete="off" placeholder="새 번호 입력">
         <button type="button" data-number>번호 생성</button></span></label>
@@ -854,6 +862,7 @@ export function copyOrder(db,row,api,refresh,select){
     if(save.disabled)return;
     const data={op:kit?"reserve_components":"reserve",actor:db.actor,request,stock:product.id,
       party:f.party.value,qty:f.qty.valueAsNumber,line:f.line.value.trim(),shipBy:f.shipBy.value};
+    if(f.orderMemo.value.trim())data.orderMemo=f.orderMemo.value;
     if(kit)Object.assign(data,{version,confirmed:true});
     if(!confirm(`${f.party.selectedOptions[0].text} · ${product.name} ${data.qty}${kit?"세트":product.unit}\n${data.line} 신규 예약으로 판매가능 재고를 줄일까요?`))return;
     busy=modal.inert=true;
@@ -1003,6 +1012,8 @@ export function componentPreview(db,product,api,refresh){
         const due=modal.querySelector("[data-ship-by]");
         if(!due.reportValidity())return;
         Object.assign(data,{op:"reserve_components",party:party.value,line:line.value.trim(),shipBy:due.value,qty:f.lots.valueAsNumber,confirmed:true});
+        const memo=modal.querySelector("[name=orderMemo]").value;
+        if(memo.trim())data.orderMemo=memo;
       }else{
         if(!confirm(parts.length?"이 창고에서 세트 주문을 구성품별로 예약하도록 저장할까요?":"이 창고의 세트 구성을 해제할까요? 기존 예약은 유지됩니다."))return;
         Object.assign(data,{op:"component_recipe",parts,clear:!parts.length});

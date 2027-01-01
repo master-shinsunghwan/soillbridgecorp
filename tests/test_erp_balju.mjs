@@ -18,6 +18,9 @@ import {orderRowSearch,transferRowSearch} from "../static/erp/stock.js";
   assert.ok(match('창고:"본 창고" 거래처코드:S1 주문행:UID-1 주문번호:SO-1 세트코드:KIT 예약행:UID-1#2 품목코드：PAN 유통 팬'));
   for(const q of ["주문번호:SO","거래처코드:s1","품목코드:KIT","세트코드:PAN","주문행:UID-1#2","예약행:UID-1","주문번호:","창고:본","예시 뚜껑"])
     assert.ok(!match(q),q);
+  order.order_memo="출고 전\n포장 확인";
+  assert.ok(match("포장 주문행:UID-1 출고"));
+  assert.ok(!match("품목코드:포장"));
   assert.ok(orderRowSearch("주문행:U 예약행:U")({line_ref:"U"},item,null,[]));
   console.log("PASS order search separates original kit and reservation identities");
 }

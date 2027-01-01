@@ -684,6 +684,27 @@ class Inventory(unittest.TestCase):
         self.assertIn("미배정 12개",reversed_history["events"][2]["detail"])
         self.assertEqual(stock,history())
 
+    def test_internal_order_memo(self):
+        import workhub_stock
+        from io import BytesIO
+        from openpyxl import load_workbook
+        data = dict(stock=self.stock,party=self.part,qty=2,line=self.code,note="수불 기록")
+        for bad in (None, 3, "가"*181, "a\tb", "x\r\n", "\x7f"):
+            with self.assertRaisesRegex(erp.Invalid, "수주 비고"):
+                self.write("reserve", **data, orderMemo=bad)
+        memo = "내부전용\n둘째 줄"
+        key = str(uuid4())
+        self.write("reserve", request=key, **data, orderMemo=memo)
+        self.assertTrue(self.write("reserve", request=key, **data, orderMemo=memo)["duplicate"])
+        row = next(r for r in self.state()["orders"] if r["line_ref"] == self.code)
+        self.assertEqual(row["order_memo"], memo)
+        q = dict(order=str(row["id"]),scope="line",mode="original",display="qty")
+        with erp.connect() as db:
+            view = workhub_stock.read(db,dict(q,op="order_slip_report"),None)
+            self.assertNotIn("내부전용",str(view))
+            body,_ = workhub_stock.read(db,dict(q,op="order_slip_xlsx",revision=view["revision"]),None)
+        self.assertNotIn("내부전용",str(list(load_workbook(BytesIO(body)).active.values)))
+
     def test_order_slip(self):
         import workhub_stock
         from io import BytesIO
@@ -789,10 +810,12 @@ class Inventory(unittest.TestCase):
         version = self.write("component_recipe",stock=parent,parts=parts,version="")["version"]
         group = str(uuid4())
         self.write("reserve_components",request=group,stock=parent,qty=4,party=party,
-                   line=self.code,version=version,confirmed=True,shipBy="2027-01-13")
+                   line=self.code,version=version,confirmed=True,shipBy="2027-01-13",orderMemo="포장\n확인")
         self.write("component_recipe",stock=parent,parts=[],version=version,clear=True)
         def rows():
             return {str(r["stock_id"]):r for r in self.state()["orders"] if str(r["component_id"])==group}
+        self.assertEqual({r["order_memo"] for r in rows().values()}, {"포장\n확인"})
+        self.assertTrue(all("포장" not in r["component_note"] for r in rows().values()))
         self.assertEqual({k:r["component_per"] for k,r in rows().items()},{self.stock:2,other:3})
         self.assertEqual({r["component_count"] for r in rows().values()},{2})
         self.assertEqual([r["ship_by"] for r in rows().values()],["2027-01-13"]*2)
