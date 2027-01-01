@@ -2089,6 +2089,20 @@ export function itemReportGroups(index,{from,to,party,sku,mode,average}){
   return {lines,...totals};
 }
 
+// Use the already filtered history, before the detail display limit is applied.
+export function historyBookSummary(found,q){
+  const {lines,count,vouchers,reversals}=itemReportGroups(found,{mode:"period"});
+  if(!count)return "";
+  const cols=["거래처 · 코드","품목 · 구분","수량","공급가액","세액","합계"];
+  return `<summary>품목 거래내역 · 거래처별 집계 · 검색 전체 ${fmt(count)}행<span> · 펼치면 집계만 인쇄</span></summary>
+    <section class="ioSheet"><small>${esc(slipPrintConditions(q,"거래처 코드순"))} · 전표 ${fmt(vouchers)}건 · 취소 ${fmt(reversals)}행 · 반품과 취소 차감 · 원</small>
+    <div class="ioLine ioHead">${cols.map(c=>"<span>"+c+"</span>").join("")}</div>
+    ${lines.map(r=>`<div class="ioLine"><span data-label="거래처">${esc([r.party,r.partyCode].filter(Boolean).join(" · "))}</span>
+      <span data-label="품목">${esc([r.code,r.product].filter(Boolean).join(" "))} · ${tradeLabel(r.kind,kinds[r.kind])}</span>
+      <span data-label="수량">${fmt(r.quantity)} ${esc(r.unit||"")}</span>
+      ${[r.net,r.tax,r.gross].map((v,i)=>`<span data-label="${cols[i+3]}" data-amount="${amountTone(fmt(v))}">${fmt(v)}</span>`).join("")}</div>`).join("")}</section>`;
+}
+
 function checkedSlipIndex(finance){
   const entries=journalEntryIndex(finance);
   if(entries)return slipIndex(finance,entries);
@@ -2701,6 +2715,7 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
     selectSlip.title=retainedEntry?printedVoucherNumber(retainedEntry):"";
   }
   function clearResults(){
+    modal.querySelector("[data-book-summary]")?.remove();
     modal.querySelector("[data-opening-info]")?.remove();
     if(printScope)printScope.textContent="";
     out.replaceChildren();shown=[];print.disabled=true;
@@ -3159,6 +3174,16 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
           `<td data-label="${t}"${noteClass(t)}${(t==="금액"||t==="단가")&&cells[t]?' data-amount="'+amountTone(cells[t])+'"':""}>${t==="구분"?tradeLabel(r.kind,cells[t]):esc(cells[t])}${t==="적요"?tag+note:t==="품목코드 · 품목명"?current:""}</td>`).join("")+
           (pickerItem?`<td data-label="전표번호">${esc(printedVoucherNumber(r))}</td></tr>`:`<td data-label="전표번호"><button type="button">${esc(printedVoucherNumber(r))}</button></td></tr>`);
       }).join("")+"</tbody></table>";
+    if(productHistory){
+      const html=historyBookSummary(found,q);
+      if(html){
+        const books=document.createElement("details");
+        books.dataset.bookSummary="";
+        books.className="ioStats";
+        books.innerHTML=html;
+        stats.after(books);
+      }
+    }
     out.scrollTop=out.scrollLeft=0;print.disabled=false;
     highlight(out.querySelector("[data-hit]"));
     return found;

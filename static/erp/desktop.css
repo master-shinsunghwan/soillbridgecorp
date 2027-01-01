@@ -959,6 +959,10 @@ header:has(#moveHeading)>button{flex:none}
 #slipSearch .costSummary .costRow{grid-template-columns:1fr 1.5fr 1fr}
 #slipSearch .costSummary .costRow:last-child{color:var(--green);font-weight:600}
 #slipSearch .ioHead{background:var(--soft)}
+@media print, (min-width:761px){
+ #slipSearch [data-book-summary] .ioLine{grid-template-columns:1.5fr 1.7fr .8fr repeat(3,1fr)}
+ #slipSearch [data-book-summary] .ioLine>span:nth-child(2){text-align:left}
+}
 #slipSearch .ioTotal{background:var(--selected);font-weight:750;color:var(--green)}
 @media screen and (max-width:760px){
  #slipSearch .ioLine{grid-template-columns:repeat(3,minmax(0,1fr));padding:6px}
@@ -2526,6 +2530,11 @@ label.orderMemo{grid-column:1/-1;min-width:0}
  body:has(#slipSearch[open]){height:auto;overflow:visible;display:block}
  body:has(#slipSearch[open])>:not(#slipSearch),#slipSearch form{display:none!important}
  #slipSearch[open],#slipSearch section{position:static;inset:auto;margin:0;padding:0;max-height:none;max-width:none;width:100%;height:auto;overflow:visible;border:none}
+ #slipSearch:has([data-book-summary][open])>:is(section,.historyPrintScope,.ioStats:not([data-book-summary]),[data-opening-info],h2,p){display:none!important}
+ #slipSearch [data-book-summary][open]{break-inside:auto}
+ #slipSearch [data-book-summary] summary{font-size:13pt}
+ #slipSearch [data-book-summary] summary span{display:none}
+ #slipSearch [data-book-summary] .ioLine{break-inside:avoid}
  #slipSearch::backdrop{background:transparent}
  #slipSearch[data-picker-history] :is(.ioStats,td small){display:none!important}
  #slipSearch caption{display:table-caption;color:black;font-weight:600;font-size:13pt;padding:0 0 10pt;overflow-wrap:anywhere}

@@ -7995,7 +7995,7 @@ import {statementEmailCheck,revisionSummary,revisionBlock} from "../static/erp/d
   assert.ok(statementEmailCheck(from,to,"second@example.test",false).message);
   console.log("PASS statement email preflight separates initial recipient alternatives from primary-only resend");
 }
-import {slipIndex,findSlips,itemSlipTotals,renderItemSlipTotals,itemReportGroups,averageUnitPrice,journalReportRows,partyBalances,productAliases,productAliasIndex,productPrintMatch} from "../static/erp/desktop.js";
+import {slipIndex,findSlips,itemSlipTotals,renderItemSlipTotals,itemReportGroups,historyBookSummary,averageUnitPrice,journalReportRows,partyBalances,productAliases,productAliasIndex,productPrintMatch} from "../static/erp/desktop.js";
 import {latestTradePair} from "../static/erp/ledger.js";
 {
   const scope={kind:"sale",party_id:"S",sku_id:"A",trade_date:"2026-12-31"};
@@ -14426,6 +14426,13 @@ const records=[line,{...line,effective_on:month.to},{...line,effective_on:"2027-
   {...line,kind:"sale_return",quantity:2,gross:2200,tax:200},
   {...line,factor:-1},{...line,state:"draft"}];
 const report=itemReportGroups(records,month);
+const byBook=historyBookSummary([{...line,party:"<업체>"},{...line,party_id:"P1",party_code:"P1",kind:"purchase"},
+  {...line,kind:"sale_return"},{...line,state:"draft"},{...line,cost_type:"shipping"}],{from:month.from,count:"1"});
+assert.match(byBook,/검색 전체 3행/);
+assert.match(byBook,/&lt;업체&gt;/);
+assert.match(byBook,/P1/);
+assert.match(byBook,/-10,000/);
+assert.equal(historyBookSummary([{...line,state:"draft"}],{}),"");
 assert.equal(report.count,7);
 assert.equal(report.lines.length,5);
 assert.equal(report.sales.net,28000n);
