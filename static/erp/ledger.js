@@ -124,6 +124,17 @@ export function manualPriceTarget(lines,current,index){
     line.sku===sku&&line.manualStock===manualStock&&line.qty===qty&&line.price===price&&line.tax===tax};
 }
 
+// A combined trade may reuse a posted quantity and price together. The
+// source remains a reference, never an order, tax or warehouse assignment.
+export function latestTradePair(row,scope){
+  if(!row?.id||!scope?.party_id||!scope.sku_id||!trades.includes(scope.kind)||
+      !tradeWeekday(scope.trade_date)||!tradeWeekday(row.trade_date)||!samePriceScope(row,scope)||
+      row.factor===-1||!Number.isSafeInteger(row.quantity)||row.quantity<1||row.quantity>99999999||
+      !Number.isSafeInteger(row.price)||row.price<1||row.price>999999999999||
+      row.quantity*row.price>=1000000000000)return null;
+  return {qty:String(row.quantity),price:String(row.price)};
+}
+
 function latestPrice(entries,scope){
   let best;
   for(const e of entries){
@@ -15728,7 +15739,7 @@ function lookupCharacter(e){
   return !e.ctrlKey&&(!e.shiftKey||/^[a-zA-Z]$/.test(e.key))&&/^[0-9a-zA-Z가-힣]$/.test(e.key);
 }
 
-// Empty Enter opens all products. A selected SKU still advances to the memo.
+// Empty Enter opens all products. A selected SKU keeps the form's normal Enter order.
 // Do not let native select type-ahead replace a voucher line before review.
 export function quickItemQuery(e){
   if(e.target?.name!=="sku"||lookupKeyBlocked(e))return;
@@ -15782,8 +15793,8 @@ function bindQuickItemKeys(note,{kind,party}){
 }
 
 function manualPaymentTarget(fields,single){
-  if(!single||single.parentElement.hidden)return null;
-  if(!single.checked)return single;
+  if(!single||single.parentElement.hidden&&fields.kind?.dataset.totalDeal!=="true")return null;
+  if(!single.parentElement.hidden&&!single.checked)return single;
   return fields.paymentMethod?.value==="credit"?fields.paymentMethod:fields.planBook;
 }
 
@@ -15794,15 +15805,20 @@ export function hasQuickItemInput({kind,party,costType,sku,memo,qty,price,tax}){
       tax.validity.badInput||tax.value&&tax.value!=="0");
 }
 
-export function manualListShortcut(e,multi=true,quickClear=false){
+export function manualListShortcut(e,multi=true,quickClear=false,combined=false){
   if(plainEntryKey(e,true)){
     if(e.key==="F9")return "preview";
-    if(multi&&e.key==="F11")return "payment";
+    if((multi||combined)&&e.key==="F11")return "payment";
+    // Keep signs in text and numeric fields available for editing. The keypad
+    // can only save a draft from the item selector or its list row.
+    if(combined&&(e.code==="NumpadAdd"||e.code==="NumpadSubtract")&&
+        (e.target?.name==="sku"||multi&&e.target?.matches?.("#manualItemList button[data-line]:not([data-remove])")))
+      return e.code==="NumpadAdd"?"saveDraft":"continueDraft";
   }
   if(!e.altKey||e.ctrlKey||e.shiftKey||e.metaKey||e.defaultPrevented||
       e.isComposing||e.keyCode===229||e.getModifierState?.("AltGraph"))return;
   if((multi||quickClear)&&(e.code==="KeyN"||e.key?.toLowerCase()==="n"))return "clear";
-  if(multi&&(e.code==="KeyX"||e.key?.toLowerCase()==="x"))return "confirmClose";
+  if((multi||combined)&&(e.code==="KeyX"||e.key?.toLowerCase()==="x"))return "confirmClose";
 }
 // A focused list row need not be the line being edited. Only controls for
 // selecting the current item should ever open a replacement from F2/F5.
@@ -17743,8 +17759,9 @@ function previewManualLines(items,heading,caption,conflict,form,categories,catal
   modal.setAttribute("aria-label",heading);
   modal.style.overflowWrap="anywhere";
   const completed=[],readyRows=[];
-  const quick=form.querySelector("[data-quick-item-keys]");
-  const taxReview=quick&&trades.includes(kind)&&!form.elements.costType?.value&&form.elements.tax?.hasAttribute("data-round-trade");
+  const combined=form.elements.kind?.dataset.totalDeal==="true";
+  const reviewEnabled=combined||!!form.querySelector("[data-quick-item-keys]");
+  const taxReview=reviewEnabled&&trades.includes(kind)&&!form.elements.costType?.value&&form.elements.tax?.hasAttribute("data-round-trade");
   const rows=items.map(({line,code,name,unit,spec,qty,price,amount,tax:vat,taxFree,warning,stockLabel,stockWarning,projection,holdHint,recent,privateLabel,kitLines},i)=>{
     const issue=manualLineIssue(line)||items[i].roundingIssue||items[i].quantityTaxIssue;
     if(!issue){
@@ -17776,7 +17793,7 @@ function previewManualLines(items,heading,caption,conflict,form,categories,catal
   const totals=manualReviewTotals(readyRows);
   const complete=completed.length,quantities=manualQuantityReview(completed,catalog,kind);
   const dateIssue=entryDateWarning(date.validity,date.max)||date.validationMessage;
-  const ready=quick&&single&&items.length&&!dateIssue&&!conflict&&complete===items.length;
+  const ready=reviewEnabled&&single&&items.length&&!dateIssue&&!conflict&&complete===items.length;
   const cash=ready&&payment&&payment===planBook&&paymentMethod.value==="cash"&&planBook.value;
   const taxTotals=taxReview&&quickTaxReview(readyRows);
   const description=check?.target?"quickCashReference quickChangeResult":"quickChangeResult";
@@ -17793,7 +17810,7 @@ function previewManualLines(items,heading,caption,conflict,form,categories,catal
       ${check.target?'<button type="button" data-review-reference>원본 금액 확인</button>':""}</p>`:""}
     ${kind==="sale"&&!conflict&&complete===items.length?sharedPartPreview(manualSharedParts(items,stocks,recipes)):""}
     ${dateIssue?`<p class="baljuWarning">${esc(dateIssue)} <button type="button" data-review-date>거래일 확인</button></p>`:""}
-    ${taxReview?`<div data-preview-modes role="group" aria-label="빠른전표 검토 방식">
+    ${taxReview?`<div data-preview-modes role="group" aria-label="${combined?"종합거래":"빠른전표"} 검토 방식">
       <button type="button" data-preview-mode="trade" aria-keyshortcuts="F4" aria-pressed="true">거래명세 (F4)</button>
       <button type="button" data-preview-mode="tax" aria-keyshortcuts="F5" aria-pressed="false">세액 검산 (F5)</button>
     </div>`:""}
@@ -18120,9 +18137,10 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,{i
   const add=$("addManualItem"),list=$("manualItemList"),f=form.elements;
   const quickPartyKey=form.querySelector("[data-quick-item-keys]");
   const combined=f.kind.dataset.totalDeal==="true";
-  const reviewQuantityTax=!!quickPartyKey||combined;
+  const itemKeys=!!quickPartyKey||combined;
+
   const updateKeys=quickPartyKey&&bindQuickItemKeys(quickPartyKey,f);
-  const deleteHint=quickPartyKey?'aria-keyshortcuts="Delete" title="Delete로 이 품목 삭제 확인"':"";
+  const deleteHint=itemKeys?'aria-keyshortcuts="Delete" title="Delete로 이 품목 삭제 확인"':"";
   const unitFor=sku=>{
     if(!sku)return "";
     catalog??=new Map(db.finance.products.map(p=>[p.id,p]));
@@ -18324,7 +18342,7 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,{i
   };
   list.onkeydown=e=>{
     // Focus can be on a different row from the one currently being edited.
-    if(quickPartyKey&&e.key==="Delete"&&plainEntryKey(e,true)&&e.target.matches("button[data-line]")){
+    if(itemKeys&&e.key==="Delete"&&plainEntryKey(e,true)&&e.target.matches("button[data-line]")){
       e.preventDefault();
       if(e.repeat||list.hidden||form.inert||e.target!==document.activeElement||
           !form.closest("dialog[open]")||document.querySelector("dialog[open]:not(#moneyDialog)"))return;
@@ -18449,11 +18467,11 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,{i
     f.sku.focus();
   }
   const clear=$("clearManualItems");
-  const canClearItems=()=>lines.length>1||quickPartyKey&&hasQuickItemInput(f);
+  const canClearItems=()=>lines.length>1||itemKeys&&hasQuickItemInput(f);
   const resetBlocked=()=>save.disabled||clear.hidden||form.inert||!form.closest("dialog[open]")||
     form.querySelector("[data-price-checking],[data-memo-number][aria-busy]")||
     document.querySelector("dialog[open]:not(#moneyDialog)");
-  if(quickPartyKey)f.sku.addEventListener("keydown",e=>{
+  if(itemKeys)f.sku.addEventListener("keydown",e=>{
     if(e.key!=="Delete"||!plainEntryKey(e,true)||!f.sku.value||f.sku.disabled)return;
     e.preventDefault();
     if(e.repeat||document.activeElement!==f.sku||resetBlocked())return;
@@ -18588,7 +18606,7 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,{i
     optionalShortcut(close,"Alt+X","확인 후 닫기"):null;
   // The split option is hidden for one item and can retain an earlier unchecked state.
   const oneVoucher=()=>lines.length===1||single.checked;
-  const needsQuantityTax=row=>reviewQuantityTax&&!f.costType.value&&trades.includes(f.kind.value)&&
+  const needsQuantityTax=row=>itemKeys&&!f.costType.value&&trades.includes(f.kind.value)&&
     staleQuantityTax(row,combined);
   const staleMessage=row=>row.taxBasis.qty!==row.qty?"수량 변경 전 세액":"단가 변경 전 세액";
   const focusTaxReview=()=>(terms.reviewTax&&!terms.reviewTax.hidden?terms.reviewTax:f.tax).focus();
@@ -18784,7 +18802,7 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,{i
     if(reviewError&&$("moneyError").textContent===reviewError)$("moneyError").textContent="";
     reviewError="";
     single.parentElement.hidden=!multi;
-    closeShortcut?.(multi);
+    closeShortcut?.(multi||combined);
     clear.hidden=!canClearItems();
     sort.hidden=!multi;
     preview.hidden=!multi&&(!f.party.value||!f.sku.value||!!f.costType.value);
@@ -19015,7 +19033,7 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,{i
   function collect(data){
     if(!review())return false;
     const checked=lines.length===1?[read()]:lines;
-    const index=reviewQuantityTax?checked.findIndex(needsQuantityTax):-1;
+    const index=itemKeys?checked.findIndex(needsQuantityTax):-1;
     if(index>=0){
       if(index!==current)edit(index);
       reviewError=(index+1)+"번째 품목 · "+staleMessage(checked[index])+"입니다. 세액을 다시 계산하거나 확인 후 ‘현재 세액 유지’를 선택하세요.";
@@ -22893,7 +22911,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         '<label hidden><span data-supply-label></span><input data-supply-review inputmode="numeric" placeholder="품목 공급가 (원)" autocomplete="off" aria-describedby="totalCheckHelp supplyCheckResult"></label>'+
         '<small id="supplyCheckResult" data-supply-result aria-live="polite"></small></details>';
       if(op==="add"&&!source&&!shipment&&(!copying||multiCopy)){
-        if(totalDeal)html+='<small class="slipKeys">Insert 품목 추가　·　여러 품목에서 F5 목록 이동, F11 결제 설정　·　F9 명세 미리보기</small>';
+        if(totalDeal)html+='<small class="slipKeys">품목코드 입력 또는 빈 품목에서 Enter로 찾기　·　Insert 품목 추가　·　F5 여러 품목 목록 이동　·　F11 결제 설정　·　F9 명세 미리보기　·　품목 칸이나 목록에서 키패드 + 초안 저장, − 연속 저장 (분리 저장 제외)</small>';
         // F9 uses its own input order but needs the same source checks as the journal.
         if(!needsBook)html+='<button type="button" id="lookupSaleStatements" aria-haspopup="dialog" hidden>거래명세서 내역</button> '+
           '<button type="button" id="lookupPurchaseLinks" aria-haspopup="dialog" hidden>발주모아 매입 연결 내역</button> ';
@@ -24250,7 +24268,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     if(findItem)findItem.onclick=()=>findCatalog();
     if(manualAmountsEntry&&findItem&&form.elements.sku&&form.elements.qty){
       const {sku,qty}=form.elements;
-      if(form.querySelector("[data-quick-item-keys]"))sku.addEventListener("keydown",e=>{
+      if(totalDeal||form.querySelector("[data-quick-item-keys]"))sku.addEventListener("keydown",e=>{
         const query=quickItemQuery(e);
         if(query===undefined||sku.disabled||findItem.hidden||findItem.disabled)return;
         e.preventDefault();
@@ -24872,10 +24890,10 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
             f.qty.title+=" · 숫자 키패드 ÷ 품목으로 이동";
             if(quantityShortcut)f.qty.title+=" · 품목에서 ÷로 이동했다면 Enter로 적용, 다시 ÷로 수량 변경 취소";
           }
-          if(form.querySelector("[data-quick-item-keys]")&&f.sku.title&&!f.sku.disabled){
+          if((totalDeal||form.querySelector("[data-quick-item-keys]"))&&f.sku.title&&!f.sku.disabled){
             f.sku.title+=" · 품목코드 입력으로 찾기";
             if(f.sku.value)f.sku.title+=" · Delete로 현재 품목 삭제 확인";
-            f.sku.title+=!f.sku.value?" · Enter로 전체 품목 찾기":f.memo.readOnly?" · Enter로 수량 이동":" · Enter로 적요 이동";
+            f.sku.title+=!f.sku.value?" · Enter로 전체 품목 찾기":totalDeal||f.memo.readOnly?" · Enter로 수량 이동":" · Enter로 적요 이동";
           }
         }
         f.qty.readOnly=charge;
@@ -25226,6 +25244,31 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
             if(reviewTax)f.tax.focus();
           };
           info.append(use);
+          const pair=totalDeal&&!blocked&&!form.elements.qty.readOnly&&latestTradePair(basis,scope);
+          if(pair){
+            const both=document.createElement("button");
+            both.type="button";
+            both.dataset.latestPair="";
+            both.textContent="직전 확정 수량·단가 적용 · "+money(pair.qty)+" × "+money(pair.price)+"원";
+            both.title="현재 거래처의 "+basis.trade_date+" 거래 · 이번 세액은 별도 입력";
+            both.disabled=!!issue;
+            both.onclick=async()=>{
+              const f=form.elements;
+              if(!await checkPrice(both,basis,true,null,
+                fresh=>batchSelectionError(historyDb,fresh,scope.party_id,scope.kind,[{sku:scope.sku_id}])))return;
+              if(!both.isConnected||f.qty.readOnly||f.price.readOnly||f.sku.disabled||
+                  f.party.value!==scope.party_id||f.kind.value!==scope.kind||f.sku.value!==scope.sku_id||
+                  priceCutoff(f.date)!==scope.trade_date)return;
+              f.qty.value=pair.qty;
+              f.price.value=pair.price;
+              rememberTerms(true,null,basis.id);
+              f.tax.value="";
+              f.tax.placeholder="이번 세액 입력 · 면세는 0";
+              form.oninput();
+              f.tax.focus();
+            };
+            info.append(both);
+          }
         }
         if(!source&&!shipment&&!invalidDay&&!mismatch&&!form.elements.qty.readOnly&&(basis||hasComparablePrice(scope,priceEntries))){
           const recent=document.createElement("button");
@@ -25635,8 +25678,21 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         return;
       }
     }
-    const listAction=batch&&dialog.open&&manualListShortcut(e,!$("manualItemList").hidden,!$("clearManualItems").hidden);
+    const listAction=batch&&dialog.open&&manualListShortcut(e,!$("manualItemList").hidden,!$("clearManualItems").hidden,
+      form.elements.kind?.dataset.totalDeal==="true");
     if(listAction){
+      if(listAction==="saveDraft"||listAction==="continueDraft"){
+        e.preventDefault();
+        const save=$("moneySubmit"),again=listAction==="continueDraft";
+        if(payload?.op!=="draft"||e.target!==document.activeElement||writing||e.repeat||save.disabled||
+            form.inert||form.querySelector("[data-price-checking],[data-memo-number][aria-busy]")||
+            document.querySelector("dialog[open]:not(#moneyDialog)"))return;
+        if(again&&!form.querySelector("[data-continue-entry]:enabled")){
+          $("moneyError").textContent="분리 저장에서는 연속 입력을 할 수 없습니다. 품목별 초안 저장을 선택하세요.";
+          return;
+        }
+        return submitDraft(save,again);
+      }
       if(listAction==="confirmClose"&&!manualClose)return;
       const target=listAction==="payment"?manualPaymentTarget(form.elements,$("manualVoucher")):
         $(listAction==="preview"?"previewManualItems":listAction==="clear"?"clearManualItems":"moneyClose");

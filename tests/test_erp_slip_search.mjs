@@ -7330,6 +7330,21 @@ assert.doesNotMatch(slipSaveKeys(true,false),/연속 저장/);
   }
   assert.equal(manualListShortcut({key:"F5"}),undefined);
   assert.equal(manualListShortcut({key:"c",altKey:true}),undefined);
+  const combined=(code,change={},multi=false)=>manualListShortcut({code,target:{name:"sku"},...change},multi,false,true);
+  assert.equal(combined("NumpadAdd"),"saveDraft");
+  assert.equal(combined("NumpadSubtract"),"continueDraft");
+  assert.equal(combined("F11",{key:"F11"}),"payment");
+  assert.equal(combined("KeyX",{altKey:true}),"confirmClose");
+  const listRow={target:{matches:()=>true}};
+  assert.equal(combined("NumpadAdd",listRow,true),"saveDraft");
+  for(const code of ["NumpadAdd","NumpadSubtract"]){
+    assert.equal(manualListShortcut({code,target:{name:"sku"}}),undefined);
+    for(const change of [listRow,{ctrlKey:true},{shiftKey:true},{altKey:true},{metaKey:true},
+        {defaultPrevented:true},{isComposing:true},{keyCode:229},{target:{name:"price"}},
+        {target:{name:"qty"}},{target:{name:"memo"}},{target:{name:"tax"}}])
+      assert.equal(combined(code,change),undefined);
+  }
+  console.log("PASS combined trade keypad and close shortcuts leave numeric editing and other forms alone");
   console.log("PASS multi-line F11 payment focus and Alt+X close honor IME and shortcut boundaries");
   const closeKey={key:"ㅊ",code:"KeyC",altKey:true};
   assert.equal(slipShortcut(closeKey,true),"confirmClose");
@@ -7837,6 +7852,22 @@ import {statementEmailCheck,revisionSummary,revisionBlock} from "../static/erp/d
   console.log("PASS statement email preflight separates initial recipient alternatives from primary-only resend");
 }
 import {slipIndex,findSlips,itemSlipTotals,renderItemSlipTotals,itemReportGroups,averageUnitPrice,journalReportRows,partyBalances,productAliases,productAliasIndex,productPrintMatch} from "../static/erp/desktop.js";
+import {latestTradePair} from "../static/erp/ledger.js";
+{
+  const scope={kind:"sale",party_id:"S",sku_id:"A",trade_date:"2026-12-31"};
+  const row={...scope,id:"posted",state:"posted",trade_date:"2026-12-30",quantity:3,price:2961,
+    tax:887,balju_order:"SO-1",balju_line:"L1",manual_stock_id:"warehouse",private_basis:"quote"};
+  const pair={qty:"3",price:"2961"};
+  assert.deepEqual(latestTradePair(row,scope),pair);
+  assert.deepEqual(latestTradePair({...row,kind:"purchase"},{...scope,kind:"purchase"}),pair);
+  for(const patch of [{party_id:"B"},{sku_id:"B"},{kind:"purchase"},{state:"draft"},{reversal_id:"void"},
+    {factor:-1},{cost_type:"shipping"},{id:""},{trade_date:"2027-01-01"},{trade_date:"2026-02-30"},
+    {price:0},{price:1.1},{quantity:0},{quantity:100000000},{price:400000000000}])
+    assert.equal(latestTradePair({...row,...patch},scope),null);
+  assert.equal(latestTradePair(row,{...scope,trade_date:""}),null);
+  assert.equal(latestTradePair(null,scope),null);
+  console.log("PASS combined input copies only quantity and unit price for an eligible previous trade");
+}
 import {historyFavoriteIssue,copyableSlip,bookReportRows,labelPages,labelLayout,partyLedgerGroups,ledgerPrintCount,ledgerPrintPhones,ledgerPrintAddresses,ledgerDescription,ledgerRollup,ledgerSubtotals,ledgerVoucherCount,recentPrices,priceSourceError,privateQuote,renewalCandidates,favoriteKey,activePrivateParties,quickTradeDate,quickFavoriteSlot,quickFavoritePaste,quickFavoriteIssue,releaseQuickFavorite,quickFavoriteChanged,quickDescriptionChanged,descriptionChanged,checkDescriptions,quickCashAmount,quickFavoriteRows,quickFavoriteStep,moveFavoriteSlot} from "../static/erp/ledger.js";
 {
   const key=n=>favoriteKey(3,true,n);
