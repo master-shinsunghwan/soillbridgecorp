@@ -58,7 +58,11 @@ body:has(#daybook:not([hidden])) #moneyTitle{position:sticky;top:0;z-index:1}
  #dayItems{min-height:155px}
  #dayItems .lineTotal{position:static}
 }
-#dayItems td.num,#finDetail .lineItems td.num{text-align:right}
+#dayItems th,#finDetail .lineItems th{text-align:left}
+#dayItems :is(th,td).num,#finDetail .lineItems :is(th,td).num{text-align:right}
+@media(min-width:761px){
+ #dayItems th,#finDetail .lineItems th{padding-inline:7px}
+}
 [data-line-total] td{background:var(--soft);color:var(--ink);font-weight:600}
 [data-slip-display]{display:inline-flex;gap:5px}
 [data-slip-display]:empty,.slipCompact{display:none}

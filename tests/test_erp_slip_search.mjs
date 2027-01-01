@@ -4777,6 +4777,9 @@ import {slipLineTable,slipQuantities,slipColumns,slipPrintTitle,slipWindowDetail
   const line={quantity:3,gross:3300,tax:300,price:1000,memo:"<내부>"};
   const item={name:"팬",code:"P",unit:"개&세트"};
   const table=slipLineTable(line,item);
+  for(const html of [table,slipLineTable(line,null),slipLineTable({book_id:"C"},null,null,null,{cashBook:true})]){
+    assert.deepEqual([...html.matchAll(/<th class="num">([^<]+)<\/th>/g)].map(m=>m[1]),["수량","단가","금액","세액"]);
+  }
   for(const [kind,charge] of [["sale","수수료"],["purchase_return","택배비 감액"]]){
     const row={quantity:1,gross:3257,tax:296,price:2961,kind,factor:1};
     const fees=slipLineTable(row,null,null,null,{charge});
