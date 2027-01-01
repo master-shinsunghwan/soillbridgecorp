@@ -2190,6 +2190,12 @@ import {reviewedTradeRow,manualResetSummary,manualReviewCounts,manualReviewIndic
   assert.match(check.html,/data-adjustment-total data-internal-note.*반올림 2건.*positive">\+1원/);
   assert.match(manualReviewTotals([down]).html,/negative">-2원/);
   assert.match(manualReviewTotals([down,row(2961,297)]).html,/반올림 2건.*zero">0원/);
+  const mixedTax=manualReviewTotals([up,exempt,row(2961,302)]);
+  assert.equal(mixedTax.gross,10520n);
+  assert.match(mixedTax.html,/반올림 2건.*zero">0원.*증가 1건.*positive">\+3원.*감소 1건.*negative">-3원/);
+  assert.match(manualReviewTotals([up,up,down]).html,/증가 2건.*positive">\+6원.*감소 1건.*negative">-2원/);
+  assert.doesNotMatch(manualReviewTotals([up]).html,/감소|증가/);
+  console.log("PASS opposing rounded tax changes remain visible when net zero and exclude exempt rows");
   const untouched=manualReviewTotals([row(3000,0)]);
   assert.doesNotMatch(untouched.html,/data-adjustment-total/);
   assert.match(untouched.html,/세액 .*zero">0원/);

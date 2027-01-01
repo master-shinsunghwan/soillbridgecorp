@@ -16584,14 +16584,32 @@ export function calculatedAmountReview(rows,active,amounts,total,vat){
 }
 
 function bindTotalCheck(form,batch,focusSlipField,taxFreeItems,terms){
+  const f=form.elements;
+  const singleLine=()=>({sku:f.sku.value,qty:f.qty.value,price:f.price.value,tax:f.tax.value,taxBasis:terms.taxBasis});
+  let taxError="";
+  function pendingSingle(focus){
+    if(batch)return false;
+    const row=singleLine();
+    if(!pendingProductTax(row,f.kind.value,f.costType.value)){
+      if(taxError&&$("moneyError").textContent===taxError)$("moneyError").textContent="";
+      taxError="";
+      return false;
+    }
+    if(focus){
+      taxError=staleTaxLabel(row)+"입니다. 세액을 다시 계산하거나 확인 후 ‘현재 세액 유지’를 선택하세요.";
+      $("moneyError").textContent=taxError;
+      (terms.reviewTax&&!terms.reviewTax.hidden?terms.reviewTax:f.tax).focus();
+    }
+    return true;
+  }
   const panel=form.querySelector("details.totalCheck");
-  if(!panel)return null;
+  if(!panel)return batch?null:focus=>!pendingSingle(focus);
   const field=panel.querySelector("[data-slip-review]"),status=panel.querySelector("[role=status]");
   const vatField=panel.querySelector("[data-vat-review]"),vatHint=panel.querySelector("[data-vat-result]");
   const supply=panel.querySelector("[data-supply-review]"),hint=panel.querySelector("[data-supply-result]");
   bindReviewAmountPaste(field,vatField,supply);
   const summary=panel.querySelector("summary span");
-  const f=form.elements;
+
   const jump=document.createElement("button");
   jump.type="button";
   jump.dataset.reviewAmount="";
@@ -16634,8 +16652,8 @@ function bindTotalCheck(form,batch,focusSlipField,taxFreeItems,terms){
     scope=key;
     field.disabled=vatField.disabled=!f.party.value;
     if(field.value||vatField.value)cleared=false;
-    const rows=batch?batch.reviewRows(field.value&&vatField.value):[previewTradeRow({sku:f.sku.value,qty:f.qty.value,price:f.price.value,
-      tax:f.tax.value,supplyReview:supply.value},f.costType.value?null:taxFreeItems,true)];
+    const rows=batch?batch.reviewRows(field.value&&vatField.value):[reviewedTradeRow({...singleLine(),supplyReview:supply.value},
+      f.costType.value?null:taxFreeItems,row=>pendingProductTax(row,f.kind.value,f.costType.value))];
     const review=compareDraftAmounts(field.value,rows,vatField.value);
     const {total:result,vat,supply:net,items,first,matched,state,target,reviewLines,conflict,referenceGap}=review;
     const stale=state==="incomplete"&&first<0?rows.findIndex(row=>row.pendingTaxBasis):-1;
@@ -16674,6 +16692,10 @@ function bindTotalCheck(form,batch,focusSlipField,taxFreeItems,terms){
     if(reviewLines)lines.textContent="품목 "+items.length+"건 목록에서 "+(target==="vat"?"세액":"합계")+" 다시 보기";
     entry.hidden=!entryField||f[entryField].disabled||f[entryField].readOnly;
     if(!entry.hidden)entry.textContent=(entryIndex>=0?(entryIndex+1)+"번째 품목 ":"입력 ")+(entryField==="tax"?"세액":"단가")+" 다시 보기";
+    if(pendingSingle(focusIssue)){
+      jump.hidden=entry.hidden=true;
+      return false;
+    }
     if(!target)return true;
     jump.textContent=reviewTargetLabel(target,first)+" 확인하기";
     if(!focusIssue)return false;
@@ -17711,8 +17733,16 @@ function manualSplitSummary(rows,catalog,stocks){
     .map(text=>`<p data-warehouse-split>${esc(text)}</p>`).join("");
 }
 
-function adjustmentSummary(count,delta){
-  return "품목별 10원 반올림 "+count+"건 · 세액 조정 합계 "+amountHTML((delta>0?"+":"")+delta,true);
+function adjustmentSummary(deltas){
+  let up=0,down=0,positive=0;
+  for(const value of deltas){
+    if(value>0){up+=value;positive++;}
+    else down+=value;
+  }
+  const count=deltas.length,delta=up+down;
+  const split=up&&down?" · 증가 "+positive+"건 "+amountHTML("+"+up,true)+
+    " · 감소 "+(count-positive)+"건 "+amountHTML(down,true):"";
+  return "품목별 10원 반올림 "+count+"건 · 세액 조정 합계 "+amountHTML((delta>0?"+":"")+delta,true)+split;
 }
 
 // Sum only the completed lines shown by the caller. A net change of zero
@@ -17739,18 +17769,16 @@ export function manualResetSummary(lines,current,catalog,exempt,needsReview){
 }
 
 export function manualReviewTotals(completed){
-  let supply=0n,tax=0n,count=0,delta=0;
+  let supply=0n,tax=0n;
+  const deltas=[];
   for(const row of completed){
     supply+=row.amount;
     tax+=row.tax;
-    if(row.adjustment){
-      count++;
-      delta+=row.adjustment.delta;
-    }
+    if(row.adjustment)deltas.push(row.adjustment.delta);
   }
   const gross=supply+tax;
   const html=`공급가 ${amountHTML(supply,true)} · 세액 ${amountHTML(tax,true)} · <strong>합계 ${amountHTML(gross,true)}</strong>`+
-    (count?`<span data-adjustment-total data-internal-note>${adjustmentSummary(count,delta)}</span>`:"");
+    (deltas.length?`<span data-adjustment-total data-internal-note>${adjustmentSummary(deltas)}</span>`:"");
   return {gross,html};
 }
 
@@ -19455,7 +19483,7 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,{i
     const priceItems=pricedItems();
     const stockWarnings=lines.map(row=>manualStockWarning(row,f.kind.value,stockById));
     const displayRows=dueRows();
-    let adjustedCount=0,taxDelta=0;
+    const deltas=[];
     const items=manualOrderRows(displayRows,catalog,taxFreeItems,lineSpecs).map((item,i)=>{
       const {line:row,label:taxLabel,tax:lineTax,taxFree}=item;
       const match=linkedMatch(row);
@@ -19483,10 +19511,7 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,{i
       const gross=ready?amount+lineTax:null;
       const total=ready?money(gross)+"원":"입력 중";
       const change=ready&&manualLineAdjustment(lines[i],f.party.value,f.kind.value,tradeExempt());
-      if(change){
-        adjustedCount++;
-        taxDelta+=change.delta;
-      }
+      if(change)deltas.push(change.delta);
       const adjustment=change?itemRoundingText(change):"";
       const action=manualActionDetail(item,gross,catalog,stockById,db.componentRecipes,{kind:f.kind.value,party:f.party.value});
       const detail=[action,adjustment].filter(Boolean).join(" · ");
@@ -19577,7 +19602,7 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,{i
         </div>
         차이 = 입력 세액 − 각 계산 기준액. 입력값은 유지됩니다.
       </details>`:""}
-      ${adjustedCount?`<div class="manualQuantities" data-adjustment-total data-internal-note>${adjustmentSummary(adjustedCount,taxDelta)}</div>`:""}
+      ${deltas.length?`<div class="manualQuantities" data-adjustment-total data-internal-note>${adjustmentSummary(deltas)}</div>`:""}
       <span data-line-total>공급가 ${amountHTML(supply,true)} · 세액 ${amountHTML(tax,true)}</span>
       <strong>합계 ${amountHTML(supply+tax,true)}</strong>
       ${issue?`<small class="lineConflict">${esc(issue.message)} ${duplicateLinks}</small>`:""}</div>
