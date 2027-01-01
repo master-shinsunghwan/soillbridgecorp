@@ -36,17 +36,53 @@ class SlipKeyboardTests(unittest.TestCase):
                 self.assertEqual(header, row)
             browser.close()
 
+    @staticmethod
+    def serve_desktop(route):
+        url = route.request.url
+        if url == "https://erp.test/":
+            return route.fulfill(content_type="text/html", body="<title>ERP</title>")
+        for name in ("desktop.js", "stock.js", "profit.js", "amounts.js", "bank.js", "collections.js"):
+            if url == "https://erp.test/" + name:
+                return route.fulfill(path=ERP / name, content_type="text/javascript")
+        route.abort()
+
+    def test_voucher_subtotal_when_unit_column_is_hidden(self):
+        from playwright.sync_api import Error, expect, sync_playwright
+        with sync_playwright() as p:
+            try:
+                browser = p.chromium.launch(executable_path=os.environ.get("WORKHUB_TEST_BROWSER"))
+            except Error:
+                self.skipTest("Install a Playwright Chromium browser to run UI checks")
+            page = browser.new_page()
+            page.route("**/*", self.serve_desktop)
+            page.goto("https://erp.test/")
+            page.add_style_tag(path=ERP / "desktop.css")
+            for width in (1280, 360):
+                page.set_viewport_size({"width":width,"height":760})
+                for unit, hidden, shown in (("세트","단위 혼합","2개 · 3세트"),("개","5","5개"),("","단위 미등록","단위 미등록")):
+                    page.evaluate("""async unit=>{
+                      const {slipLineTable,bindSlipDisplay}=await import("/desktop.js");
+                      const products=new Map([["a",{name:"팬",unit:"개"}],["b",{name:"컵",unit}]]);
+                      const lines=["a","b"].map((id,i)=>({id,sku_id:id,quantity:i+2,kind:"sale",factor:1,
+                        price:1000,tax:100*(i+2),gross:1100*(i+2),memo:""}));
+                      const voucher={lines,gross:5500n,tax:500n};
+                      const args=[lines[0],products.get("a"),voucher];
+                      document.body.innerHTML='<section id="finDetail"><table class="lineItems">'+
+                        slipLineTable(...args,products)+'</table><div data-slip-display></div></section>';
+                      bindSlipDisplay(document.querySelector("#finDetail"),null,...args,null,products);
+                    }""", unit)
+                    qty = page.locator("tfoot .num").first if width>760 else page.locator(".slipCompact [data-line-total]")
+                    self.assertIn(hidden if width>760 or unit!="개" else "수량 5",qty.inner_text())
+                    page.locator("[data-display=unit]").click()
+                    self.assertIn(shown if width<761 or unit!="개" else "5",qty.inner_text())
+                    page.locator("[data-display=unit]").click()
+                    self.assertIn(hidden if width>760 or unit!="개" else "수량 5",qty.inner_text())
+                    page.locator("[data-display=total]").click()
+                    expect(qty).to_be_hidden()
+            browser.close()
+
     def test_search_focus_and_read_only_picker(self):
         from playwright.sync_api import Error, expect, sync_playwright
-
-        def serve(route):
-            url = route.request.url
-            if url == "https://erp.test/":
-                return route.fulfill(content_type="text/html", body="<title>ERP</title>")
-            for name in ("desktop.js", "stock.js", "profit.js", "amounts.js", "bank.js", "collections.js"):
-                if url == "https://erp.test/" + name:
-                    return route.fulfill(path=ERP / name, content_type="text/javascript")
-            route.abort()
 
         with sync_playwright() as p:
             try:
@@ -54,7 +90,7 @@ class SlipKeyboardTests(unittest.TestCase):
             except Error:
                 self.skipTest("Install a Playwright Chromium browser to run UI checks")
             page = browser.new_page()
-            page.route("**/*", serve)
+            page.route("**/*", self.serve_desktop)
             page.goto("https://erp.test/")
             page.evaluate("""async () => {
               const {slipSearch} = await import("/desktop.js");

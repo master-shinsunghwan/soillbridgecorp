@@ -6924,7 +6924,18 @@ function voucherUnitState(product,voucher,products){
   const selected=product?.unit?.trim();
   const units=voucher?.lines.map(line=>products?.get(line.sku_id)?.unit?.trim());
   const visible=units?units.some(Boolean):!!selected;
-  return {selected,visible,incomplete:visible&&!!units?.some(unit=>!unit)};
+  return {selected,visible,incomplete:!!units?.some(unit=>!unit)};
+}
+
+// Hiding the unit column must not hide the quantity or imply that unlike units add up.
+function voucherQuantityLabel(grouped,units,compact=false){
+  if(units.incomplete)return "단위 미등록";
+  if(!grouped)return "수량 확인 필요";
+  const mixed=grouped.single===null;
+  if(!compact&&!mixed)return fmt(grouped.single);
+  const fallback=mixed?"단위 혼합":"수량 "+fmt(grouped.single);
+  return `<span data-line-unit>${compact?"수량 ":""}${esc(grouped.text)}</span>`+
+    `<span data-no-unit hidden>${fallback}</span>`;
 }
 
 // Index original lines before filtering. A reversal reuses its source ID and
@@ -6976,9 +6987,7 @@ export function slipLineTable(r,product,voucher=null,products=null,{cashBook=fal
   const units=voucherUnitState(product,voucher,products);
   const unit=item&&units.visible;
   const grouped=voucher&&slipQuantities(lines,products);
-  const quantity=grouped?.single??(lines.every(e=>e.sku_id===r.sku_id)?lines.reduce((n,e)=>n+BigInt(e.quantity),0n):0n);
-  const mixed=units.incomplete?'<span data-line-unit>단위 미등록</span>':
-    grouped&&grouped.single===null?`<span data-line-unit>${esc(grouped.text)}</span>`:"";
+  const quantityText=voucher?voucherQuantityLabel(grouped,units):subtotal(r?.quantity);
   // The mixed daybook keeps a stable header, even when a payment is selected.
   const codeHeader=cashBook&&!item?"":"<th>품목번호</th>";
   return `<thead><tr>${codeHeader}<th>품목명</th>${unit?"<th data-line-unit>단위</th>":""}
@@ -6996,7 +7005,7 @@ export function slipLineTable(r,product,voucher=null,products=null,{cashBook=fal
         <td class="num" data-amount="${amountTone(net)}">${fmt(net)}</td><td class="num" data-amount="${amountTone(vat)}">${fmt(vat)}</td><td>${esc(e.memo)}${extra}</td></tr>`;
     }).join("")}</tbody>
       <tfoot data-line-total><tr><td></td><td>소계</td>${unit?"<td data-line-unit></td>":""}
-      <td class="num">${chargeOnly?"":mixed||subtotal(quantity)}</td><td></td><td class="num" data-amount="${amountTone(amount)}">${fmt(amount)}</td>
+      <td class="num">${chargeOnly?"":quantityText}</td><td></td><td class="num" data-amount="${amountTone(amount)}">${fmt(amount)}</td>
       <td class="num" data-amount="${amountTone(tax)}">${fmt(tax)}</td><td></td></tr></tfoot>`:"<tbody></tbody>");
 }
 
@@ -7071,8 +7080,7 @@ export function bindSlipDisplay(root,actor,r,product,voucher=null,onSelect=null,
     compact.className="slipCompact";
     const {net,tax}=signedAmounts(voucher||r,tradeDirection(r));
     const grouped=voucher&&slipQuantities(voucher.lines,products);
-    const quantities=units.incomplete?'<span data-line-unit>단위 미등록 품목 포함 · </span>':
-      grouped?`<span data-line-unit>수량 ${esc(grouped.text)} · </span>`:"";
+    const quantities=voucher?voucherQuantityLabel(grouped,units,true)+" · ":"";
     compact.innerHTML=(unit?`<span data-line-unit>${voucher?"선택 품목 ":""}단위 ${esc(unit)}</span>`:"")+
       (voucher?`<span data-line-total>${voucher.lines.length}개 품목 · ${quantities}공급가 ${amountHTML(net,true)} · 세액 ${amountHTML(tax,true)}</span>`:
         `<span data-line-total>소계${root.querySelector(".lineItems [data-charge-line]")?"":" "+fmt(r.quantity)} · 금액 ${amountHTML(net,true)} · 세액 ${amountHTML(tax,true)}</span>`);
@@ -7127,6 +7135,7 @@ export function bindLineVisibility(root,controls,actor,hasUnit=true){
       button.textContent=label+(visible?"숨기기":"보기");
       button.setAttribute("aria-pressed",String(visible));
       root.querySelectorAll("[data-line-"+key+"]").forEach(el=>el.hidden=!visible);
+      if(key==="unit")root.querySelectorAll("[data-no-unit]").forEach(el=>el.hidden=visible);
     };
     if(actor)lineVisibilityUpdates.set(button,(name,next)=>{
       if(name!==storage||visible===next)return;

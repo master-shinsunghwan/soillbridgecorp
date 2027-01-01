@@ -7913,6 +7913,9 @@ import {continuedMovementDefaults} from "../static/erp/ledger.js";
   assert.match(partial,/<td data-line-unit>미등록/);
   assert.match(footer(),/단위 미등록/);
   assert.doesNotMatch(footer(),/>1,006<\/td><td><\/td>/);
+  catalog.clear();
+  assert.match(footer(),/단위 미등록/);
+  assert.doesNotMatch(footer(),/data-line-unit|>1,006<\/td><td><\/td>/);
   console.log("PASS line quantity totals combine like units only and preserve escaped unit labels");
 }
 {
