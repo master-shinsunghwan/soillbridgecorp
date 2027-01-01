@@ -173,8 +173,13 @@ export function documents(db,view,api){
   const bar=el("docsBar"),picker=el("docsParty"),versions=el("docsVersion");
   const status=el("docsStatus"),out=el("docsBody"),zip=el("docsZip");
   const today=db.asOf.slice(0,10),write=db.permissions.includes("erp_finance_write");
-  let result,query,busy=false;
+  let result,query,busy=false,hasDraft=null;
+  function mayLeave(){
+    return !hasDraft?.()||confirm("저장하지 않은 문구와 사유를 지우고 계속할까요?");
+  }
+  dialog.oncancel=e=>{if(busy||!mayLeave())e.preventDefault();};
   function reset(){
+    hasDraft=null;
     result=null;out.replaceChildren();bar.hidden=true;
     picker.replaceChildren();versions.replaceChildren();
     status.setAttribute("role","status");
@@ -185,10 +190,9 @@ export function documents(db,view,api){
     busy=true;
     const controls=dialog.querySelectorAll("button:enabled,select:enabled,input:enabled");
     controls.forEach(c=>c.disabled=true);
-    dialog.oncancel=e=>e.preventDefault();
     try{await task();}
     catch(err){status.setAttribute("role","alert");status.textContent=err.message;status.scrollIntoView({block:"nearest"});}
-    finally{controls.forEach(c=>c.disabled=false);dialog.oncancel=null;busy=false;}
+    finally{controls.forEach(c=>c.disabled=false);busy=false;}
   }
   async function download(op,doc,revision,print=false){
     const win=print?window.open("about:blank","_blank"):null;
@@ -244,7 +248,10 @@ export function documents(db,view,api){
     if(doc)versions.add(new Option("현재 내역",""));
     for(const v of history)versions.add(new Option(v.revision+"차 · "+kst(v.created_at),v.id));
     if(saved&&history.some(h=>h.id===saved))versions.value=saved;
-    versions.onchange=()=>display(doc,history);
+    picker.onchange=()=>{
+      if(!mayLeave()){picker.value=pid;return;}
+      choose();
+    };
     display(doc,history,versions.value===saved?pendingReview:null,correction);
   }
   async function saveWithReceipt(data){
@@ -266,6 +273,7 @@ export function documents(db,view,api){
     try{await read();}
     catch(error){
       if(!edit.isConnected)throw error;
+      hasDraft=null;
       out.querySelector(".docActions")?.remove();
       edit.replaceChildren();
       add(edit,"p",message+" 최신 목록을 불러오지 못했습니다. 다시 조회해 주세요.","baljuWarning").setAttribute("role","alert");
@@ -276,7 +284,13 @@ export function documents(db,view,api){
   }
   function display(current,history,pendingReview=null,correction=null){
     out.replaceChildren();
-    const revision=history.find(h=>h.id===versions.value),last=history[0];
+    const selectedVersion=versions.value;
+    versions.onchange=()=>{
+      if(!mayLeave()){versions.value=selectedVersion;return;}
+      display(current,history);
+    };
+    const revision=history.find(h=>h.id===selectedVersion),last=history[0];
+    hasDraft=null;
     const doc=revision?.document||current;
     const paper=sheet(out,doc,revision);
     const actions=add(paper,"div","","docActions");
@@ -297,6 +311,7 @@ export function documents(db,view,api){
       note.value=last?.document.note||"";
       const comparison=last?add(edit,"p"):null;
       const reason=last?input(edit,"내부 정정 사유 (필수)",160):null;
+      hasDraft=()=>note.value!==(last?.document.note||"")||!!reason?.value;
       add(edit,"small","표시 문구는 저장한 보관본의 PDF와 발송 문안에만 들어갑니다.");
       const save=add(edit,"button",last?"정정본 보관":"최초본 보관","primary");
       if(last){
@@ -310,8 +325,7 @@ export function documents(db,view,api){
         };
         note.oninput();
         add(edit,"button","최근 보관본 확인").onclick=()=>{
-          if((note.value!==(last.document.note||"")||reason.value)&&
-              !confirm("입력한 문구와 정정 사유를 지우고 최근 보관본을 확인할까요?"))return;
+          if(!mayLeave())return;
           versions.value=last.id;
           display(current,history);
           versions.focus();
@@ -369,6 +383,7 @@ export function documents(db,view,api){
     channel.add(new Option("이메일","email"));channel.add(new Option("카카오톡","kakao"));
     const copy=add(edit,"div","","docCopy"),events=add(edit,"div");
     const reviewReasons=new Map(pendingReview);
+    if(recent&&write)hasDraft=()=>Array.from(reviewReasons.values()).some(Boolean);
     channel.onchange=()=>{
       events.replaceChildren();
       copy.hidden=!!stale;
@@ -434,6 +449,7 @@ export function documents(db,view,api){
   let activeKind=f.kind.value="sales";
   const ends={sales:f.to.value,notice:today};
   function mode(){
+    if(!mayLeave()){f.kind.value=activeKind;return;}
     if(activeKind!==f.kind.value){
       ends[activeKind]=f.to.value;
       activeKind=f.kind.value;
@@ -445,14 +461,21 @@ export function documents(db,view,api){
     reset();
   }
   f.kind.onchange=mode;
-  form.oninput=reset;
-  form.onsubmit=e=>{e.preventDefault();run(()=>load());};
-  picker.onchange=()=>choose();
+  form.oninput=e=>{
+    if(e.target===f.kind)return;
+    if(!mayLeave()){
+      e.target.value=query[e.target.name];
+      return;
+    }
+    reset();
+  };
+  form.onsubmit=e=>{e.preventDefault();if(mayLeave())run(()=>load());};
+
   zip.onclick=()=>run(()=>download("document_zip"));
-  el("docsClose").onclick=()=>dialog.close();
+  el("docsClose").onclick=()=>{if(mayLeave())dialog.close();};
   dialog.onclose=()=>{
     reset();f.party.replaceChildren();status.textContent="";
-    f.kind.onchange=form.oninput=form.onsubmit=picker.onchange=versions.onchange=zip.onclick=dialog.onclose=null;
+    f.kind.onchange=form.oninput=form.onsubmit=picker.onchange=versions.onchange=zip.onclick=dialog.oncancel=dialog.onclose=null;
   };
   mode();dialog.showModal();
   if(form.checkValidity())run(()=>load());

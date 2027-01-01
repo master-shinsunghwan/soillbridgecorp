@@ -32,8 +32,10 @@ class StatementEmailTests(unittest.TestCase):
             page.set_viewport_size({"width":width,"height":800})
             page.evaluate("""async () => {
               const {documents}=await import("/documents.js");
+              window.confirm=()=>window.allowDiscard===true;
+              window.allowDiscard=false;
               document.body.innerHTML=`<dialog id="docsDialog">
-                <form id="docsFilter"><select name="kind"><option>sales</option></select>
+                <form id="docsFilter"><select name="kind"><option>sales</option><option>notice</option></select>
                 <input name="from" id="docsFrom"><input name="to"><span id="docsEnd"></span>
                 <select name="party"></select></form><div id="docsBar"><select id="docsParty"></select>
                 <select id="docsVersion"></select><button id="docsZip"></button></div>
@@ -47,10 +49,36 @@ class StatementEmailTests(unittest.TestCase):
                 created_at:day,actor:1,reason:"내부",previews:[{at:day,channel:"email",actor:1,reason:"이력"}]});
               documents({asOf:day,permissions:["erp_finance_write"],parties:[],actor:1},{},async data=>{
                 if(data.op!=="document_list")throw Error("read only");
-                return {documents:[current],history:[version(2,current,"새 안내"),version(1,first,"옛 안내")]};
+                return {documents:[current,{...current,party:"q",code:"Q",name:"두번째"}],history:[version(2,current,"새 안내"),version(1,first,"옛 안내")]};
               });
             }""")
-            page.locator("#docsVersion").select_option("v1")
+            note = page.get_by_label("거래처에 표시할 문구 (선택)")
+            correction = page.get_by_label("내부 정정 사유 (필수)")
+            note.fill("업체 전용 문구")
+            correction.fill("부분 반품")
+            versions = page.locator("#docsVersion")
+            picker = page.locator("#docsParty")
+            versions.select_option("v1")
+            expect(versions).to_have_value("", timeout=1200)
+            picker.select_option("q")
+            expect(picker).to_have_value("p")
+            page.locator('[name="kind"]').select_option("notice")
+            expect(page.locator('[name="kind"]')).to_have_value("sales")
+            page.locator('[name="to"]').fill("2025-12-31")
+            expect(page.locator('[name="to"]')).to_have_value("2026-01-01")
+            page.locator("#docsFilter").evaluate("form=>form.requestSubmit()")
+            page.keyboard.press("Escape")
+            expect(page.locator("#docsDialog")).to_be_visible()
+            expect(note).to_have_value("업체 전용 문구")
+            expect(correction).to_have_value("부분 반품")
+            page.evaluate("window.allowDiscard=true")
+            picker.select_option("q")
+            expect(note).to_have_value("")
+            expect(correction).to_have_count(0)
+            page.evaluate("window.allowDiscard=false")
+            picker.select_option("p")
+            expect(note).to_have_value("새 안내")
+            versions.select_option("v1")
             expect(page.locator(".docEdit")).to_contain_text("합계 -550원 · 반품 +1행")
             expect(page.locator(".docCopy")).to_be_empty()
             expect(page.get_by_text("재발송 미리보기 기록",exact=True)).to_have_count(0)
@@ -65,7 +93,16 @@ class StatementEmailTests(unittest.TestCase):
             expect(record).to_be_disabled()
             reason.fill("반품 반영")
             expect(record).to_be_enabled()
+            page.get_by_label("발송 채널").select_option("kakao")
+            versions.select_option("v1")
+            expect(versions).to_have_value("v2")
+            page.get_by_label("발송 채널").select_option("email")
+            expect(reason).to_have_value("반품 반영")
             page.locator("#docsClose").click()
+            expect(page.locator("#docsDialog")).to_be_visible()
+            reason.fill("")
+            page.locator("#docsClose").click()
+            expect(page.locator("#docsDialog")).to_be_hidden()
 
     def test_lookup_respects_edits_and_validation(self):
         from playwright.sync_api import expect
