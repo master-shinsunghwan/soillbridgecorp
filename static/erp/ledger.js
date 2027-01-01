@@ -9761,12 +9761,31 @@ export function blankItemTaxes(lines,exempt,mode,skip=-1){
 
 // A failed ten-won adjustment must never fall back to the pre-adjustment tax.
 export function blankTradeTaxes(lines,exempt,mode,skip=-1){
-  return blankItemTaxes(lines,exempt,mode,skip).map(({index,tax})=>{
-    const row=lines[index];
-    const change=roundItemGross(row.qty,row.price,tax,exempt.has(row.sku));
-    if(change?.error)return {index,error:change.error};
-    return change?{index,tax:String(change.tax),change}:{index,tax};
-  });
+  return blankItemTaxes(lines,exempt,mode,skip).map(({index,tax})=>
+    tradeTaxTarget(lines[index],index,tax,exempt.has(lines[index].sku)));
+}
+
+function tradeTaxTarget(row,index,tax,exempt){
+  const change=roundItemGross(row.qty,row.price,tax,exempt);
+  if(change?.error)return {index,error:change.error};
+  return change?{index,tax:String(change.tax),change}:{index,tax};
+}
+
+// Only rows returned by this picker participate. Keep a missing price editable,
+// but never partially apply a batch with a forbidden tax or an overflowing total.
+export function pickedTradeTaxes(lines,exempt,mode){
+  if(!["round","truncate"].includes(mode))return [];
+  const targets=[];
+  for(const [index,row] of lines.entries()){
+    if(!row.sku||!row.price||row.tax!=="")continue;
+    const method=exempt.has(row.sku)?"zero":mode;
+    const result=manualAmounts(row.qty,row.price,"",method);
+    if(result.error)return [{index,error:result.error}];
+    const target=tradeTaxTarget(row,index,String(result.tax),method==="zero");
+    if(target.error)return [target];
+    targets.push({...target,mode:method});
+  }
+  return targets;
 }
 
 // Two VAT methods can produce the same final amount after ten-won rounding.
@@ -10268,10 +10287,10 @@ export function changedTaxBasis({taxBasis,qty,price,tax}){
 // A changed quantity invalidates a percentage calculation even when its old tax
 // happens to produce a multiple of ten. Typed, retained and back-calculated taxes
 // do not opt into the quick-entry percentage method.
-export function staleQuantityTax(row){
+export function staleQuantityTax(row,includePrice=false){
   const basis=row.taxBasis;
   return !!row.sku&&["round","truncate"].includes(basis?.calcMode)&&
-    basis.qty!==row.qty&&changedTaxBasis(row);
+    (basis.qty!==row.qty||includePrice&&basis.price!==row.price)&&changedTaxBasis(row);
 }
 
 export function manualTaxReminder(row,db){
@@ -14681,7 +14700,7 @@ function saleOrderLookup(db,api,context,snapshot,onRefresh,openShipment){
   get("[data-caption]").textContent=partyLabel(party)+"　·　거래일 "+(day||"미입력")+
     (skuId?"　·　선택 품목 "+db.finance.products.find(p=>p.id===skuId)?.name:"");
   get("[data-tip]").textContent=!openShipment?
-    "재고 수불부에서는 수주·출고 내역만 조회합니다. 출고를 연결하려면 거래처원장에서 새 매출을 여세요.":editable()?
+    "한 품목 거래 입력에서는 조회만 가능합니다. 출고를 연결하려면 수불부의 종합거래 또는 거래처원장에서 새 매출을 여세요.":editable()?
     "미배정 출고 한 건을 선택해 매출을 작성합니다. 세트·발주모아 연동 주문과 회수된 주문은 조회만 가능합니다.":
     "작성 중인 내용을 유지합니다. 출고 연결은 새 매출에서 거래처를 선택한 직후, 품목과 금액을 입력하기 전에 가능합니다.";
   function pending(value){
@@ -18100,7 +18119,8 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,{i
   }
   const add=$("addManualItem"),list=$("manualItemList"),f=form.elements;
   const quickPartyKey=form.querySelector("[data-quick-item-keys]");
-  const reviewQuantityTax=!!quickPartyKey||f.kind.dataset.totalDeal==="true";
+  const combined=f.kind.dataset.totalDeal==="true";
+  const reviewQuantityTax=!!quickPartyKey||combined;
   const updateKeys=quickPartyKey&&bindQuickItemKeys(quickPartyKey,f);
   const deleteHint=quickPartyKey?'aria-keyshortcuts="Delete" title="Delete로 이 품목 삭제 확인"':"";
   const unitFor=sku=>{
@@ -18138,6 +18158,13 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,{i
         f.tax.disabled||f.tax.readOnly)return [];
     return blankTradeTaxes(lines,taxFreeItems,mode,f.tax.validity.badInput?current:-1);
   }
+  function applyBatchTax(row,mode,tax,change){
+    row.tax=tax;
+    row.roundingBasis=lineRoundingBasis({...row,party:f.party.value,kind:f.kind.value},null,change);
+    row.taxBasis={scope:taxScope(f,row.sku),qty:row.qty,price:row.price,tax,
+      ...(mode!=="zero"?{calcMode:mode}:{}),
+      method:mode==="zero"?"면세 일괄 0원":mode==="round"?"일괄 반올림":"일괄 버림"};
+  }
   for(const button of taxButtons)button.onclick=async()=>{
     if(save.disabled)return;
     lines[current]=read();
@@ -18156,11 +18183,7 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,{i
     if(!await checkTaxItems(button,targets.map(row=>row.index)))return;
     for(const {index,tax,change} of targets){
       const row=lines[index];
-      row.tax=tax;
-      row.roundingBasis=lineRoundingBasis({...row,party:f.party.value,kind:f.kind.value},null,change);
-      row.taxBasis={scope:taxScope(f,row.sku),qty:row.qty,price:row.price,tax,
-        ...(mode!=="zero"?{calcMode:mode}:{}),
-        method:mode==="zero"?"면세 일괄 0원":mode==="round"?"일괄 반올림":"일괄 버림"};
+      applyBatchTax(row,mode,tax,change);
       if(index===current){
         f.tax.value=tax;
         terms.taxBasis=row.taxBasis;
@@ -18337,7 +18360,8 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,{i
   };
   const redraw=bindLineVisibility(list,display.querySelector("[data-slip-display]"),db.actor);
   let renderedList="";
-  const bulk=$("bulkManualItems");
+  const bulk=$("bulkManualItems"),bulkTax=form.querySelector("[data-bulk-tax]");
+  let bulkTaxScope;
   const save=$("moneySubmit"),repeat=form.querySelector("[data-continue-entry]");
   const fields=["sku","memo","qty","price","tax"];
   const supplyField=form.querySelector("[data-supply-review]");
@@ -18491,7 +18515,7 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,{i
       return;
     }
     if(room.limit<1)return;
-    const kind=f.kind.value,party=f.party.value;
+    const kind=f.kind.value,party=f.party.value,mode=bulkTax?.value;
     $("moneyError").textContent="";
     function append(selected){
       const ids=selected.map(row=>row.sku);
@@ -18512,9 +18536,19 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,{i
       });
       // Fill an empty slot in place, otherwise leave all earlier lines untouched.
       const index=room.replace?current:lines.length;
+      const targets=pickedTradeTaxes(added,taxFreeItems,mode);
+      const blocked=targets.find(target=>target.error);
+      if(!blocked)for(const target of targets)
+        applyBatchTax(added[target.index],target.mode,target.tax,target.change);
       lines.splice(index,Number(room.replace),...added);
       withPendingCategory(()=>{
-        edit(index);
+        edit(index+(blocked?.index??0));
+        if(blocked){
+          reviewError="추가 품목 세액 계산 보류 · "+(index+blocked.index+1)+"번째 품목 · "+blocked.error;
+          $("moneyError").textContent=reviewError;
+          focusSlipField(f.price);
+          return;
+        }
         (added[0].price?f.tax:f.qty).focus();
       });
     }
@@ -18554,7 +18588,9 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,{i
     optionalShortcut(close,"Alt+X","확인 후 닫기"):null;
   // The split option is hidden for one item and can retain an earlier unchecked state.
   const oneVoucher=()=>lines.length===1||single.checked;
-  const needsQuantityTax=row=>reviewQuantityTax&&!f.costType.value&&trades.includes(f.kind.value)&&staleQuantityTax(row);
+  const needsQuantityTax=row=>reviewQuantityTax&&!f.costType.value&&trades.includes(f.kind.value)&&
+    staleQuantityTax(row,combined);
+  const staleMessage=row=>row.taxBasis.qty!==row.qty?"수량 변경 전 세액":"단가 변경 전 세액";
   const focusTaxReview=()=>(terms.reviewTax&&!terms.reviewTax.hidden?terms.reviewTax:f.tax).focus();
   function reviewItems(){
     catalog??=new Map(db.finance.products.map(p=>[p.id,p]));
@@ -18591,7 +18627,7 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,{i
     }
     for(const item of items){
       const row=item.line,match=linkedMatch(row);
-      if(needsQuantityTax(row))item.quantityTaxIssue={message:"수량 변경 전 세액 · 확인 후 합산합니다."};
+      if(needsQuantityTax(row))item.quantityTaxIssue={message:staleMessage(row)+" · 확인 후 합산합니다."};
       if(f.manualStock&&row.sku){
         const stock=stockById.get(row.manualStock);
         if(row.manualStock){
@@ -18758,6 +18794,13 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,{i
       $("moneyError").textContent="";
     bulk.hidden=add.hidden;
     bulk.disabled=!f.party.value||lines.length>=10&&!!f.sku.value;
+    if(bulkTax){
+      const scope=taxScope(f,"");
+      if(scope!==bulkTaxScope)bulkTax.value="";
+      bulkTaxScope=scope;
+      bulkTax.parentElement.hidden=bulk.hidden;
+      bulkTax.disabled=bulk.disabled;
+    }
     f.kind.disabled=f.party.disabled=f.costType.disabled=multi;
     updateKeys?.(multi,!preview.hidden);
     f.party.closest(".entryBook").querySelectorAll("button").forEach(button=>button.disabled=multi);
@@ -18971,10 +19014,11 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,{i
   }
   function collect(data){
     if(!review())return false;
-    const index=reviewQuantityTax?(lines.length===1?[read()]:lines).findIndex(needsQuantityTax):-1;
+    const checked=lines.length===1?[read()]:lines;
+    const index=reviewQuantityTax?checked.findIndex(needsQuantityTax):-1;
     if(index>=0){
       if(index!==current)edit(index);
-      reviewError=(index+1)+"번째 품목 · 수량 변경 전 세액입니다. 세액을 다시 계산하거나 확인 후 ‘현재 세액 유지’를 선택하세요.";
+      reviewError=(index+1)+"번째 품목 · "+staleMessage(checked[index])+"입니다. 세액을 다시 계산하거나 확인 후 ‘현재 세액 유지’를 선택하세요.";
       $("moneyError").textContent=reviewError;
       focusTaxReview();
       return false;
@@ -22856,6 +22900,9 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         if(!needsBook&&saleLookupAvailable(db))
           html+='<button type="button" id="lookupSaleOrders" aria-haspopup="dialog" hidden>수주·출고 내역</button> ';
         if(!needsBook&&!singleMovement)html+='<button type="button" id="addManualItem" aria-keyshortcuts="Insert" title="품목 입력란·목록 또는 결제방법·결제장부에서 Insert">다음 품목 추가 (Insert)</button> '+
+          (totalDeal?'<label class="priceCheck">일괄등록 세액<select data-bulk-tax title="새로 추가하는 품목에만 적용합니다. 면세 표시는 0원, 단가 미입력은 직접 확인합니다.">'+
+            '<option value="">직접 입력</option><option value="round">10% 원 미만 반올림</option>'+
+            '<option value="truncate">10% 원 미만 버림</option></select></label> ':"")+
           '<button type="button" id="bulkManualItems" aria-haspopup="dialog" aria-keyshortcuts="F2 F5 F12" title="전표 공통 입력란 또는 품목 목록에서 F2로 품목 추가 · 단가·세액에서는 F12도 가능 · 여러 품목일 때 F5로 목록 이동">품목 일괄등록</button> '+
           '<button type="button" id="sortManualItems" aria-haspopup="dialog" aria-keyshortcuts="Control+Backspace" title="품목 선택·목록에서 Ctrl+Backspace" hidden>순서 변경</button>'+
           '<button type="button" id="clearManualItems" aria-keyshortcuts="Alt+N" title="저장하지 않은 품목 목록 초기화 (Alt+N)" hidden>품목 목록 초기화</button>'+
@@ -25509,8 +25556,10 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         const f=form.elements;
         if(writing||!dialog.open||!orders.isConnected||payload!==originalPayload||
            f.kind.value!=="sale"||!f.party.value)return;
-        // A stock ledger lookup never replaces the manual draft with a linked shipment.
-        const empty=!movementEntry&&!f.sku.value&&!f.party.disabled&&!f.costType.value&&$("manualItemList").hidden&&
+        // The single-movement editor is always lookup-only. A blank combined
+        // trade can hand off to the existing single-shipment editor. Never
+        // merge a shipment into manual lines or request another stock move.
+        const empty=!singleMovement&&!f.sku.value&&!f.party.disabled&&!f.costType.value&&$("manualItemList").hidden&&
           $("dueSummary").hidden&&signature()===initialFields;
         const draft={party:f.party.value,sku:f.sku.value,qty:f.qty.value,price:f.price.value,tax:f.tax.value};
         return {partyId:f.party.value,skuId:f.sku.value,day:f.date.value,empty,draft};
@@ -25518,7 +25567,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       orders.onclick=()=>{
         const fields=form.elements;
         saleOrderLookup(db,api,context,linkData(fields.party.value,fields.sku.value),
-          fresh=>syncTradeLookup(orders,fresh),movementEntry?null:(shipment,day,shipmentSnapshot)=>{
+          fresh=>syncTradeLookup(orders,fresh),singleMovement?null:(shipment,day,shipmentSnapshot)=>{
             if(!context()?.empty)return;
             dialog.close();
             openForm("add",{shipment,shipmentDay:day,shipmentSnapshot});

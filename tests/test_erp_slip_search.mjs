@@ -1919,6 +1919,27 @@ import {amountHTML,guardNumberWheel} from "../static/erp/amounts.js";
   for(const key of ["ctrlKey","metaKey"])assert.equal(wheel({},{[key]:true}),false);
   console.log("PASS wheel protects editable amounts and quantities without blocking zoom or unrelated scrolling");
 }
+import {pickedTradeTaxes} from "../static/erp/ledger.js";
+{
+  const line=(price,qty="1",sku="A",tax="")=>({sku,qty,price,tax});
+  const plan=(items,mode="round")=>pickedTradeTaxes(items,new Set(["EX"]),mode);
+  const items=[line("2961"),line("2961","3"),line("2500","2","EX"),line(""),line("2500","1","A","0")];
+  for(const mode of ["","zero","invalid"])assert.deepEqual(plan(items,mode),[]);
+  const result=plan(items);
+  assert.deepEqual(result.map(r=>[r.index,r.tax,r.mode,r.change?.delta]),[
+    [0,"299","round",3],[1,"887","round",-1],[2,"0","zero",undefined]]);
+  assert.deepEqual(items.map(r=>r.tax),["","","","","0"]);
+  assert.equal(plan([line("2966")])[0].change.before,3263);
+  assert.equal(plan([line("2966")],"truncate")[0].change.before,3262);
+  for(const [bad,reason] of [[line("1"),/음수/],[line("2961","1","EX"),/면세/],
+    [line("999999999999","2"),/12자리/],[line("3000","0"),/수량/]]){
+    const blocked=plan([items[0],bad,items[2]]);
+    assert.equal(blocked.length,1);
+    assert.equal(blocked[0].index,1);
+    assert.match(blocked[0].error,reason);
+  }
+  console.log("PASS inventory bulk VAT is opt-in, per line and atomic on exempt, negative and overflow errors");
+}
 import {voucherTaxComparison,lineTaxComparison,blankTradeTaxes,blankTaxButtonHTML,adjustedLineTaxes} from "../static/erp/ledger.js";
 {
   const row=(price,tax="")=>({sku:"A",qty:"1",price,tax});
@@ -3646,6 +3667,11 @@ import {quickQuantityEdit,canUndoQuickQuantity,quickQuantityAmounts,staleQuantit
   assert.equal(stale({}, {sku:""}),false);
   assert.equal(stale({}, {tax:"588"}),false);
   assert.equal(staleQuantityTax(fields),false);
+  const repriced={...fields,qty:basis.qty,price:"3061",taxBasis:basis};
+  assert.equal(staleQuantityTax(repriced),false);
+  assert.ok(staleQuantityTax(repriced,true));
+  assert.equal(staleQuantityTax({...repriced,tax:"306"},true),false);
+  assert.equal(staleQuantityTax({...repriced,taxBasis:{...basis,calcMode:undefined}},true),false);
   console.log("PASS quick save identifies stale calculated quantity taxes without reinterpreting entered taxes");
 }
 {
