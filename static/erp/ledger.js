@@ -16353,7 +16353,11 @@ function bindTotalCheck(form,batch,focusSlipField,taxFreeItems,terms){
     const rows=batch?batch.reviewRows(field.value&&vatField.value):[previewTradeRow({sku:f.sku.value,qty:f.qty.value,price:f.price.value,
       tax:f.tax.value,supplyReview:supply.value},f.costType.value?null:taxFreeItems,true)];
     const review=compareDraftAmounts(field.value,rows,vatField.value);
-    const {total:result,vat,supply:net,items,first,matched,state,target,entryField,reviewLines,conflict,referenceGap}=review;
+    const {total:result,vat,supply:net,items,first,matched,state,target,reviewLines,conflict,referenceGap}=review;
+    const stale=state==="incomplete"&&first<0?rows.findIndex(row=>row.pendingTaxBasis):-1;
+    const entryField=stale>=0?"tax":review.entryField;
+    const entryIndex=stale>=0?stale:first;
+    const pending=stale>=0?(stale+1)+"번째 품목 · "+rows[stale].pendingTaxBasis+"을 확인하세요.":"";
     const roundingNote=rows.length>1?reviewRoundingNote(review,rows):
       result.state==="mismatch"&&!f.costType.value?
       originalRoundingNote(review,manualLineAdjustment({sku:f.sku.value,qty:f.qty.value,price:f.price.value,
@@ -16366,7 +16370,7 @@ function bindTotalCheck(form,batch,focusSlipField,taxFreeItems,terms){
     setReviewText(vatHint,vatText);
     vatHint.dataset.review=conflict?"invalid":referenceGap||net?.difference?"mismatch":vat.state;
     const text=cleared?"거래처 또는 거래 구분이 바뀌어 원본 총액과 세액을 비웠습니다.":
-      field.disabled?"거래처를 먼저 선택하세요.":totalCheckText(result);
+      field.disabled?"거래처를 먼저 선택하세요.":pending||totalCheckText(result);
     setReviewText(status,roundingNote?text+" · "+roundingNote:text);
     status.dataset.gross=result.state;
     const active=batch?.currentIndex()??0;
@@ -16378,21 +16382,21 @@ function bindTotalCheck(form,batch,focusSlipField,taxFreeItems,terms){
     hint.dataset.review=line.state;
     batch?.showChecks(items);
     panel.dataset.state=cleared&&state==="idle"?"cleared":state;
-    setReviewText(summary,conflict?"원본 금액 확인":first>=0?first+1+"번째 확인":state==="match"?
+    setReviewText(summary,conflict?"원본 금액 확인":pending?(stale+1)+"번째 세액 확인":first>=0?first+1+"번째 확인":state==="match"?
       (result.state==="match"?"일치":vat.state==="match"?"세액 일치":"품목 "+matched+"건 일치"):
       state==="mismatch"?slipDifferenceLabel(result,vat):state!=="idle"?"확인 필요":cleared?"초기화됨":"선택");
     jump.hidden=!target;
     lines.hidden=!reviewLines;
     if(reviewLines)lines.textContent="품목 "+items.length+"건 목록에서 "+(target==="vat"?"세액":"합계")+" 다시 보기";
     entry.hidden=!entryField||f[entryField].disabled||f[entryField].readOnly;
-    if(!entry.hidden)entry.textContent=(first>=0?(first+1)+"번째 품목 ":"입력 ")+(entryField==="tax"?"세액":"단가")+" 다시 보기";
+    if(!entry.hidden)entry.textContent=(entryIndex>=0?(entryIndex+1)+"번째 품목 ":"입력 ")+(entryField==="tax"?"세액":"단가")+" 다시 보기";
     if(!target)return true;
     jump.textContent=reviewTargetLabel(target,first)+" 확인하기";
     if(!focusIssue)return false;
     // A review jump can switch items before the pending memo blur opens its lookup.
     if(batch&&!batch.canLeaveManualLine())return false;
     if(focusEntry&&!entry.hidden){
-      if(first>=0&&first!==active)batch.edit(first);
+      if(entryIndex>=0&&entryIndex!==active)batch.edit(entryIndex);
       focusSlipField(f[entryField]);
       return false;
     }
@@ -17427,7 +17431,11 @@ function adjustmentSummary(count,delta){
 // can still represent several independently adjusted products.
 export function reviewedTradeRow(row,exempt,needsReview){
   // Review copies must not count a prior automatic tax or overwrite the editor.
-  return needsReview?.(row)?{...row,tax:""}:previewTradeRow(row,exempt,true);
+  return needsReview?.(row)?{...row,tax:"",pendingTaxBasis:staleTaxLabel(row)}:previewTradeRow(row,exempt,true);
+}
+
+function staleTaxLabel(row){
+  return row.taxBasis.qty!==row.qty?"수량 변경 전 세액":"단가 변경 전 세액";
 }
 
 export function manualResetSummary(lines,current,catalog,exempt,needsReview){
@@ -18837,7 +18845,7 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,{i
   const oneVoucher=()=>lines.length===1||single.checked;
   const needsQuantityTax=row=>itemKeys&&!f.costType.value&&trades.includes(f.kind.value)&&
     staleQuantityTax(row,combined);
-  const staleMessage=row=>row.taxBasis.qty!==row.qty?"수량 변경 전 세액":"단가 변경 전 세액";
+  const staleMessage=staleTaxLabel;
   const focusTaxReview=()=>(terms.reviewTax&&!terms.reviewTax.hidden?terms.reviewTax:f.tax).focus();
   function reviewItems(){
     catalog??=new Map(db.finance.products.map(p=>[p.id,p]));

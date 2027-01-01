@@ -2029,6 +2029,10 @@ import {reviewedTradeRow,manualResetSummary,manualReviewTotals,quickTaxReview,qu
   const item=Object.freeze({sku:"pan",memo:"거래",qty:"1",price:"2961",tax:"296"});
   const stale=Object.freeze({...item,qty:"2",taxBasis:{...item,calcMode:"round"}});
   assert.equal(reviewedTradeRow(stale,new Set(),staleQuantityTax).tax,"");
+  assert.equal(reviewedTradeRow(stale,new Set(),staleQuantityTax).pendingTaxBasis,"수량 변경 전 세액");
+  const repriced={...stale,qty:"1",price:"2962"};
+  assert.equal(reviewedTradeRow(repriced,new Set(),row=>staleQuantityTax(row,true)).pendingTaxBasis,"단가 변경 전 세액");
+  assert.equal(reviewedTradeRow(item,new Set(),staleQuantityTax).pendingTaxBasis,undefined);
   assert.equal(reviewedTradeRow(item,new Set(),staleQuantityTax).tax,"299");
   assert.match(manualResetSummary([item,stale],1,product,new Set(),staleQuantityTax),/1건만 합산 3,260원/);
   const summary=other=>manualResetSummary([item,other],1,product,new Set());
