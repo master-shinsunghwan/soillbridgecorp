@@ -606,6 +606,10 @@ import {returnPickerReview,recoveryRegistration,shipmentRegistration,shipmentDat
   assert.match(reg().warning("2026-12-19"),/출고일/);
   assert.match(reg().warning("2026-12-24"),/오늘/);
   assert.match(reg([],[closed]).warning(sale),/정산 마감/);
+  assert.equal(reg().priceThrough(sale),sale);
+  assert.equal(reg([],[closed]).priceThrough(sale),"");
+  assert.equal(reg().priceThrough("2026-12-24"),"");
+  assert.equal(reg().priceThrough(""),"");
   assert.match(reg([],[],"").warning(ship),/다시 조회/);
   const reversal={movement_id:"A",reversal_id:"R",state:"posted",reversed_on:sale};
   assert.equal(reg([{...reversal,movement_id:"B"}]).min,ship);

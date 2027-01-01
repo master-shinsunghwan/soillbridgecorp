@@ -14912,7 +14912,7 @@ export function shipmentRegistration(snapshot,party,move){
     if(problem)return problem;
     return date<min?"기존 전표를 취소한 "+min+" 당일부터 다시 연결할 수 있습니다.":"";
   }
-  return {today,min,issue,warning};
+  return {today,min,issue,warning,priceThrough:date=>warning(date)?"":date};
 }
 
 export function shipmentDateWarning(periods,party,date,shipped){
@@ -18008,7 +18008,7 @@ export function tradeBasisNotice(entries,linked,scope){
   return tradeBasisDetails(entries,linked,scope).notice;
 }
 
-function showVoucherHistory(db,partyId,side,product,{fromLedger=false,recordedBasis,returnEntry,selectedRecovery,through,linked=db,lineContext,priceRoom}={}){
+function showVoucherHistory(db,partyId,side,product,{fromLedger=false,fromShipment=false,recordedBasis,returnEntry,selectedRecovery,through,linked=db,lineContext,priceRoom}={}){
   const voucherParty=db.parties.find(p=>p.id===partyId);
   // The prior price on an unsaved trade is selected by transaction day and ledger, not row order.
   const tradeBasis=through&&voucherParty&&trades.includes(side)?{
@@ -18017,7 +18017,7 @@ function showVoucherHistory(db,partyId,side,product,{fromLedger=false,recordedBa
       {sku_id:product.id,kind:side,party_id:partyId,trade_date:through},priceRoom)
   }:null;
   const recoveryInfo=row=>returnHistoryRecovery(db,row,selectedRecovery);
-  slipSearch(db,null,product.code,null,null,{fromVoucher:true,fromLedger,fromReturn:!!returnEntry,
+  slipSearch(db,null,product.code,null,null,{fromVoucher:true,fromShipment,fromLedger,fromReturn:!!returnEntry,
     recordedBasis,returnEntry,recoveryInfo,voucherParty,side,tradeBasis,lineContext},product);
 }
 
@@ -23367,7 +23367,8 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       if(!connected&&!needsBook)html+='<label>품목<select name="sku"><option value="">수기 입력 · 단가 비교 제외</option>'+
         opts([...products])+'</select></label>'+(!source&&!shipment?
           '<button type="button" id="findItem" aria-keyshortcuts="F2 F5 F12" title="품목 찾기 (F2 · F5 또는 품목·수량 칸에서 F12)">품목 찾기</button> <button type="button" id="pickPrivate" hidden>전용품목 선택</button> '+
-          '<button type="button" id="voucherItemHistory" aria-keyshortcuts="F8" title="품목·수량·단가·세액 칸에서 F8로 조회" hidden>품목 거래내역 (F8)</button>':"")+'<div id="priceInfo" hidden></div>';
+          '<button type="button" id="voucherItemHistory" aria-keyshortcuts="F8" title="품목·수량·단가·세액 칸에서 F8로 조회" hidden>품목 거래내역 (F8)</button>':shipment?
+          '<button type="button" id="voucherItemHistory" aria-haspopup="dialog" aria-keyshortcuts="F8" title="출고 품목의 거래내역 조회">품목 거래내역 (F8)</button>':"")+'<div id="priceInfo" hidden></div>';
       if(movementEntry&&!needsBook&&db.permissions.includes("erp_view"))
         html+='<button type="button" id="recentStockButton" aria-haspopup="dialog" hidden>최근 수불 내역</button>';
       if(manualFields&&!needsBook&&!connected&&db.permissions.includes("erp_view"))
@@ -24706,7 +24707,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       const issue=historyMismatch(party.value,product.id,kind.value);
       if(issue){$("moneyError").textContent=issue;return;}
       showVoucherHistory(historyDb,party.value,kind.value,product,
-        {through:!source&&!shipment&&priceCutoff(date),linked:linkData(party.value,product.id),
+        {fromShipment:!!shipment,through:shipment?saleDates.priceThrough(date.value):!source&&priceCutoff(date),linked:linkData(party.value,product.id),
           priceRoom:row=>latestReturns().priceRoom(row,false),lineContext:batch?.lookupContext(product.id,index)});
     }
     const stockHistory=$("recentStockButton");
@@ -24753,7 +24754,9 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         return;
       }
       const sku=form.elements.sku;
-      if(sku.disabled||!sku.value)return;
+      if(!sku.value||sku.disabled&&!shipment)return;
+      if(shipment&&(sku.value!==shipment.sku_id||form.elements.party.value!==shipment.party_id||
+          form.elements.kind.value!=="sale"))return;
       const product=db.finance.products.find(p=>p.id===sku.value);
       if(product)inspectHistory(product);
     };
@@ -26505,7 +26508,8 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     // A single-line copy has the same item lookups but its own close and
     // navigation rules. Only delegate the advertised product shortcuts.
     const itemLookup=(e.key==="F8"||e.key==="F12")&&payload?.op==="draft"&&
-      ["sku","qty","price","tax"].includes(e.target.name)&&!!form.querySelector("#findItem:not([hidden])");
+      ["sku","qty","price","tax"].includes(e.target.name)&&(!!form.querySelector("#findItem:not([hidden])")||
+        e.key==="F8"&&!!form.querySelector("#voucherItemHistory:not([hidden])"));
     const action=slipShortcut(e,protectEntry||pickerClose||settlementLookup||itemLookup,book&&!book.disabled&&!book.value,canAppend,!!recent,!!blankItem);
     if(!action||!dialog.open||action==="calendar"&&!e.target.showPicker)return;
     if(action==="reorderManualLines"){
