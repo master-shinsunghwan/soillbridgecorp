@@ -3271,6 +3271,14 @@ export function slipButtonStep(e){
 
 // Quick trades split the original amount column into quantity, price and tax.
 // Return to the missing amount before advancing, without changing the tax.
+// A tax-exempt row cannot absorb a rounding difference in the tax field.
+export function exemptRoundingField(f,exempt){
+  if(!f.tax?.validity?.customError||!f.tax.hasAttribute("data-round-trade")||
+      !trades.includes(f.kind?.value)||f.costType?.value||!exempt.has(f.sku?.value)||
+      !/^0+$/.test(f.tax.value)||!roundItemGross(f.qty.value,f.price.value,f.tax.value,true)?.error)return;
+  return ["price","qty"].find(key=>!f[key].disabled&&!f[key].readOnly&&!f[key].hidden);
+}
+
 function quickAmountStep(fields,name,next){
   const paymentBookStep=name==="planBook"||name==="paymentMethod"&&next==="planBook";
   if((name==="tax"||paymentBookStep)&&(fields.returnMode||fields.paymentMethod&&!fields.paymentMethod.disabled)){
@@ -26513,6 +26521,10 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
           return;
         }
         // Clearing or leaving tax blank never changes it. Enter first previews zero in place.
+        if(e.target===f.tax&&payload.op==="draft"){
+          const correction=exemptRoundingField(f,taxFreeItems);
+          if(correction)return focusSlipField(f[correction]);
+        }
         if(e.target===f.tax&&zeroTax&&!zeroTax.hidden)return zeroTax.click();
         if(!e.target.reportValidity())return;
         if(e.target===f.date&&resumeAfterDate(f.date))return;

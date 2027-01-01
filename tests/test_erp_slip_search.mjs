@@ -8717,7 +8717,7 @@ import {recentQuickParty,quickCashEntry,revealQuickDescription,quickDescriptionS
   assert.equal(selected,2);
   console.log("PASS plain click selects only editable integer zero without changing the value");
 }
-import {slipButtonStep} from "../static/erp/ledger.js";
+import {exemptRoundingField,slipButtonStep} from "../static/erp/ledger.js";
 {
   const step=(id,key,extra={})=>slipButtonStep({target:{id},key,...extra});
   assert.equal(step("moneySubmit","ArrowLeft"),"moneyContinue");
@@ -8833,6 +8833,20 @@ import {slipButtonStep} from "../static/erp/ledger.js";
 {
   const key={key:"Enter"};
   const fields=names=>Object.fromEntries(names.split(" ").map(name=>[name,{name}]));
+  const exempt=new Set(["LID"]);
+  for(const kind of ["sale","purchase"]){
+    const f={kind:{value:kind},sku:{value:"LID"},qty:{value:"1"},price:{value:"3007"},
+      tax:{value:"0",validity:{customError:true},hasAttribute:k=>k==="data-round-trade"}};
+    assert.equal(exemptRoundingField(f,exempt),"price");
+    assert.equal(exemptRoundingField(f,new Set()),undefined);
+    for(const patch of [{price:{value:"3000"}},{costType:{value:"shipping"}},{kind:{value:kind+"_return"}},
+        {tax:{...f.tax,value:"1"}},{tax:{...f.tax,hasAttribute:()=>false}}])
+      assert.equal(exemptRoundingField({...f,...patch},exempt),undefined);
+    f.price.readOnly=true;
+    assert.equal(exemptRoundingField(f,exempt),"qty");
+    f.qty.disabled=true;
+    assert.equal(exemptRoundingField(f,exempt),undefined);
+  }
   const sale=fields("date party memo qty price tax paymentMethod reference");
   const cash=fields("date book memo price reference");
   const ret={...fields("date memo qty price tax reference returnMode"),price:{readOnly:true},returnMode:{disabled:true}};
