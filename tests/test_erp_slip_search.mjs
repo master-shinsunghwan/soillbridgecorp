@@ -2096,7 +2096,7 @@ import {voucherTaxComparison,lineTaxComparison,blankTradeTaxes,blankTaxButtonHTM
   assert.deepEqual(voucherTaxComparison(1004n,101n),{truncate:100n,round:100n,vsTruncate:1n,vsRound:1n});
   assert.equal(voucherTaxComparison(999999999995n,0n).vsRound,-100000000000n);
 }
-import {reviewedTradeRow,manualResetSummary,manualReviewCounts,manualReviewIndices,manualReviewSummary,manualReviewTotals,quickTaxReview,quickCardRemainder,manualLineBreakdown,manualOrderRows,sortManualOrder,manualQuantityReview,manualQuantityParts,manualWarehouseSplits,manualStockProjections,manualLineHoldHints} from "../static/erp/ledger.js";
+import {reviewedTradeRow,manualResetSummary,manualReviewCounts,manualReviewIndices,nextManualReviewIndex,manualReviewSummary,manualReviewTotals,quickTaxReview,quickCardRemainder,manualLineBreakdown,manualOrderRows,sortManualOrder,manualQuantityReview,manualQuantityParts,manualWarehouseSplits,manualStockProjections,manualLineHoldHints} from "../static/erp/ledger.js";
 {
   const product=new Map([["pan",{code:"PAN",name:"팬"}]]);
   const item=Object.freeze({sku:"pan",memo:"거래",qty:"1",price:"2961",tax:"296"});
@@ -2121,6 +2121,10 @@ import {reviewedTradeRow,manualResetSummary,manualReviewCounts,manualReviewIndic
   const changed={qty:"1",price:"500",tax:"50"};
   const mixed=[{line:{...changed,taxBasis:{...changed,scopeChanged:true}},priceReminder:"이전 단가"},
     {line:changed,priceReminder:"단가 재확인",qtyReminder:"단위 확인"},{line:changed,taxFree:true,tax:50n}];
+  assert.equal(nextManualReviewIndex(mixed,0),1);
+  assert.equal(nextManualReviewIndex(mixed,2),0);
+  assert.equal(nextManualReviewIndex([mixed[1],{line:changed}],0),0);
+  assert.equal(nextManualReviewIndex([{line:changed}]),-1);
   assert.deepEqual(manualReviewIndices(mixed),[0,1,2]);
   assert.deepEqual(manualReviewIndices([{line:changed},mixed[2]]),[1]);
   assert.deepEqual(manualReviewIndices([{line:changed}]),[]);

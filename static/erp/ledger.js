@@ -17714,6 +17714,11 @@ export function manualReviewSummary(items){
     tax&&"세액 재확인 "+tax+"건"].filter(Boolean).join(" · ");
 }
 
+export function nextManualReviewIndex(order,selected){
+  const indices=manualReviewIndices(order);
+  return indices.find(index=>index>selected)??indices[0]??-1;
+}
+
 function showManualOrder(initial,current,caption,slipNote,single,valid,kind,catalog,stocks,apply){
   const modal=document.createElement("dialog");
   modal.id="manualSort";
@@ -17741,7 +17746,7 @@ function showManualOrder(initial,current,caption,slipNote,single,valid,kind,cata
     <p data-order-totals>
       ${completed.length<initial.length?"입력 완료 "+completed.length+"건만 합산 · ":""}
       ${totals.html}
-      ${summary?`<span data-internal-note> · ${summary}</span>`:""}
+      ${summary?`<span data-internal-note> · ${summary}</span><button type="button" data-internal-note data-order-review></button>`:""}
       <span data-order-duplicate aria-live="polite" hidden></span>
     </p>
     <div data-order-splits></div>
@@ -17751,6 +17756,12 @@ function showManualOrder(initial,current,caption,slipNote,single,valid,kind,cata
   const get=selector=>modal.querySelector(selector);
   const rows=get(".manualOrder"),up=get("[data-up]"),down=get("[data-down]");
   const picker=get("select"),direction=get("[data-direction]"),reset=get("[data-reset]");
+  const review=get("[data-order-review]");
+  if(review)review.onclick=()=>{
+    const row=rows.children[nextManualReviewIndex(order,selected)];
+    row?.focus({preventScroll:true});
+    row?.scrollIntoView({block:"center"});
+  };
   let order=initial.slice(),selected=current,key="",desc=false;
   const displayNumber=n=>n==null?"—":money(n);
   function display(focus=true){
@@ -17813,6 +17824,7 @@ function showManualOrder(initial,current,caption,slipNote,single,valid,kind,cata
       (selected+1)+" / "+order.length+" 선택";
     up.disabled=selected===0;
     down.disabled=selected===order.length-1;
+    if(review)review.textContent="재확인 품목 "+(nextManualReviewIndex(order,selected)+1)+"번으로 이동";
   }
   function sortBy(field,descending){
     const active=order[selected];
