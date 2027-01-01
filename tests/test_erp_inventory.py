@@ -6071,6 +6071,28 @@ class Inventory(unittest.TestCase):
             self.assertEqual(len(rows),3)
             self.assertTrue(all(r["kind"]=="sale" for r in rows))
             self.assertEqual([r["gross"] for r in rows if r["cost_type"]=="shipping"],[4000])
+            items = [r for r in rows if not r["cost_type"]]
+            fee = next(r for r in rows if r["cost_type"]=="shipping")
+            for item in items:
+                self.write("discard", entry=str(item["id"]))
+                with erp.connect() as db:
+                    blocked = book.process(db,1,files,"preview",headers)
+                self.assertIn("기존 전표 또는 원본 대조 필요" if item==items[0] else "동일 업체·주문번호 배송비 처리 이력", blocked["dispatch"][0]["issues"])
+                headers["X-Workhub-Review"] = blocked["version"]
+                with self.assertRaises(erp.Invalid), erp.connect() as db:
+                    book.process(db,1,files,"apply",headers)
+            self.write("discard", entry=str(fee["id"]))
+            with erp.connect() as db:
+                fresh = book.process(db,1,files,"preview",headers)
+            headers["X-Workhub-Review"] = fresh["version"]
+            with erp.connect() as db:
+                retry = book.process(db,1,files,"apply",headers)
+            self.assertEqual(retry["count"],3)
+            active = [e for e in self.ledger_state()["entries"] if e["freight_key"]==fee["freight_key"]]
+            self.assertEqual(len(active),3)
+            self.assertTrue(all(e["state"]=="draft" and e["booking_batch"]==retry["batch"] for e in active))
+            self.assertEqual([e["gross"] for e in active if e["cost_type"]=="shipping"],[4000])
+            self.quantity(100,0,0,100)
 
     def test_booking_paired_drafts(self):
         files = self.booking_files()
