@@ -19560,15 +19560,22 @@ export function lockDraftEditor(fields,save,more){
 // A new lightning entry starts with an empty number. Never carry a favorite,
 // amount or memo across saves, or continue from an unverified response.
 export function fastDraftResult(snapshot,data){
-  const unknown={ok:false,message:"번개입력 초안 대조 미완료 · 다시 입력하기 전에 장부에서 전표번호와 금액을 확인하세요."};
+  return cashEntryResult(snapshot,data,true);
+}
+
+export function cashEntryResult(snapshot,data,fast=false){
+  const unknown={ok:false,message:(fast?"번개입력":"수기 입출금")+" 초안 대조 미완료 · 다시 입력하기 전에 장부에서 전표번호와 금액을 확인하세요."};
   const entries=snapshot?.finance?.entries;
-  if(!data.request||!data.actor||!data.book||!data.favoriteOrigin||snapshot?.actor!==data.actor||
+  if(!data.request||!data.actor||!data.book||(fast?!data.favoriteOrigin:!data.quickEntry)||snapshot?.actor!==data.actor||
       !["income","expense"].includes(data.kind)||!uniqueEntryIds(entries))return unknown;
   const row=entries.find(entry=>entry.id===data.request);
   if(!row||!quickRevisionField(row,data.actor)||row.kind!==data.kind||row.book_id!==data.book||
-      row.trade_date!==data.date||row.reference!==data.reference?.trim()||row.memo!==data.memo?.trim()||
-      !row.quick_favorite||row.copy_origin_id!==data.favoriteOrigin||row.quantity!==1||
+      row.trade_date!==data.date||(data.autoReference?fast||data.reference!==""||!/^SB-\d{8,}$/.test(row.reference):row.reference!==data.reference?.trim())||row.memo!==data.memo?.trim()||
+      !!row.quick_favorite!==!!data.favoriteOrigin||(row.copy_origin_id??null)!==(data.favoriteOrigin??null)||row.quantity!==1||
       row.price!==data.price||row.tax!==0||row.gross!==data.price||row.party_id||row.sku_id)return unknown;
+  if(!fast&&((row.no_proof??null)!==(data.noProof??null)||row.proof_basis!=null||
+      (row.slip_note??"").trim()!==(data.slipNote??"").trim()||(row.slip_priority??null)!==(data.slipPriority??null)||
+      JSON.stringify(row.quick_category_version??null)!==JSON.stringify(data.slipCategory||null)))return unknown;
   return {ok:true};
 }
 
@@ -26510,7 +26517,8 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     const manualDecision=data.manualGroup&&["post","reverse","discard"].includes(data.op);
     const reviewed=manualDecision&&manualReviews.get(payload);
     const fastDraft=data.op==="draft"&&repeat?.hasAttribute("data-fast-repeat");
-    const verifyResult=fastDraft||linkedDraft||manualBatch||manualDecision;
+    const quickCash=data.op==="draft"&&data.quickEntry&&!fastDraft&&["income","expense"].includes(data.kind);
+    const verifyResult=fastDraft||quickCash||linkedDraft||manualBatch||manualDecision;
     let acknowledgement;
     let previousLedger=null;
     if(!view.journalEntry&&area.getClientRects().length){
@@ -26588,7 +26596,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         await manualDiscardRegister(api,data,reviewed):null;
       const pending=manualDecision?"처리 응답 수신 · 재처리 전 장부를 확인하세요.":"저장 응답 수신 · 재입력 전 장부를 확인하세요.";
       const refreshed=verifyResult?await refresh(pending,"snapshot",snapshot=>{
-        receipt=fastDraft?fastDraftResult(snapshot,data):
+        receipt=fastDraft||quickCash?cashEntryResult(snapshot,data,fastDraft):
           manualDecision?manualDecisionResult(snapshot,data,acknowledgement,reviewed,register):
           manualBatch?manualDraftResult(snapshot,data,acknowledgement):
           movementDraftResult(snapshot,data,movement,acknowledgement.duplicate===true);

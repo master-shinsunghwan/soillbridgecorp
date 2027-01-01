@@ -5982,13 +5982,23 @@ import {repeatedCashWarning,repeatedCategoryChange} from "../static/erp/ledger.j
   assert.equal(repeatedCategoryChange({slip_category:memo},active,[]),"대표 거래범주 변경 · 직전 적요범주 · 배송 → 현재 미지정");
   console.log("PASS repeated voucher compares category identities across versions and keeps secondary order irrelevant");
 }
-import {closedDateChoice,copiedTradeDateChoice,rejectedTradeDay,tradeDateReview,reversalArchiveReview,lockDraftEditor,fastDraftResult,nextDraftFocus,previousDraftReview,repeatedCashDraft,repeatedTradeLines,entryHistoryTable,manualLineIssue,dueAmountReview} from "../static/erp/ledger.js";
+import {closedDateChoice,copiedTradeDateChoice,rejectedTradeDay,tradeDateReview,reversalArchiveReview,lockDraftEditor,fastDraftResult,cashEntryResult,nextDraftFocus,previousDraftReview,repeatedCashDraft,repeatedTradeLines,entryHistoryTable,manualLineIssue,dueAmountReview} from "../static/erp/ledger.js";
 {
   const data={op:"draft",actor:3,request:"req",favoriteOrigin:"old",book:"B",kind:"expense",
     date:"2024-02-23",price:3257,reference:" FAST ",memo:" 배송비 "};
   const row={id:"req",state:"draft",quick_entry:true,quick_favorite:true,quick_editable:true,
     author:3,kind:"expense",trade_date:data.date,book_id:"B",reference:"FAST",memo:"배송비",quantity:1,
     price:3257,tax:0,gross:3257,copy_origin_id:"old"};
+  const manual={...data,quickEntry:true,favoriteOrigin:undefined,noProof:true,slipPriority:"important",slipNote:"검토"};
+  const saved={...row,quick_favorite:false,copy_origin_id:null,no_proof:true,slip_priority:"important",slip_note:"검토"};
+  const verify=changes=>cashEntryResult({actor:3,finance:{entries:[{...saved,...changes}]}},manual).ok;
+  assert.equal(verify({}),true);
+  const auto=reference=>cashEntryResult({actor:3,finance:{entries:[{...saved,reference}]}},{...manual,autoReference:true,reference:""}).ok;
+  assert.equal(auto("SB-00000012"),true);
+  assert.equal(auto("SB-00000012-02"),false);
+  assert.equal(auto("FAST"),false);
+  for(const changes of [{no_proof:null},{no_proof:false},{proof_basis:true},{slip_priority:null},{slip_note:"수정"},{gross:3260},{bank_ref:"B"}])
+    assert.equal(verify(changes),false);
   const check=(...entries)=>fastDraftResult({actor:3,finance:{entries}},data).ok;
   assert.ok(check(row));
   assert.equal(check(row,row),false);
