@@ -1041,6 +1041,11 @@ function statementSheet(sale,sku,returns,revision){
   const product=saved||sku;
   // Never infer the layout of a legacy revision from today's sale.
   const charge=statementCharge(saved||sale);
+  // Keep the original booking memo for reconciliation, never as a printed order identifier.
+  const origin=saved?.lines?.[0]??sale;
+  const autoFreight=(sale.booking_batch&&sale.cost_type==="shipping")||
+    (/^BM-F-[a-f0-9]{40}$/.test(origin.reference)&&origin.memo?.startsWith("발주모아 택배비 "));
+  const itemLabels=new Map();
   let subtotal=0n,tax=0n;
   const lines=saved?.lines||[sale,...returns.sort((a,b)=>a.price_order-b.price_order)];
   const rows=lines.map(e=>{
@@ -1049,13 +1054,14 @@ function statementSheet(sale,sku,returns,revision){
     const base=signed(e.gross-e.tax),vat=signed(e.tax);
     subtotal+=BigInt(base);
     tax+=BigInt(vat);
-    return [e.trade_date,e.reference,statementKind(charge,e.kind),product?.name?[product.name,product.unit].filter(Boolean).join(" · "):e.memo,
+    const hideBooking=autoFreight&&(e.kind==="sale"||e.memo?.includes("발주모아 택배비"));
+    const label=product?.name?{name:product.name,unit:product.unit}:hideBooking?{name:"택배비",unit:""}:null;
+    const row=[e.trade_date,e.reference,statementKind(charge,e.kind),label?[label.name,label.unit].filter(Boolean).join(" · "):e.memo,
       charge?null:signed(e.quantity),charge?null:e.price,base,vat,signed(e.gross)];
+    itemLabels.set(row,label);
+    return row;
   });
   const codes=new Map(rows.map(row=>[row,product?.code]));
-  // Preserve row identity through sorting and grouping, even when a name contains a middle dot.
-  const label=product?.name?{name:product.name,unit:product.unit}:null;
-  const itemLabels=new Map(rows.map(row=>[row,label]));
   return {rows,codes,itemLabels,lines,charge,subtotal,tax,party:saved?.party||sale.party,revision:revision?.revision,canceled:!!sale.reversal_id};
 }
 

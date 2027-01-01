@@ -13041,6 +13041,22 @@ import {filterRecentPrices,recentVoucherLabel,recentSupplyPreview,recentBookKey,
     const credit={...returned,party:sale.party,trade_date:"2026-12-02",sku_id:null,price:2961,tax:296,gross:3257,memo:"감액"};
     const lines=[original,credit].map(({id,reference,trade_date,kind,quantity,price,tax,gross,memo})=>
       ({id,reference,trade_date,kind,quantity,price,tax,gross,memo}));
+    if(cost_type==="shipping"){
+      const memo="발주모아 택배비 PRIVATE-ORDER · 합포 확인";
+      const freight={...original,booking_batch:"B1",reference:"BM-F-"+"c".repeat(40),memo};
+      const snapshot={...first,document:{party:sale.party,cost_type,lines:[{...lines[0],reference:freight.reference,memo},lines[1]]}};
+      for(const entry of [freight,{...freight,booking_batch:null}]){
+        const register=statementRegisterRows({entries:[entry,credit],products,revisions:[snapshot]});
+        for(const sheet of [register[0].sheet,journalArchive(register[0]).sheet,...groupedStatements(register)]){
+          assert.deepEqual(sheet.rows.map(r=>r[3]),["택배비","감액"]);
+          assert.equal(statementMemoCount([sheet]),1);
+          assert.doesNotMatch(JSON.stringify(sheet.rows),/PRIVATE-ORDER|합포 확인/);
+        }
+        assert.equal(register[0].sheet.lines[0].memo,memo);
+      }
+      assert.equal(snapshot.document.lines[0].memo,memo);
+      console.log("PASS generated freight memo stays internal across live, saved and grouped statements");
+    }
     const archive={...first,document:{party:sale.party,name:null,unit:null,code:null,cost_type,lines}};
     const data={entries:[original,credit],products,revisions:[archive]};
     const [row]=statementRegisterRows(data);
