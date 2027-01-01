@@ -2191,7 +2191,7 @@ export function itemReportPeriod(initial,first,last,today){
 
 export function itemReport(db,initial={}){
   if(!db.finance||document.querySelector("dialog[open]"))return;
-  const today=dateKst(),index=checkedSlipIndex(db.finance);
+  const today=db.asOf.slice(0,10),index=checkedSlipIndex(db.finance);
   if(!index)return;
   const modal=document.createElement("dialog");
   modal.id="tradePreview";
@@ -4856,7 +4856,7 @@ export function journalPrint(db,rows,current,{cash=false,cashPeriod=null,cashSea
   const itemTitle=manual?"함께 입력한 품목내역서":(from&&from===to?"일일":"기간")+"거래 품목내역서";
   const daily=!!from&&from===to,canCompact=!cash&&!manual&&!currentOnly;
   const compactTitle=(daily?"일일":"기간")+"거래 내역서";
-  const today=dateKst();
+  const today=db.asOf.slice(0,10);
   modal.setAttribute("aria-label",title+" 인쇄 메뉴");
   const selected=rows.filter(r=>checked.has(slipKey(r))).length;
   const settlementHeads=new Map();
@@ -5185,9 +5185,9 @@ export function findJournalDate(v,source,apply,scope="",today){
   }
 }
 
-export function findMovementDate(v,counts,anchor,scope,apply){
+export function findMovementDate(v,counts,anchor,scope,apply,today){
   openDateSearch(v,counts,anchor,scope+" · 최근 수불 500건 범위 · 품목·창고와 거래처는 유지하고 검색어와 열 필터는 초기화합니다.",
-    count=>"수불 "+fmt(count)+"건","해당 조건의 수불내역이 없습니다.",apply);
+    count=>"수불 "+fmt(count)+"건","해당 조건의 수불내역이 없습니다.",apply,today);
 }
 
 function openDateSearch(v,counts,selectedDate,message,formatCount,empty,apply,today=dateKst()){

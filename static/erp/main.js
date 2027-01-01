@@ -304,7 +304,7 @@ function navigate(tab,task,value,factor=1,ledgerStockId=null){
   }
   if(tab==="moves"&&["transfers","losses","allMoves"].includes(task))return go(tab,"",task);
   if(task==="date"){
-    setPeriod(state,value,tab==="journal"?db.asOf.slice(0,10):undefined);
+    setPeriod(state,value,db.asOf.slice(0,10));
     state.warehouse="";state.exactStock=null;state.moveParty="";
   }
   if(tab==="moves"&&(task==="moveParty"||task==="moveSku")){
@@ -857,7 +857,7 @@ function bindMovementHeading(v){
       Object.assign(v,{from,to,period,scroll:0,id:null,filters:{},query:stock?.code||"",printSelection:null});
       draw();
       $("moveDatePick")?.focus({preventScroll:true});
-    });
+    },db.asOf.slice(0,10));
   };
   heading.onclick=()=>{
     const select=$("movePartner");

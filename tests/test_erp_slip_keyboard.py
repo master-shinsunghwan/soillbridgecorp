@@ -556,6 +556,12 @@ class SlipKeyboardTests(unittest.TestCase):
             start.fill("2026-12-23")
             popup.locator("[type=submit]").click()
             self.assertEqual(page.evaluate("window.movementDates"), ["2026-12-23", "", "2"])
+            page.evaluate("""async () => {
+                const {findMovementDate} = await import("/desktop.js");
+                findMovementDate({}, new Map(), null, "수불", (...dates) => window.movementDates = dates, "2028-03-01");
+            }""")
+            popup.locator('[data-period="yesterday"]').click()
+            self.assertEqual(page.evaluate("window.movementDates"), ["2028-02-29", "2028-02-29", "1"])
 
 
     def test_dispatch_filter_keeps_hidden_orders_out_of_submission(self):

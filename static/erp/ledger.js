@@ -27295,7 +27295,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     if(op==="viewMemo")return showSlipMemo(selected);
     if(op==="refresh")return checkPeriod(op,true)&&refresh();
     if(op==="findDate")return findJournalDate(view,ledgerScopeRows(all,db.finance.entries,view,isCash()),
-      ()=>start(db,mode,view),$("finScope").selectedOptions[0].text);
+      ()=>start(db,mode,view),$("finScope").selectedOptions[0].text,db.asOf.slice(0,10));
     if(op==="reset"){
       Object.assign(view,{scope:"",from:"",to:"",query:"",scroll:0,filters:{}});
       return start(db,mode,view);
