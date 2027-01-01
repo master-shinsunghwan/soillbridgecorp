@@ -10021,6 +10021,10 @@ import {copiedStatementItem,oppositeTradeAmount,retainedPriceBasis,quantityUnitR
   const scope=JSON.stringify(["seller","sale","sku",""]);
   const retained={sku:"sku",price:"2961",tax:"299",priceBasis:{scope,price:"2961"},taxBasis:{scope,tax:"299",scopeChanged:true}};
   assert.equal(oppositeTradeAmount(retained,"purchase"),"price");
+  const marked={line:retained,priceReminder:"단가 재확인"};
+  assert.match(manualReviewSummary([marked],"purchase"),/저장 전 필수 확인 1건/);
+  assert.doesNotMatch(manualReviewSummary([marked],"sale"),/필수 확인/);
+  assert.match(manualReviewSummary([marked,{line:{...retained,priceBasis:null}}],"purchase"),/저장 전 필수 확인 2건/);
   assert.equal(oppositeTradeAmount({...retained,priceBasis:null},"purchase"),"tax");
   assert.equal(oppositeTradeAmount({...retained,price:"3000",tax:"300"},"purchase"),null);
   assert.equal(oppositeTradeAmount({...retained,sku:""},"purchase"),null);

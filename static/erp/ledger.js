@@ -7394,15 +7394,19 @@ export function retainedPriceBasis(previous,scope,price){
 }
 
 // Keep typed figures editable, but never silently use a buying price as a sale or vice versa.
+function switchedAmount(sku,kind,field,basis,value){
+  if(!sku||!trades.includes(kind)||!basis?.scope||basis[field]!==value)return false;
+  return JSON.parse(basis.scope)[1]===(kind==="sale"?"purchase":"sale");
+}
+
 export function oppositeTradeAmount(row,kind){
-  if(!row.sku||!trades.includes(kind))return null;
-  const opposite=kind==="sale"?"purchase":"sale";
-  for(const field of ["price","tax"]){
-    const basis=row[field+"Basis"];
-    if(basis?.scope&&basis[field]===row[field]&&JSON.parse(basis.scope)[1]===opposite)return field;
-  }
+  if(switchedAmount(row.sku,kind,"price",row.priceBasis,row.price))return "price";
+  if(switchedAmount(row.sku,kind,"tax",row.taxBasis,row.tax))return "tax";
   return null;
 }
+
+const switchedPriceNote="전환 전 단가 · 저장 전 필수 확인 · ";
+const switchedTaxNote="전환 전 세액 · 저장 전 필수 확인 · ";
 
 // Only values explicitly taken from a price lookup belong to its original scope.
 // Stop tracking each field independently as soon as the operator overrides it.
@@ -17885,9 +17889,10 @@ export function manualReviewCounts(items){
   };
 }
 
-export function manualReviewSummary(items){
+export function manualReviewSummary(items,kind){
+  const switched=items.filter(r=>oppositeTradeAmount(r.line,kind)).length;
   const {quantity,price,tax}=manualReviewCounts(items);
-  return [quantity&&"수량 재확인 "+quantity+"건",price&&"단가 재확인 "+price+"건",
+  return [switched&&"매입·매출 전환 · 저장 전 필수 확인 "+switched+"건",quantity&&"수량 재확인 "+quantity+"건",price&&"단가 재확인 "+price+"건",
     tax&&"세액 재확인 "+tax+"건"].filter(Boolean).join(" · ");
 }
 
@@ -17903,7 +17908,7 @@ function showManualOrder(initial,current,caption,slipNote,single,valid,kind,cata
   const columns=Object.entries(manualOrderColumns);
   const completed=initial.filter(r=>valid(r.line));
   const totals=manualReviewTotals(completed);
-  const summary=manualReviewSummary(initial);
+  const summary=manualReviewSummary(initial,kind);
 
   modal.innerHTML=`<h2 id="manualSortTitle">업체 입출내역 순서 변경</h2>
     <p>${esc(caption)}</p>
@@ -18492,7 +18497,7 @@ function previewManualLines(items,heading,caption,conflict,form,categories,catal
         <small>${kitLines.map(text=>esc(text)).join("<br>")}</small></details>`:""}`;
   }).join("");
   const totals=manualReviewTotals(readyRows);
-  const reviewSummary=manualReviewSummary(items);
+  const reviewSummary=manualReviewSummary(items,kind);
   const pendingLines=manualReviewIndices(items);
   let pendingIndex=0;
   const complete=completed.length,quantities=manualQuantityReview(completed,catalog,kind);
@@ -18904,8 +18909,10 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,{i
       privateLineSource(line,[offers.get(line.sku)],f.kind.value,f.party.value);
   };
   const reviewPrice=row=>row.priceBasis&&row.priceBasis.scope!==taxScope(f,row.sku);
-  const priceReminder=row=>"단가 재확인 · 이전 "+changedScopeLabel(db,row.priceBasis.scope,taxScope(f,row.sku),true);
-  const taxReminder=row=>manualTaxReminder(row,db,taxScope(f,row.sku));
+  const priceReminder=row=>(switchedAmount(row.sku,f.kind.value,"price",row.priceBasis,row.price)?switchedPriceNote:"단가 재확인 · ")+
+    "이전 "+changedScopeLabel(db,row.priceBasis.scope,taxScope(f,row.sku),true);
+  const taxReminder=row=>(switchedAmount(row.sku,f.kind.value,"tax",row.taxBasis,row.tax)?switchedTaxNote:"")+
+    manualTaxReminder(row,db,taxScope(f,row.sku));
   let stockById=new Map(f.manualStock?db.stock.map(s=>[s.id,s]):[]);
   function replaceStock(snapshot){
     db=snapshot;
@@ -26058,7 +26065,8 @@ export function ledgerUI({refresh,api,navigate,openPickerItem,openParty,showJour
         terms.priceBasis=retainedPriceBasis(terms.priceBasis,scopeKey,f.price.value);
         const review=scopeKey&&terms.priceBasis&&terms.priceBasis.scope!==scopeKey;
         terms.priceHint.hidden=!review;
-        const message=review?retainedPriceReminder(db,terms.priceBasis,scopeKey):"";
+        const switchedPrice=batch&&review&&switchedAmount(f.sku.value,f.kind.value,"price",terms.priceBasis,f.price.value);
+        const message=review?(switchedPrice?switchedPriceNote:"")+retainedPriceReminder(db,terms.priceBasis,scopeKey):"";
         if(terms.priceMessage.textContent!==message)terms.priceMessage.textContent=message;
         if(calculate){
           calculate.hidden=charge;
@@ -26719,8 +26727,9 @@ export function ledgerUI({refresh,api,navigate,openPickerItem,openParty,showJour
           f.tax.disabled||f.tax.readOnly||taxFreeItems.has(f.sku.value)||!quickQuantityAmounts(f,basis);
         const reviewLabel=!f.price.value||/^0+$/.test(f.price.value)?"합계로 입력":"세액 다시 계산";
         if(terms.reviewTax.textContent!==reviewLabel)terms.reviewTax.textContent=reviewLabel;
+        const switchedTax=batch&&changed&&switchedAmount(f.sku.value,f.kind.value,"tax",basis,f.tax.value);
         const taxMessage=changed&&terms.taxBasis.scopeChanged?
-          warning+" 이전 세액 기준 · "+changedScopeLabel(db,basis.scope,taxScope(f)):warning;
+          (switchedTax?switchedTaxNote:"")+warning+" 이전 세액 기준 · "+changedScopeLabel(db,basis.scope,taxScope(f)):warning;
         if(terms.taxMessage.textContent!==taxMessage)terms.taxMessage.textContent=taxMessage;
       }
       updateSingleQuantity?.();
