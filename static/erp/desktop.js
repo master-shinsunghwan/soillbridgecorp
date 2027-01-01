@@ -4749,7 +4749,7 @@ export function journalPrint(db,rows,current,{cash=false,cashPeriod=null,cashSea
   }else if(selected)f.scope.value="selected";
   let custom=null,orderEntry=current;
   function resetOrder(){custom=null;orderEntry=current;draw();}
-  const categories=cash?()=>({filtered:rows,condition:""}):reportCategoryFilter(form,rows,resetOrder);
+  const categories=reportCategoryFilter(form,rows,resetOrder);
   const cashIssue=cash?ledgerReportIssue(db.finance):"";
   if(cash)f.cashFrom.oninput=f.cashTo.oninput=draw;
   const periodLabel=cash&&cashPeriod&&!cashSearch?document.createElement("label"):null;
@@ -4812,7 +4812,7 @@ export function journalPrint(db,rows,current,{cash=false,cashPeriod=null,cashSea
     }
     let periodNote="";
     if(periodLabel){
-      const balance=dateRange&&!q.kind&&(q.layout==="list"||simpleCash)&&data.length===source.length&&cashPeriod(start,end,source);
+      const balance=dateRange&&!condition&&!q.kind&&(q.layout==="list"||simpleCash)&&data.length===source.length&&cashPeriod(start,end,source);
       if(!balance){
         periodLabel.querySelector("select").value="";
         periodLabel.remove();
@@ -4860,7 +4860,8 @@ export function journalPrint(db,rows,current,{cash=false,cashPeriod=null,cashSea
     print.disabled=!data.length;
     sheets.replaceChildren();
     if(!data.length){
-      const reason=items&&!q.itemSides.length?"매입·반출 또는 매출·반입을 선택하세요.":
+      const reason=cash&&condition?"출력 기간과 거래범주, 입출금 구분에 맞는 전표가 없습니다.":
+        items&&!q.itemSides.length?"매입·반출 또는 매출·반입을 선택하세요.":
         q.vouchers&&!q.vouchers.length?"입금전표, 출금전표, 대체전표 중 하나 이상을 선택하세요.":
         q.scope==="selected"&&!selected?"선택된 전표가 없습니다.":
         items&&q.kind?"품목 거래 구분과 입출 구분에 모두 맞는 전표가 없습니다. 구분을 모든자료로 바꿔 보세요.":
@@ -4904,7 +4905,7 @@ export function journalPrint(db,rows,current,{cash=false,cashPeriod=null,cashSea
         ${q.total?`<p class="printSum">${cash?"입금":"입고입금"} ${amountHTML(plus,true)}　${cash?"출금":"출고출금"} ${amountHTML(minus,true)}${cash?"　증감 "+amountHTML(plus-minus,true):credits?"　"+highlightWon(esc(credits)):""}</p>`:""}
         ${returnTotals(part)}
         ${periodNote}
-        <small>${cash?(cashSearch?"검색 조건 적용 · 조회분만 집계. ":"")+(q.kind==="out"?"출금만 집계. ":q.kind==="in"?"입금만 집계. ":"")+"잔액은 각 거래 직후의 장부 잔액입니다.":"거래와 결제를 함께 표시합니다. 통장 잔액과 구분하세요."}</small></section>`;
+        <small>${cash?(condition?"거래범주 적용 · 조회분만 집계. ":cashSearch?"검색 조건 적용 · 조회분만 집계. ":"")+(q.kind==="out"?"출금만 집계. ":q.kind==="in"?"입금만 집계. ":"")+"잔액은 각 거래 직후의 장부 잔액입니다.":"거래와 결제를 함께 표시합니다. 통장 잔액과 구분하세요."}</small></section>`;
     }
     sheets.innerHTML=q.layout==="single"?data.map((r,i)=>sheet([r],i)).join(""):sheet(data);
   }
