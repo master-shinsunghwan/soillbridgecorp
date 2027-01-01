@@ -9981,7 +9981,7 @@ import {cashEntryReview} from "../static/erp/ledger.js";
   assert.equal(cashEntryReview(basis,"payment","B","1000").basis,null);
   console.log("PASS cash amount reminder tracks changes of direction and book until edited");
 }
-import {copiedStatementItem,retainedPriceBasis,quantityUnitReminder,statementRoundingReview} from "../static/erp/ledger.js";
+import {copiedStatementItem,oppositeTradeAmount,retainedPriceBasis,quantityUnitReminder,statementRoundingReview} from "../static/erp/ledger.js";
 {
   const rows=[{sku_id:"a",quantity:1,price:2961,tax:296},{sku_id:"b",quantity:2,price:500,tax:100},
     {sku_id:"c",quantity:3,price:1001,tax:300}];
@@ -10018,6 +10018,14 @@ import {copiedStatementItem,retainedPriceBasis,quantityUnitReminder,statementRou
   console.log("PASS copied statement lines retain quantity, price and tax checks without posting metadata");
 }
 {
+  const scope=JSON.stringify(["seller","sale","sku",""]);
+  const retained={sku:"sku",price:"2961",tax:"299",priceBasis:{scope,price:"2961"},taxBasis:{scope,tax:"299",scopeChanged:true}};
+  assert.equal(oppositeTradeAmount(retained,"purchase"),"price");
+  assert.equal(oppositeTradeAmount({...retained,priceBasis:null},"purchase"),"tax");
+  assert.equal(oppositeTradeAmount({...retained,price:"3000",tax:"300"},"purchase"),null);
+  assert.equal(oppositeTradeAmount({...retained,sku:""},"purchase"),null);
+  assert.equal(oppositeTradeAmount(retained,"sale"),null);
+  assert.equal(oppositeTradeAmount(retained,"sale_return"),null);
   const start=retainedPriceBasis(null,"sale:S1:A","1250");
   assert.equal(retainedPriceBasis(start,null,"1250"),start);
   assert.equal(retainedPriceBasis(start,"purchase:P1:A","1250"),start);

@@ -7393,6 +7393,17 @@ export function retainedPriceBasis(previous,scope,price){
   return scope?{scope,price}:null;
 }
 
+// Keep typed figures editable, but never silently use a buying price as a sale or vice versa.
+export function oppositeTradeAmount(row,kind){
+  if(!row.sku||!trades.includes(kind))return null;
+  const opposite=kind==="sale"?"purchase":"sale";
+  for(const field of ["price","tax"]){
+    const basis=row[field+"Basis"];
+    if(basis?.scope&&basis[field]===row[field]&&JSON.parse(basis.scope)[1]===opposite)return field;
+  }
+  return null;
+}
+
 // Only values explicitly taken from a price lookup belong to its original scope.
 // Stop tracking each field independently as soon as the operator overrides it.
 export function checkAppliedTerms(applied,{kind,party,sku,qty,price}){
@@ -19781,6 +19792,18 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,{i
   function collect(data){
     if(!review())return false;
     const checked=lines.length===1?[read()]:lines;
+    if(!f.costType.value){
+      const index=checked.findIndex(row=>oppositeTradeAmount(row,f.kind.value));
+      if(index>=0){
+        const field=oppositeTradeAmount(checked[index],f.kind.value);
+        if(index!==current)edit(index);
+        const label=field==="price"?"단가":"세액";
+        reviewError=(index+1)+"번째 품목 · 매입·매출 전환 전 "+label+"입니다. 다시 입력하거나 ‘현재 "+label+" 유지’를 선택하세요.";
+        $("moneyError").textContent=reviewError;
+        f[field].focus();
+        return false;
+      }
+    }
     const index=checked.findIndex(needsQuantityTax);
     if(index>=0){
       if(index!==current)edit(index);
