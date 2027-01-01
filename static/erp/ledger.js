@@ -10432,6 +10432,12 @@ export function previousScopeLabel(db,scope,compact=false){
   return [kinds[kind],partner?.name,partner?.code,item?.code,item?.name].filter(Boolean).join(" · ");
 }
 
+export function retainedPriceReminder(db,basis,currentScope){
+  const charge=JSON.parse(currentScope)[3];
+  const label=charge?"공급가액":"단가";
+  return `이전에 입력한 ${label} ${money(basis.price)}원을 확인하세요. 이전 단가 기준 · ${changedScopeLabel(db,basis.scope,currentScope)}`;
+}
+
 export function changedScopeLabel(db,before,after,compact=false){
   const [party]=JSON.parse(after);
   const current=previousScopeLabel(db,after,true)+(party?"":" · 거래처 미선택");
@@ -24996,7 +25002,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
           terms.taxBasis={...next,method:"세액 유지 확인"};
           terms.roundingBasis=null;
           form.oninput();
-          f.tax.focus();
+          (terms.priceHint&&!terms.priceHint.hidden?f.price:f.tax).focus();
         }else if(!next)f.tax.focus();
       };
       const review=terms.reviewTax=document.createElement("button");
@@ -25411,7 +25417,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         terms.priceBasis=retainedPriceBasis(terms.priceBasis,scopeKey,f.price.value);
         const review=scopeKey&&terms.priceBasis&&terms.priceBasis.scope!==scopeKey;
         terms.priceHint.hidden=!review;
-        const message=review?`거래처, 거래 구분, 거래 항목 또는 품목이 바뀌었습니다. 이전에 입력한 단가와 세액을 확인하세요. 이전 단가 기준 · ${changedScopeLabel(db,terms.priceBasis.scope,scopeKey)}`:"";
+        const message=review?retainedPriceReminder(db,terms.priceBasis,scopeKey):"";
         if(terms.priceMessage.textContent!==message)terms.priceMessage.textContent=message;
         if(calculate){
           calculate.hidden=charge;

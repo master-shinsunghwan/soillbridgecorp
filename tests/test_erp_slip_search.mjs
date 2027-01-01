@@ -14855,7 +14855,7 @@ import {hasReturnSource,sameRecoverySource} from "../static/erp/ledger.js";
   }
   console.log("PASS a reversed original cannot be restored even when another return source remains");
 }
-import {previousScopeLabel,changedScopeLabel} from "../static/erp/ledger.js";
+import {previousScopeLabel,changedScopeLabel,retainedPriceReminder} from "../static/erp/ledger.js";
 {
   const db={parties:[{id:"p",name:"동명",code:"P1"},{id:"s",name:"동명",code:"S1"}],
     finance:{products:[{id:"a",name:"팬",code:"PAN"},{id:"b",name:"뚜껑",code:"LID"}]}};
@@ -14867,6 +14867,11 @@ import {previousScopeLabel,changedScopeLabel} from "../static/erp/ledger.js";
   assert.equal(previousScopeLabel(db,JSON.stringify(["p","purchase","","shipping"])),"매입 · 동명 · P1 · 배송비");
   assert.equal(previousScopeLabel(db,JSON.stringify(["s","sale","b","fee"]),true),"매출 · S1 · 수수료");
   const sale=JSON.stringify(["s","sale","b",""]);
+  const retained={scope:purchase,price:"12500"};
+  const priceNote=retainedPriceReminder(db,retained,sale);
+  assert.match(priceNote,/단가 12,500원.*P1.*현재 매출 · S1/);
+  assert.doesNotMatch(priceNote,/세액/);
+  assert.match(retainedPriceReminder(db,retained,JSON.stringify(["s","sale","","shipping"])),/공급가액 12,500원/);
   const line={qty:"2",price:"100",tax:"20"};
   assert.match(manualTaxReminder({...line,taxBasis:{...line,scopeChanged:true,scope:purchase}},db,sale),
     /이전 매입 · P1 · PAN → 현재 매출 · S1 · LID/);
