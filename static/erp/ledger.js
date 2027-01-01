@@ -17425,6 +17425,18 @@ function adjustmentSummary(count,delta){
 
 // Sum only the completed lines shown by the caller. A net change of zero
 // can still represent several independently adjusted products.
+export function manualResetSummary(lines,current,catalog,exempt){
+  // Preview each line independently. Cancelling must leave the editor untouched.
+  const items=manualOrderRows(lines.map(line=>previewTradeRow(line,exempt,true)),catalog);
+  const active=items[current];
+  const complete=items.filter(item=>item.amount!=null&&item.tax!=null&&!manualLineIssue(item.line));
+  const amount=complete.reduce((sum,item)=>sum+item.amount+item.tax,0n);
+  const total=complete.length===items.length?"세액 포함 합계 "+money(amount)+"원":
+    complete.length?"입력 완료 "+complete.length+"건만 합산 "+money(amount)+"원 · 입력 중 "+(items.length-complete.length)+"건":
+    "입력 완료된 품목 없음";
+  return ["편집 중 "+(current+1)+"번",active.code,active.name||"품목 미선택"].filter(Boolean).join(" · ")+"\n"+total;
+}
+
 export function manualReviewTotals(completed){
   let supply=0n,tax=0n,count=0,delta=0;
   for(const row of completed){
@@ -18690,7 +18702,12 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,{i
   clear.onclick=()=>{
     if(resetBlocked()||!canClearItems())return;
     let title="";
-    if(lines.length===1&&f.sku.value){
+    if(lines.length>1){
+      catalog??=new Map(db.finance.products.map(p=>[p.id,p]));
+      const snapshot=lines.slice();
+      snapshot[current]=read();
+      title=manualResetSummary(snapshot,current,catalog,tradeExempt())+"\n";
+    }else if(f.sku.value){
       catalog??=new Map(db.finance.products.map(p=>[p.id,p]));
       const line=previewTradeRow(read(),tradeExempt(),true);
       const [item]=manualOrderRows([line],catalog,taxFreeItems);

@@ -2023,8 +2023,14 @@ import {voucherTaxComparison,lineTaxComparison,blankTradeTaxes,blankTaxButtonHTM
   assert.deepEqual(voucherTaxComparison(1004n,101n),{truncate:100n,round:100n,vsTruncate:1n,vsRound:1n});
   assert.equal(voucherTaxComparison(999999999995n,0n).vsRound,-100000000000n);
 }
-import {manualReviewTotals,quickTaxReview,quickCardRemainder,manualLineBreakdown,manualOrderRows,sortManualOrder,manualQuantityReview,manualQuantityParts,manualWarehouseSplits,manualStockProjections,manualLineHoldHints} from "../static/erp/ledger.js";
+import {manualResetSummary,manualReviewTotals,quickTaxReview,quickCardRemainder,manualLineBreakdown,manualOrderRows,sortManualOrder,manualQuantityReview,manualQuantityParts,manualWarehouseSplits,manualStockProjections,manualLineHoldHints} from "../static/erp/ledger.js";
 {
+  const product=new Map([["pan",{code:"PAN",name:"팬"}]]);
+  const item=Object.freeze({sku:"pan",memo:"거래",qty:"1",price:"2961",tax:"296"});
+  const summary=other=>manualResetSummary([item,other],1,product,new Set());
+  assert.equal(summary(item),"편집 중 2번 · PAN · 팬\n세액 포함 합계 6,520원");
+  for(const change of [{price:""},{sku:""},{memo:""},{tax:""},{price:"1001",tax:"0"}])
+    assert.match(summary({...item,...change}),/입력 완료 1건만 합산 3,260원 · 입력 중 1건/);
   const row=(price,entered)=>{
     const adjustment=roundItemGross(1,price,entered);
     return {amount:BigInt(price),tax:BigInt(adjustment?.tax??entered),adjustment};
