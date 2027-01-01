@@ -2634,7 +2634,7 @@ function openingReference(db,api,stocks,showOpeningPrice){
   return panel;
 }
 
-export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerItem=null,origin="",api=null){
+export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerItem=null,origin="",api=null,ledgerResume=null){
   const printPicker=pickerItem&&view.fromPrint&&document.querySelector("#productPreview.choosingItems[open]:modal");
   const priceBasis=printPicker&&view.priceBasis;
   const privatePicker=pickerItem&&view.fromPrivateEditor&&view.fromItemPicker&&
@@ -3359,7 +3359,9 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
     const r=shown[Number(hit.dataset.hit)];
     if(!r||alternate&&(!r.party_id||!r.book_id))return;
     modal.close();
-    const resume=moves?{query:Object.fromEntries(new FormData(form)),id:r.id,factor:r.factor,open:stats.open}:null;
+    const ledgerJump=alternate&&tabbed&&["ledger","cash"].includes(origin);
+    const resume=moves||ledgerJump?{query:Object.fromEntries(new FormData(form)),id:r.id,factor:r.factor,open:stats.open}:null;
+    if(ledgerJump)Object.assign(resume,{mode,sort:displayOrders.get(mode),sku:pickedProduct?.id});
     pick(r,alternate?otherTab:undefined,resume);
   }
   selectSlip.onclick=()=>openSelected(false);
@@ -3421,6 +3423,7 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
     if(target!==hit)focusHit(target);
   };
   modal.onclose=()=>modal.remove();
+  const resume=moves?.resume??(tabbed?ledgerResume:null);
   if(tabbed){
     for(const button of form.querySelectorAll("[data-slip-mode]"))button.onclick=()=>setMode(button.dataset.slipMode);
     const find=form.querySelector("[data-find-sku]");
@@ -3436,9 +3439,12 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
         chooseProduct(field);
       });
     }
-    setMode(mode);
-  }else if(moves?.resume){
-    const {query,open}=moves.resume;
+    setMode(resume?.mode??mode);
+    if(resume?.sort)displayOrders.set(mode,resume.sort);
+    if(resume?.sku)pickedProduct=db.finance.products.find(p=>p.id===resume.sku&&p.code===resume.query.code);
+  }
+  if(resume){
+    const {query,open}=resume;
     for(const field of form.elements){
       if(!field.name)continue;
       if(field.type==="checkbox")field.checked=Object.hasOwn(query,field.name);
@@ -3447,11 +3453,11 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
     limitMode();
     draw();
     stats.open=open;
-  }else draw();
+  }else if(!tabbed)draw();
   modal.showModal();
-  if(moves?.resume){
+  if(resume){
     // A refresh can reorder or remove the original posting. Never fall back to a different slip.
-    const {id,factor}=moves.resume;
+    const {id,factor}=resume;
     const hits=shown.filter(r=>r.id===id&&r.factor===factor);
     if(hits.length===1){
       const hit=out.querySelector(`[data-hit="${shown.indexOf(hits[0])}"]`);

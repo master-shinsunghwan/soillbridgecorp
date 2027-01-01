@@ -192,6 +192,22 @@ function openMovementSlips(resume=null){
   },code,{from:source.from,to:source.to,moveParty:source.moveParty,partyCode:party?.code,resume},
   null,source,null,"moves",api);
 }
+function openSlipLookup(resume=null){
+  const origin=active;
+  if(origin==="moves")return openMovementSlips();
+  const [side,partyId]=(origin==="products"&&view().searchBy==="alias"?view().aliasScope||"":"").split("/");
+  const party=partyId&&db.parties.find(p=>p.id===partyId);
+  const source=view(),actor=db.actor;
+  slipSearch(db,(r,target,search)=>{
+    go(target??(r.book_id&&(origin==="cash"||!r.party_id)?"cash":"ledger"));
+    ledger.focusEntry(r.id,r.factor,{fromSearch:true});
+    if(origin==="journal")offerJournalReturn();
+    else if(origin!==active&&["products","ledger","cash"].includes(origin)){
+      lookupReturn={origin,source,actor,search,destination:view()};
+      offerLookupReturn();
+    }
+    },origin==="products"?item(selected).code:"",null,party?{side,party}:null,view(),null,origin,api,resume);
+}
 function offerLookupReturn(){
   const context=lookupReturn;
   if(!context||tabs.get(context.origin)!==context.source)return;
@@ -215,6 +231,19 @@ function offerLookupReturn(){
     target?.scrollIntoView({block:"nearest",inline:"nearest"});
   };
   search.after(back);
+  if(context.search){
+    const results=document.createElement("button");
+    results.type="button";
+    results.id="ledgerSearchBack";
+    results.textContent="전표 검색 결과로";
+    results.onclick=()=>{
+      if(context!==lookupReturn||tabs.get(origin)!==context.source||context.actor!==db.actor||
+        !db.finance||document.querySelector("dialog[open]"))return;
+      go(origin);
+      openSlipLookup(context.search);
+    };
+    back.after(results);
+  }
 }
 function offerJournalReturn(){
   const search=$("finSearch");
@@ -320,6 +349,7 @@ function go(key, query, movementScope="allMoves",productSearch="both",selectedSt
   journalDestination=null;
   lookupReturn=null;
   $("ledgerSourceBack")?.remove();
+  $("ledgerSearchBack")?.remove();
   movementReturn=null;
   $("ledgerMovementBack")?.remove();
   $("ledgerProductBack")?.remove();
@@ -3303,20 +3333,7 @@ document.addEventListener("click",e=>{
     return;
   }
   if(d.slipFind!==undefined&&db.finance){
-    const origin=active;
-    if(origin==="moves")return openMovementSlips();
-    const [side,partyId]=(origin==="products"&&view().searchBy==="alias"?view().aliasScope||"":"").split("/");
-    const party=partyId&&db.parties.find(p=>p.id===partyId);
-    const source=view(),actor=db.actor;
-    slipSearch(db,(r,target)=>{
-      go(target??(r.book_id&&(origin==="cash"||!r.party_id)?"cash":"ledger"));
-      ledger.focusEntry(r.id,r.factor,{fromSearch:true});
-      if(origin==="journal")offerJournalReturn();
-      else if(origin!==active&&["products","ledger","cash"].includes(origin)){
-        lookupReturn={origin,source,actor,destination:view()};
-        offerLookupReturn();
-      }
-      },origin==="products"?item(selected).code:"",null,party?{side,party}:null,view(),null,origin,api);
+    openSlipLookup();
     return;
   }
   if(d.creditSale&&d.recovery&&active==="orders"&&selected&&db.permissions.includes("erp_finance_write")){
