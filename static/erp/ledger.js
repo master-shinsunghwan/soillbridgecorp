@@ -18012,7 +18012,7 @@ function previewManualLines(items,heading,caption,conflict,form,categories,catal
       <span data-tax-figures>${complete?quickTaxFigures(taxTotals):"입력 완료된 품목이 없습니다."}</span></div>`:""}
     ${cash?`<div data-cash-change>
       <label>${kind==="sale"?"받은 현금":"건넨 현금"}
-      <input data-tender type="text" inputmode="numeric" autocomplete="off" placeholder="원" aria-describedby="${description}"></label>
+      <input data-tender aria-keyshortcuts="F11" title="현금 입력으로 이동 (F11)" type="text" inputmode="numeric" autocomplete="off" placeholder="원" aria-describedby="${description}"></label>
       <details>
         <summary>거스름돈 조정 · 복합 결제 검산</summary>
         <label>거스름돈<input data-change-input type="text" inputmode="numeric" autocomplete="off" placeholder="자동" aria-describedby="${description}"></label>
@@ -18024,7 +18024,7 @@ function previewManualLines(items,heading,caption,conflict,form,categories,catal
       ${check?.target?`<button type="button" id="quickCashReference" data-cash-reference>
         ${esc(check.cashNotice)}</button>`:""}
       <output id="quickChangeResult" data-change-result aria-live="polite"></output>
-      <small>검산값은 저장되지 않습니다. 전표는 전액 현금 예정입니다.</small></div>`:""}
+      <small>F11 현금 입력으로 이동 · 검산값은 저장되지 않습니다. 전표는 전액 현금 예정입니다.</small></div>`:""}
     ${quantities?`<p data-preview-quantity>입력 완료 기준 · ${esc(quantities)}</p>`:""}
     ${conflict||complete!==items.length?"":manualSplitSummary(completed,catalog,stocks)}
     ${conflict?"<p>"+esc(conflict.message)+"</p>":""}
@@ -18081,6 +18081,16 @@ function previewManualLines(items,heading,caption,conflict,form,categories,catal
     else modal.querySelector("[data-preview-modes]").scrollIntoView({block:"nearest"});
   }
   modal.onkeydown=e=>{
+    if(cash&&e.key==="F11"&&plainEntryKey(e,true)){
+      e.preventDefault();
+      e.stopPropagation();
+      if(!e.repeat){
+        const tender=modal.querySelector("[data-tender]");
+        tender.focus({preventScroll:true});
+        tender.scrollIntoView({block:"center"});
+      }
+      return;
+    }
     if(taxReview&&["F4","F5"].includes(e.key)&&plainEntryKey(e,true)){
       e.preventDefault();
       e.stopPropagation();
