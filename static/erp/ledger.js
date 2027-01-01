@@ -20717,7 +20717,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     };
     $("finState").onchange=e=>{view.drafts=e.target.value==="draft";view.filters={};refreshSelection();};
     $("finSearch").title+=" · 정확히 찾기 예시 전표번호:SB-01 전표행:2 전표행번호:SB-01-02 거래처코드:S1 통장거래번호:TX-01 주문번호:SO-01 주문행:ROW-10 (대소문자 구분)";
-    $("finSearch").title+=' · 원전표행번호:"QA 123-02"로 해당 행에 연결된 수금·지급·반품·차감 검색';
+    $("finSearch").title+=' · 공백 포함 예시 주문번호:"SO 01" 주문행:"ROW 10" · 원전표행번호:"QA 123-02"로 해당 행에 연결된 수금·지급·반품·차감 검색';
     $("finSearch").title+=' · 원반품번호:RET-01로 환불·차감 검색';
     $("finSearch").title+=" · 증빙:없음 또는 증빙:미표시 (증빙없음 체크 기준)";
     $("finSearch").title+=" · 품목 메모 · 중요도:보통, 중요도:중요, 중요도:매우중요";
@@ -21918,7 +21918,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     $("moneyFields").innerHTML='<label class="slipNote">원전표 검색 (F12)<input type="search" name="lookup" aria-keyshortcuts="F12" autocomplete="off" placeholder="전표 · 거래처 · 품목 · 주문번호 · 주문행"></label>'+
       '<small id="originalKeys">Enter 또는 ↓로 결과 이동 · 1건이면 자동 선택 · 전표 선택 후 Enter로 다음 버튼 이동 · F12로 다시 검색</small>'+
       '<details class="originalHelp"><summary>검색 조건과 예시</summary><small>정확히 찾으려면 대소문자를 구분해 거래처코드:S1 품목코드:PAN 전표번호:SB-01처럼 입력하세요. 다품목은 전표행:2 또는 엑셀의 전표행번호:SB-01-02, 발주모아는 주문번호:SO-01 주문행:ROW-10으로 좁힐 수 있습니다. 주문번호만 입력하면 연결된 택배비도 표시합니다. 운임은 배송비 또는 택배비로 찾을 수 있습니다. 주문행을 지정하면 품목만 표시합니다. '+
-      '공백을 포함한 번호는 전표번호:"QA 123" 또는 전표행번호:"QA 123-02"처럼 입력하세요. '+
+      '공백을 포함한 번호는 전표번호:"QA 123" 전표행번호:"QA 123-02" 주문번호:"SO 01" 주문행:"ROW 10"처럼 입력하세요. '+
       (["sale_return","receipt"].includes(request.kind)?"출고 물류행은 물류행:SB-TEST-001로 찾을 수 있습니다. ":"")+
       (request.op==="pickOriginal"&&canMove()?"원전표 구분은 재고처리:장부만, 재고처리:창고, 재고처리:연동으로 검색하세요. ":"")+
       '원전표 표시로 찾기　중요도:보통, 중요도:중요, 중요도:매우중요, 증빙:없음, 증빙:미표시 (증빙없음 체크 기준). '+

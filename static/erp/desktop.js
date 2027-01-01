@@ -1665,7 +1665,7 @@ function ledgerLineValue(entry,key){
 }
 // Keep quoted document numbers intact through the movement and line filters.
 function slipSearchTokens(query){
-  return query.match(/(?:원반품번호|전표번호|원?전표행번호)[:：]"[^"]*"(?=\s|$)|\S+/g)||[];
+  return query.match(/(?:주문번호|주문행|원반품번호|전표번호|원?전표행번호)[:：]"[^"]*"(?=\s|$)|\S+/g)||[];
 }
 const statementStates=new Map([["일치","보관 일치"],["변경","보관 후 변경"],["미보관","미보관"],
   ["취소보관","취소 · 보관본"],["취소미보관","취소 · 미보관"],["확인필요","확인 필요"]]);
@@ -1741,10 +1741,11 @@ export function originalLookup(query,pattern,values,ledgerFields=false,includeMa
     const exact=identityToken.exec(token);
     if(exact&&(ledgerFields||!["통장거래번호","원전표행번호"].includes(exact[1]))){
       const [,key,raw]=exact;
-      const quoted=(key==="전표번호"||key==="전표행번호"||key==="원전표행번호")&&raw.startsWith('"');
+      const quoted=["전표번호","전표행번호","원전표행번호","주문번호","주문행"].includes(key)&&raw.startsWith('"');
       if(quoted&&!/^"[^"]+"$/.test(raw))return ()=>false;
       const value=quoted?raw.slice(1,-1):raw;
-      if(!value)return ()=>false;
+      // The order matcher trims optional form fields. An explicit blank must never become a wildcard.
+      if(!value||(key==="주문번호"||key==="주문행")&&value.trim()!==value)return ()=>false;
       if(key==="통장거래번호")identities.push(r=>r.bank_ref===value);
       else if(key==="거래처코드")identities.push(r=>r.party_code===value);
       else if(key==="전표번호")identities.push(r=>(r.voucher_ref||r.reference)===value);
@@ -8077,7 +8078,7 @@ export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,
   $("daySearch").title+=" · 수량:2 단가:1,000 공급가:2000 세액:200 합계:2200 (품목 행 기준, 취소도 원금액)";
   $("daySearch").title+=" · 금액 허용률 예시 합계:20000±10% 또는 합계:20000+-10%";
   $("daySearch").title+=" · 정확히 찾기 예시 전표번호:SB-01 전표행:2 전표행번호:SB-01-02 거래처코드:S1 통장거래번호:TX-01 주문번호:SO-01 주문행:ROW-10 (대소문자 구분)";
-  $("daySearch").title+=' · 공백 포함 예시 전표번호:"QA 123" 전표행번호:"QA 123-02"';
+  $("daySearch").title+=' · 공백 포함 예시 전표번호:"QA 123" 전표행번호:"QA 123-02" 주문번호:"SO 01" 주문행:"ROW 10"';
   $("daySearch").title+=' · 원전표행번호:"QA 123-02"로 해당 행에 연결된 수금·지급·반품·차감 검색';
   $("daySearch").title+=' · 원반품번호:RET-01로 환불·차감 검색';
   $("daySearch").title+=" · 개별명세서:일치, 변경, 미보관, 취소보관, 취소미보관, 확인필요 (반입은 원매출 기준 · 기간 명세서 및 실제 발송과 별개)";

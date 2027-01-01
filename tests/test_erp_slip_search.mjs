@@ -12464,6 +12464,15 @@ import {appliedPrivateName,matchingSlipLine,journalLineMatcher,journalMovementLi
   for(const q of ['전표번호:"QA 10"','전표번호:"QA  10','전표번호:""','전표번호:"qa  10"',
     '전표행번호:"QA  10"','전표번호:"QA  10" 주문행:UID2','전표번호:"QA  10" 전표행:1'])
     assert.equal(match(q),false);
+  const imported={...entry,balju_order:"SO  1",balju_line:"U 1"};
+  const orderQuery='주문번호:"SO  1" 주문행："U 1" 전표번호:"QA  10" 전표행:2 거래처코드:S1';
+  for(const accepts of [q=>journalLineMatcher(q,new Map(),new Map(),()=>[])(imported),
+      q=>partyLedgerLookup(q,[])({entry:imported,search:[]})]){
+    assert.ok(accepts(orderQuery));
+    for(const q of [orderQuery.replace("SO  1","SO 1"),orderQuery.replace("U 1","U 10"),
+        orderQuery.replace("U 1","u 1"),'주문번호:"  "','주문행:""','주문행:"U 1','주문번호:" SO  1"'])
+      assert.equal(accepts(q),false);
+  }
   console.log("PASS quoted voucher and line references preserve spaces and exact case");
 }
 {
