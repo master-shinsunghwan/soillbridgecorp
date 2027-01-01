@@ -5860,6 +5860,22 @@ import {ledgerReferenceIndex,ledgerLineLookup} from "../static/erp/ledger.js";
   for(const bad of ['원반품번호:"RT 02"','원반품번호:"rt  02"','원반품번호:T','원반품번호:""',query+" 주문행:L2"])
     assert.ok(!check(bad));
   assert.ok(!check(query,{},-1));
+  for(const kind of ["sale","purchase"]){
+    const source={kind,id:"s",party_id:"A",sku_id:"P",state:"posted",reference:"S",balju_order:"SO  1",balju_line:"U 1"};
+    const ret={id:"t",kind:kind+"_return",party_id:"A",sku_id:"P",target_id:"s",state:"posted",quantity:2};
+    const q='원주문번호:"SO  1" 원주문행："U 1"';
+    const get=returnReferenceLookup(new Map([["s",source]]),[{id:"s",factor:1}]);
+    for(const test of [(text,e)=>journalLineMatcher(text,new Map(),new Map(),()=>[],[],get)(e),
+        (text,e)=>partyLedgerLookup(text,[],new Map(),[],get)({entry:e,search:[]})]){
+      assert.ok(test(q,ret));
+      assert.ok(test(q,{...ret,reversal_id:"cancel",factor:-1}));
+      for(const change of [{party_id:"B"},{sku_id:"X"},{target_id:"other"},{kind},{state:"draft"},{balju_line:"U 10"}])
+        assert.ok(!test(q,{...ret,...change}));
+      for(const wrong of [q.replace("U 1","U 10"),q.replace("SO  ","SO "),q.replaceAll("원주문","주문"),'원주문행:""'])
+        assert.ok(!test(wrong,ret));
+    }
+  }
+  console.log("PASS explicit original order filters isolate linked item returns including cancellation history");
   console.log("PASS refund source references stay distinct from the credit target and order line");
 }
 {

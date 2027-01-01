@@ -949,12 +949,23 @@ export function creditOriginLabel(row,entries){
 
 export function returnReferenceLookup(entries,activity){
   let posted;
-  return row=>{
+  const lookup=row=>{
     const parent=returnParent(row,entries);
     if(!parent)return;
     posted??=new Set(activity.filter(e=>e.factor===1).map(e=>e.id));
     if(posted.has(parent.id))return parent.reference;
   };
+  lookup.originalOrder=row=>{
+    if(!row?.target_id||!row.sku_id||row.state!=="posted"||row.cost_type)return;
+    const source=entries.get(row.target_id);
+    if(!source?.balju_order||!source.balju_line||source.state!=="posted"||source.cost_type||
+        source.id!==row.target_id||!linkedReturnLine(row,source)||
+        (row.balju_order&&row.balju_order!==source.balju_order)||
+        (row.balju_line&&row.balju_line!==source.balju_line))return;
+    posted??=new Set(activity.filter(e=>e.factor===1).map(e=>e.id));
+    if(posted.has(source.id))return source;
+  };
+  return lookup;
 }
 
 export function returnSource(row,entries,activity){
@@ -1651,7 +1662,7 @@ export function ledgerReferenceIndex(rows,query){
 const identityToken=/^(주문번호|주문행|거래처코드|전표번호|전표행|전표행번호|원전표행번호|통장거래번호)[:：](.*)$/;
 const proofToken=/^증빙[:：](.*)$/;
 const priorityToken=/^중요도[:：](.*)$/;
-const lineFieldToken=/^(개별명세서|원반품번호|거래일|반영일|품목코드|장부번호|수량|단가|공급가|세액|합계)[:：](.*)$/;
+const lineFieldToken=/^(개별명세서|원반품번호|원주문번호|원주문행|거래일|반영일|품목코드|장부번호|수량|단가|공급가|세액|합계)[:：](.*)$/;
 function ledgerLineValue(entry,key){
   if(!entry)return;
   if(key==="합계")return entry.gross;
@@ -1665,7 +1676,7 @@ function ledgerLineValue(entry,key){
 }
 // Keep quoted document numbers intact through the movement and line filters.
 function slipSearchTokens(query){
-  return query.match(/(?:주문번호|주문행|원반품번호|전표번호|원?전표행번호)[:：]"[^"]*"(?=\s|$)|\S+/g)||[];
+  return query.match(/(?:원?주문번호|원?주문행|원반품번호|전표번호|원?전표행번호)[:：]"[^"]*"(?=\s|$)|\S+/g)||[];
 }
 const statementStates=new Map([["일치","보관 일치"],["변경","보관 후 변경"],["미보관","미보관"],
   ["취소보관","취소 · 보관본"],["취소미보관","취소 · 미보관"],["확인필요","확인 필요"]]);
@@ -1681,6 +1692,13 @@ export function ledgerLineLookup(query,books=[],returnReference,statementStatus)
       const state=statementStates.get(value);
       if(!state||!statementStatus)return ()=>false;
       checks.push(row=>statementStatus(row.entry)?.state===state);
+      continue;
+    }
+    if(key==="원주문번호"||key==="원주문행"){
+      const ref=value.startsWith('"')?/^"([^"]+)"$/.exec(value)?.[1]:value;
+      if(!ref||ref.trim()!==ref||!returnReference?.originalOrder)return ()=>false;
+      const fieldName=key==="원주문번호"?"balju_order":"balju_line";
+      checks.push(row=>returnReference.originalOrder(row.entry)?.[fieldName]===ref);
       continue;
     }
     if(key==="원반품번호"){
@@ -8080,7 +8098,7 @@ export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,
   $("daySearch").title+=" · 정확히 찾기 예시 전표번호:SB-01 전표행:2 전표행번호:SB-01-02 거래처코드:S1 통장거래번호:TX-01 주문번호:SO-01 주문행:ROW-10 (대소문자 구분)";
   $("daySearch").title+=' · 공백 포함 예시 전표번호:"QA 123" 전표행번호:"QA 123-02" 주문번호:"SO 01" 주문행:"ROW 10"';
   $("daySearch").title+=' · 원전표행번호:"QA 123-02"로 해당 행에 연결된 수금·지급·반품·차감 검색';
-  $("daySearch").title+=' · 원반품번호:RET-01로 환불·차감 검색';
+  $("daySearch").title+=' · 원반품번호:RET-01로 환불·차감 검색 · 원주문번호:"SO 01" 원주문행:"ROW 10"으로 상품 반입·반출 검색';
   $("daySearch").title+=" · 개별명세서:일치, 변경, 미보관, 취소보관, 취소미보관, 확인필요 (반입은 원매출 기준 · 기간 명세서 및 실제 발송과 별개)";
   $("daySearch").title+=" · 증빙:없음 또는 증빙:미표시 (증빙없음 체크 기준)";
   $("daySearch").title+=" · 중요도:보통, 중요도:중요, 중요도:매우중요";
