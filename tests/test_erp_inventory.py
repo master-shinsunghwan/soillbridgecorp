@@ -2825,6 +2825,10 @@ class Inventory(unittest.TestCase):
                 query = {"dateBasis":"trade","from":args["date"],"to":args["date"],"query":copy["reference"]}
                 discarded = discarded_list(db, query)["items"]
                 history = entry_history(db, {"entry": str(copy["id"])})
+                linked = [e for e in entry_history(db, {"entry":origin})["events"] if e["label"] == "선택 복사로 초안 작성"]
+                self.assertEqual(len(linked), 1)
+                self.assertIn(copy["reference"], linked[0]["note"])
+                self.assertIn("현재 상태 폐기", linked[0]["note"])
             self.assertEqual(history["copyOrigin"], {"id": origin, "canceled": origin == sale})
             self.assertEqual([(str(row["id"]),row["copied"],row["copy_origin_id"]) for row in discarded],
                              [(str(copy["id"]), True, origin)])
@@ -3684,6 +3688,10 @@ class Inventory(unittest.TestCase):
         self.write("discard", entry=target)
         with erp.connect() as db:
             result = entry_history(db, {"entry":target})
+            linked = [e for e in entry_history(db, {"entry":source})["events"] if e["label"] == "전표 복사로 초안 작성"]
+            self.assertEqual(len(linked), 1)
+            self.assertIn(target, linked[0]["note"])
+            self.assertIn("현재 상태 폐기", linked[0]["note"])
             discarded = discarded_list(db, {"from":base["date"], "to":base["date"], "dateBasis":"trade",
                                              "query":target})["items"]
         self.assertEqual(result["copyOrigin"], {"id":source, "canceled":True})
@@ -3711,6 +3719,12 @@ class Inventory(unittest.TestCase):
         row, = [r for r in self.ledger_state()["entries"] if r["reference"] == old]
         self.assertTrue(row["quick_favorite"])
         self.assertEqual((row["copy_origin_id"], row["quick_editable"], row["gross"]), (source,True,3260))
+        from workhub_ledger import entry_history
+        with erp.connect() as db:
+            linked = [e for e in entry_history(db, {"entry":source})["events"] if e["label"] == "즐겨찾기로 초안 작성"]
+            self.assertEqual(len(linked), 1)
+            self.assertIn(old, linked[0]["note"])
+            self.assertIn("현재 상태 수정 대체", linked[0]["note"])
         self.quantity(100,0,0,100)
 
     def test_quick_revision_checks_reviewed_tax_profile_in_both_directions(self):

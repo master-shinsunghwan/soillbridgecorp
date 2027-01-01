@@ -1343,22 +1343,40 @@ def entry_history(db, data):
             FROM erp.statement_revision s JOIN erp.action a ON a.id=s.id
             WHERE s.sale_id=%s ORDER BY s.revision""", (entry,)):
         event(revision["saved_at"], revision["actor"], f"명세서 {revision['revision']}차 보관", revision["reason"])
-    if record["kind"] == "sale" and record["state"] == "posted":
+    if record["state"] == "posted" and record["kind"] in ("sale", "purchase", "income", "expense"):
         # The parent action records the entire source voucher, even when copied
         # lines were reordered or removed. Report creation once, not per output line.
         for copy in db.execute("""SELECT a.created_at,a.actor,e.reference,e.trade_date,
-                   e.state,e.reversal_id,jsonb_array_length(a.payload->'statementSources') AS source_count
+                   a.operation,a.payload ? 'favoriteOrigin' AS favorite,
+                   e.state,e.reversal_id,n.id AS replacement,
+                   CASE WHEN jsonb_typeof(a.payload->'statementSources')='array'
+                        THEN jsonb_array_length(a.payload->'statementSources') END AS source_count
                 FROM erp.action a JOIN erp.ledger_entry e ON e.id=a.id
-                WHERE a.operation='draft' AND a.payload ? 'statementSources'
-                  AND a.payload->>'op'='draft' AND e.kind='sale'
-                  AND EXISTS (SELECT 1 FROM jsonb_array_elements_text(
-                      CASE WHEN jsonb_typeof(a.payload->'statementSources')='array'
-                           THEN a.payload->'statementSources' ELSE '[]'::jsonb END) AS src(value)
-                      WHERE lower(replace(trim(src.value),'-',''))=%s)
-                ORDER BY a.created_at,e.serial""", (entry.hex,)):
+                LEFT JOIN erp.ledger_entry n ON n.id=e.decision_id AND e.state='discarded'
+                WHERE a.operation IN ('draft','copy_slips')
+                  AND NOT (a.payload ? 'replacesQuick')
+                  AND (((a.payload ? 'copyOrigin' OR a.payload ? 'favoriteOrigin')
+                        AND lower(replace(trim(coalesce(a.payload->>'copyOrigin',
+                            a.payload->>'favoriteOrigin')),'-',''))=%s)
+                    OR (a.operation='draft' AND a.payload ? 'statementSources'
+                        AND a.payload->>'op'='draft' AND e.kind='sale'
+                        AND EXISTS (SELECT 1 FROM jsonb_array_elements_text(
+                            CASE WHEN jsonb_typeof(a.payload->'statementSources')='array'
+                                 THEN a.payload->'statementSources' ELSE '[]'::jsonb END) AS src(value)
+                            WHERE lower(replace(trim(src.value),'-',''))=%s)))
+                ORDER BY a.created_at,e.serial""", (entry.hex, entry.hex)):
             state = "취소" if copy["reversal_id"] else {
                 "draft": "초안", "posted": "확정", "discarded": "폐기"
             }.get(copy["state"], "확인 필요")
+            if copy["source_count"] is None:
+                # A quick edit keeps favoriteOrigin, but replaces the first draft.
+                if copy["replacement"]:
+                    state = "수정 대체"
+                label = ("선택 복사로 초안 작성" if copy["operation"] == "copy_slips" else
+                         "즐겨찾기로 초안 작성" if copy["favorite"] else "전표 복사로 초안 작성")
+                event(copy["created_at"], copy["actor"], label,
+                      f"{copy['trade_date']} · {copy['reference']} · 현재 상태 {state}")
+                continue
             event(copy["created_at"], copy["actor"], "명세서로 새 매출 초안 작성",
                   f"원본 {copy['source_count']}개 품목 · 복사 당시 첫 전표 {copy['trade_date']} · "
                   f"{copy['reference']} · 첫 전표 현재 상태 {state}")
