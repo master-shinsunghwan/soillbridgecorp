@@ -2712,9 +2712,30 @@ function openPickerItem(code,complete){
   }
   $("fields").insertAdjacentHTML("beforeend","<p>단가와 수량은 품목대장 기준입니다. 거래처 전용단가는 변경하지 않습니다.</p>");
   $("fields").insertAdjacentHTML("beforeend","<p>저장하면 품목대장에 바로 등록됩니다. 입력 중인 거래는 저장되지 않습니다.</p>");
+  bindRegistrationIdentity(fields,"품목");
   fields.code.value=code;
   fields.code.dispatchEvent(new Event("input",{bubbles:true}));
   if(code&&!registrationCode().blocked)fields.name.focus();
+}
+// Validate in field order even when the next required field is still empty.
+function bindRegistrationIdentity(fields,label){
+  for(const key of ["code","name"]){
+    const field=fields.namedItem(key);
+    const validate=()=>{
+      const hint=key==="code"?registrationCode():null;
+      const message=!field.value.trim()?label+(key==="code"?"코드를 입력하세요.":"명을 입력하세요."):
+        hint?.blocked?hint.message:"";
+      field.setCustomValidity(message);
+    };
+    field.addEventListener("invalid",()=>{
+      if($("entry").querySelector(":invalid")===field)$("error").textContent=field.validationMessage;
+    });
+    field.addEventListener("input",()=>{
+      if(field.validationMessage&&$("error").textContent===field.validationMessage)$("error").textContent="";
+      validate();
+    });
+    validate();
+  }
 }
 function openEntry(op,skuMode){
   if(!db||!can(op)||$("dialog").open) return;
@@ -2907,6 +2928,7 @@ function openEntry(op,skuMode){
       }
       update();
     }
+    if(op==="party")bindRegistrationIdentity($("entry").elements,"거래처");
     if(!addingWarehouse)bindHint(code,"registrationCodeHint",registrationCode,[code]);
     if(op==="sku"&&skuMode!=="copy")bindHint(warehouse,"registrationWarehouseHint",
       ()=>warehouseRegistration(code.value,warehouse.value),[code,warehouse]);
