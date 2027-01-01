@@ -1646,7 +1646,7 @@ export function ledgerReferenceIndex(rows,query){
 const identityToken=/^(주문번호|주문행|거래처코드|전표번호|전표행|전표행번호|원전표행번호|통장거래번호)[:：](.*)$/;
 const proofToken=/^증빙[:：](.*)$/;
 const priorityToken=/^중요도[:：](.*)$/;
-const lineFieldToken=/^(원반품번호|거래일|반영일|품목코드|장부번호|수량|단가|공급가|세액|합계)[:：](.*)$/;
+const lineFieldToken=/^(개별명세서|원반품번호|거래일|반영일|품목코드|장부번호|수량|단가|공급가|세액|합계)[:：](.*)$/;
 function ledgerLineValue(entry,key){
   if(!entry)return;
   if(key==="합계")return entry.gross;
@@ -1662,13 +1662,22 @@ function ledgerLineValue(entry,key){
 function slipSearchTokens(query){
   return query.match(/(?:원반품번호|전표번호|원?전표행번호)[:：]"[^"]*"(?=\s|$)|\S+/g)||[];
 }
-export function ledgerLineLookup(query,books=[],returnReference){
+const statementStates=new Map([["일치","보관 일치"],["변경","보관 후 변경"],["미보관","미보관"],
+  ["취소보관","취소 · 보관본"],["취소미보관","취소 · 미보관"],["확인필요","확인 필요"]]);
+
+export function ledgerLineLookup(query,books=[],returnReference,statementStatus){
   const terms=[],checks=[];
   for(const token of slipSearchTokens(query)){
     const field=lineFieldToken.exec(token);
     if(!field){terms.push(token);continue;}
     const [,key,value]=field;
     if(!value)return ()=>false;
+    if(key==="개별명세서"){
+      const state=statementStates.get(value);
+      if(!state||!statementStatus)return ()=>false;
+      checks.push(row=>statementStatus(row.entry)?.state===state);
+      continue;
+    }
     if(key==="원반품번호"){
       const ref=value.startsWith('"')?/^"([^"]+)"$/.exec(value)?.[1]:value;
       if(!ref||!returnReference)return ()=>false;
@@ -1815,9 +1824,9 @@ function internalFields(row){
 export const internalSearchValues=row=>internalFields(row).map(([,value])=>value);
 
 // Evaluate all terms on the same source line before highlighting a grouped voucher.
-export function journalLineMatcher(query,products,specs,columns,books,returnReference){
+export function journalLineMatcher(query,products,specs,columns,books,returnReference,statementStatus){
   const movement=movementLineLookup(query);
-  const match=ledgerLineLookup(movement.terms.join(" "),books,returnReference);
+  const match=ledgerLineLookup(movement.terms.join(" "),books,returnReference,statementStatus);
   return e=>movement.match(e.movementLine)&&
     match({entry:e,skuCode:products.get(e.sku_id)?.code,search:[...journalSearchFields(e,products,specs,columns),...internalSearchValues(e)]});
 }
@@ -7892,7 +7901,7 @@ export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,
     const q=v.query.trim();
     const exactFilter=slipSearchTokens(q).some(exactDayToken);
     const headers=v.split?splitHeaders:tradeHeaders;
-    const matchLine=journalLineMatcher(q,products,currentSpecs,columns,db.finance.books,returnReference);
+    const matchLine=journalLineMatcher(q,products,currentSpecs,columns,db.finance.books,returnReference,statementStatus);
     list.classList.toggle("splitDay",!!v.split);
     $("dayMode").textContent=v.split?"거래보기":"분개보기";
     const compact=!v.split&&!v.itemView;
@@ -8025,6 +8034,7 @@ export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,
   $("daySearch").title+=' · 공백 포함 예시 전표번호:"QA 123" 전표행번호:"QA 123-02"';
   $("daySearch").title+=' · 원전표행번호:"QA 123-02"로 해당 행에 연결된 수금·지급·반품·차감 검색';
   $("daySearch").title+=' · 원반품번호:RET-01로 환불·차감 검색';
+  $("daySearch").title+=" · 개별명세서:일치, 변경, 미보관, 취소보관, 취소미보관, 확인필요 (반입은 원매출 기준 · 기간 명세서 및 실제 발송과 별개)";
   $("daySearch").title+=" · 증빙:없음 또는 증빙:미표시 (증빙없음 체크 기준)";
   $("daySearch").title+=" · 중요도:보통, 중요도:중요, 중요도:매우중요";
   $("daySearch").title+=" · 출고·회수 물류행:SB-TEST-001";

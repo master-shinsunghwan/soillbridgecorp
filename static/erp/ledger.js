@@ -16011,15 +16011,10 @@ export function partyLedgerLookup(query,parties,moves=new Map(),books,returnRefe
   let sides;
   const movement=movementLineLookup(query);
   for(const token of movement.terms){
-    const field=/^(개별명세서|거래처구분|현재미결|결제구분|결제방법|결제예정)[:：](.*)$/.exec(token);
+    const field=/^(거래처구분|현재미결|결제구분|결제방법|결제예정)[:：](.*)$/.exec(token);
     if(!field){terms.push(token);continue;}
     const value=field[2];
-    if(field[1]==="개별명세서"){
-      const state=new Map([["일치","보관 일치"],["변경","보관 후 변경"],["미보관","미보관"],
-        ["취소보관","취소 · 보관본"],["취소미보관","취소 · 미보관"],["확인필요","확인 필요"]]).get(value);
-      if(!state||!statementStatus)return ()=>false;
-      checks.push(e=>statementStatus(e)?.state===state);
-    }else if(field[1]==="결제구분"){
+    if(field[1]==="결제구분"){
       if(!["수금","지급"].includes(value))return ()=>false;
       checks.push(e=>e.kind===(value==="수금"?"receipt":"payment"));
     }else if(field[1]==="결제방법"||field[1]==="결제예정"){
@@ -16041,7 +16036,7 @@ export function partyLedgerLookup(query,parties,moves=new Map(),books,returnRefe
         e.remaining!=null&&(value==="있음"?e.remaining>0:String(e.remaining)===amount));
     }
   }
-  const match=ledgerLineLookup(terms.join(" "),books,returnReference);
+  const match=ledgerLineLookup(terms.join(" "),books,returnReference,statementStatus);
   return row=>checks.every(check=>check(row.entry))&&movement.match(journalMovementLine(row.entry,moves))&&match(row);
 }
 

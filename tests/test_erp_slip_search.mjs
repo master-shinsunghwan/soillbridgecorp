@@ -12436,6 +12436,15 @@ import {appliedPrivateName,matchingSlipLine,journalLineMatcher,journalMovementLi
   assert.equal(find("주문번호:SO-1 주문행:UID2"),undefined);
   assert.equal(find("전표번호:v2"),undefined);
   assert.equal(find("통장거래번호:TX-2 서울"),undefined);
+  const status=e=>({state:e.id==="A"?"보관 일치":"보관 후 변경"});
+  const archived=query=>matchingSlipLine({displayLines},"A",journalLineMatcher(query,products,new Map(),
+    e=>[e.memo,"개별명세서:발송"],[],undefined,status))?.id;
+  assert.equal(archived("개별명세서:변경 주문행:UID2 품목코드:LID"),"B");
+  assert.equal(archived("개별명세서：일치 주문번호:SO-1"),"A");
+  assert.equal(archived("개별명세서:일치 주문행:UID2"),undefined);
+  assert.equal(archived("개별명세서:변경 품목코드:PAN"),undefined);
+  assert.equal(archived("개별명세서:발송"),undefined);
+  console.log("PASS individual statement state, order and SKU resolve to a single journal line");
   console.log("PASS compound journal searches match order, line and SKU on one member only");
   displayLines[0].item_memos=["상자","","","",""];
   displayLines[1].item_memos=["","검품","AA-09","","<포장>"];
