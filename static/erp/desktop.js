@@ -4506,11 +4506,12 @@ export function inOutStatus(db,view,source,focused){
 export function journalOrderRow({entry:r,label,line,detail,sku}){
   const {gross,tax}=signedAmounts(r,tradeDirection(r));
   const book=r.book&&r.party?" · "+esc(r.book):"";
-  const product=detail?"<br> "+esc([sku.code,sku.name,"순수량 "+fmt(detail.quantity)+" "+(sku.unit||"")].join(" · ")):"";
+  const product=detail?"<br> "+esc([sku.code,sku.name,"순수량 "+fmt(detail.quantity)+" "+(sku.unit||"")].join(" · "))+" · 단가 "+amountHTML(r.price,true):"";
+  const supply=detail?" 공급가액 "+amountHTML(detail.net,true):"";
   const credit=r.kind.endsWith("_credit")?" · 장부 차감":"";
   return `<span>${esc(line[0])} · ${esc(label)}${book} · ${tradeLabel(r.kind,line[2])}${credit}<br>
     ${esc(printedVoucherNumber(r))}　${esc(line[4])}${product}</span>
-    <span class="orderAmounts">금액 ${amountHTML(gross,true)} 세액 ${amountHTML(tax,true)}</span>`;
+    <span class="orderAmounts">${detail?"합계":"금액"} ${amountHTML(gross,true)}${supply} 세액 ${amountHTML(tax,true)}</span>`;
 }
 
 function arrangeJournal(data,current,apply){

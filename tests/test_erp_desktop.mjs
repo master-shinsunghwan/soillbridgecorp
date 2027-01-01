@@ -601,6 +601,12 @@ import {journalCheckSnapshot,journalCheckVisibility,restoreJournalChecks,journal
   assert.match(html(),/data-amount="negative">-6,514원/);
   assert.match(html(),/data-amount="negative">-592원/);
   assert.match(html(),/R&amp;1/);
+  const item=journalOrderRow({entry:{...entry,price:2961},label:"고객",line:journalRow(entry),
+    sku:{name:"팬",code:"A",unit:"개"},detail:{quantity:-2n,net:-5922n}});
+  assert.match(item,/단가 [^>]*>2,961원/);
+  assert.match(item,/공급가액 [^>]*>-5,922원/);
+  assert.match(item,/합계 [^>]*>-6,514원/);
+  assert.doesNotMatch(html(),/단가|공급가액/);
   assert.doesNotMatch(html(),/<img>|<고객>/);
   entry.factor=-1;
   assert.match(html(),/data-amount="positive">6,514원/);
