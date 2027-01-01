@@ -2,7 +2,7 @@ import {planEditor} from "./receivables.js";
 import * as lucide from "/lucide/dist/esm/lucide.js";
 import {orderInputLimit,checkedInventoryHolds,ledgerUI,setParentVouchers,ledgerEntryShortcut,copySelectedSlips,journalCopyBook,partyInfo,showEntryHistory,discardedPreview,movementTradeDefaults,movementStatementLookup,movementCopySource,movementCopyError,slipMemos,privateSlipAction,warehouseKitCapacity,voucherStockLabels} from "./ledger.js";
 import {alignLedgerSelection,menus,tree,daybook,journalActionKey,focusJournalTree,setPeriod,bindSearchInput,bindColumns,columnRow,matchesColumns,slipSearch,productPrint,productTypeMatch,itemReport,checkedPartyBalances,productAliasIndex,productAliases,productBrandMatch,productCatalogMatch,openBookFavorites,ledgerMatcher,bindLookupSteps} from "./desktop.js";
-import {bindShippingDay,readInitialCategory,componentPreview,componentFulfilment,orderVouchers,voucherReview,journalVoucherReview,sortVoucherReview,voucherAmounts,shippingState,orderMatches,orderRowSearch,transferRowSearch,orderStatus,orderStateMarkup,orderReturnLimit,reviewedOrderReturn,sortOrderRows,copyOrder,
+import {bindShippingDay,readInitialCategory,componentPreview,componentFulfilment,orderVouchers,voucherReview,journalVoucherReview,sortVoucherReview,voucherAmounts,shippingState,orderMatches,orderCategoryNames,orderRowSearch,transferRowSearch,orderStatus,orderStateMarkup,orderReturnLimit,reviewedOrderReturn,sortOrderRows,copyOrder,
   movementPostingTone,movementPreferences,movementScope,reportMovement,movementPrintRows,movementFields,movementField,movementSortFields,movementSort,isMovementPrice,movementMeasure} from "./stock.js";
 import {rankPreview,gradeSettingsDialog,suggestedGrades,productLeadFields,productColumnOrder,movementItemsDialog,findMovementDate,movementColumnOrder,bindMovementColumns} from "./desktop.js";
 import {stockReport,journalReceipt,journalStatements,statement,statementStatusLookup,compareStatements} from "./reports.js";
@@ -52,7 +52,7 @@ let db, stockById, movementStatement, records, selected, active = "stock", versi
 let balances=new Map();
 let aliasIndex;
 let profiles=new Map();
-let categories=new Map();
+let categories=new Map(),orderNames=new Map();
 const profileOf=r=>profiles.get(r.code)||{};
 const partyOrder=order=>!balances&&["ar","ap"].includes(order)?"name":order||"name";
 const partyAmounts=r=>[balances.get(r.id)?.ar??0n,balances.get(r.id)?.ap??0n];
@@ -491,9 +491,9 @@ function grid(measure) {
       db.orders.filter(o=>o.party_id===r.id&&o.remaining).length])];
     case "holds": return [["거래처","품목명","창고",">요청",">확정 잔량",">자동 해제","만료 (한국)","상태"],rows.map(r=>[
       r.party,nameOf(r),item(r).warehouse,r.quantity,r.status==="approved"?r.remaining:0,r.autoReleased?r.remaining:0,stamp(r.expires_at),holdLabel(r,states)])];
-    case "orders": return [["주문행 번호","거래처","품목명","창고","출고요망일","출고 일정",">주문",">출고",">예약",">취소",">반품","처리 상태","예약 등록일","주문번호"],rows.map(r=>[
+    case "orders": return [["주문행 번호","거래처","품목명","창고","출고요망일","출고 일정",">주문",">출고",">예약",">취소",">반품","처리 상태","예약 등록일","주문번호",...(orderNames.size?["주문분류"]:[])],rows.map(r=>[
       r.line_ref,r.party,nameOf(r),item(r).warehouse,r.ship_by||"—",shippingLabel(r),
-      r.quantity,r.shipped,r.remaining,r.quantity-r.shipped-r.remaining,r.returned,orderStatus(r),kst(r.created_at).slice(0,10),r.balju_order||""])];
+      r.quantity,r.shipped,r.remaining,r.quantity-r.shipped-r.remaining,r.returned,orderStatus(r),kst(r.created_at).slice(0,10),r.balju_order||"",...(orderNames.size?[orderNames.get(r.order_category)||"—"]:[])])];
     case "moves": {
       const field=movementField(view().moveField);
       const headings=["일시 (한국)","처리","창고","품목명","거래처",">처리량",">실물 증감",">검수 증감","주문행 · 전표번호",field.label];
@@ -583,6 +583,7 @@ function card(r,i,fields,measure,lead) {
     if(r.autoReleased)sub+=" · 해제 "+fmt(r.remaining)+s.unit;
   } else if (active==="orders") {
     sub=`${r.party} · ${r.balju_order?r.balju_order+" · ":""}${r.line_ref} · 출고 ${r.shipped}${s.unit}`;
+    if(orderNames.has(r.order_category))sub+=" · 주문분류 "+orderNames.get(r.order_category);
     if(r.remaining)sub+=" · "+(r.ship_by?r.ship_by+" ":"")+shippingLabel(r);
     value=r.remaining?"예약 "+r.remaining+s.unit:orderStatus(r);
   } else {
@@ -681,7 +682,7 @@ function detail(r) {
     desc+="<p>"+escapeHTML("출고요망일 "+(r.ship_by||"미지정")+" · "+shippingLabel(r))+" · "+
       orderStateMarkup(orderStatus(r),escapeHTML)+"</p>";
     if(r.order_category){
-      const name=db.orderCategories?.rows.find(row=>row.code===r.order_category)?.name;
+      const name=orderNames.get(r.order_category);
       desc+='<p data-order-category>주문분류 · '+escapeHTML(name||String(r.order_category))+'</p>';
     }
     if(r.order_memo)desc+='<p class="orderMemo"><b>수주 비고 (내부용)</b>\n'+escapeHTML(r.order_memo)+"</p>";
@@ -932,10 +933,10 @@ function draw(){
     nickname:"품목코드 · 품목별칭 검색",brand:"품목코드 · 브랜드명 검색",specification:"품목코드 · 품목 규격 검색"}[v.searchBy]||"품목코드 · 품목명 검색"):"품목명 · 코드 · 거래처 검색";
   if(active==="moves"&&v.transfers)$("search").placeholder="품목명 · 코드 · 창고 검색";
   if(active==="moves"&&v.losses)$("search").placeholder="품목명 · 코드 · 분실 · 폐기 · 참고사항";
-  if(active==="orders")$("search").placeholder="주문번호 · 품목 · 거래처 · 상태 · 날짜";
-  const matchOrder=active==="orders"&&q?orderRowSearch(v.query,db.parties):null;
+  if(active==="orders")$("search").placeholder="주문번호 · 품목 · 거래처 · 주문분류 · 상태 · 날짜";
+  const matchOrder=active==="orders"&&q?orderRowSearch(v.query,db.parties,orderNames):null;
   const matchTransfer=active==="moves"&&v.transfers&&q?transferRowSearch(v.query):null;
-  if(active==="orders")$("search").title="수주 비고 검색 가능 · 공백으로 조건 조합 · 정확히 찾기 예시 거래처코드:S1 품목코드:P1 창고:본창고 주문번호:SO-1 주문행:UID-1 · 세트코드:SET1 예약행:UID-1#2 (대소문자 구분)";
+  if(active==="orders")$("search").title="수주 비고 검색 가능 · 공백으로 조건 조합 · 정확히 찾기 예시 주문분류:\"기관 전용\" 거래처코드:S1 품목코드:P1 창고:본창고 주문번호:SO-1 주문행:UID-1 · 세트코드:SET1 예약행:UID-1#2 (대소문자 구분)";
   else if(active==="moves"&&v.transfers)$("search").title='조건 조합 예시 기존창고:본창고 이동창고:"제2 창고" 품목코드:PAN';
   else $("search").removeAttribute("title");
   if(active==="orders"&&v.orderCategory&&v.orderCategory!=="none"&&
@@ -3040,6 +3041,7 @@ async function refresh(message="",resultMode,acceptSnapshot){
     aliasIndex=productAliasIndex(db);
     profiles=new Map((db.itemProfiles||[]).map(p=>[p.code,p]));
     categories=new Map((db.itemCategories?.rows||[]).map(r=>[r.code,r]));
+    orderNames=orderCategoryNames(db);
     movementStatement=db.finance?movementStatementLookup(db):null;
     stockById=new Map(db.stock.map(r=>[r.id,r]));
     if(initial){

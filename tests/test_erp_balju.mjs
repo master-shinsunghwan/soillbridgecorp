@@ -21,6 +21,12 @@ import {orderRowSearch,transferRowSearch} from "../static/erp/stock.js";
   order.order_memo="출고 전\n포장 확인";
   assert.ok(match("포장 주문행:UID-1 출고"));
   assert.ok(!match("품목코드:포장"));
+  const names=new Map([[5,"기관 전용"]]);
+  const classified=q=>orderRowSearch(q,[],names)({...order,order_category:5},item,null,[]);
+  assert.ok(classified('주문분류:"기관 전용" 주문행:UID-1'));
+  assert.ok(classified("기관 포장"));
+  assert.ok(!classified("주문분류:기관"));
+  assert.ok(!classified("주문분류:5"));
   assert.ok(orderRowSearch("주문행:U 예약행:U")({line_ref:"U"},item,null,[]));
   console.log("PASS order search separates original kit and reservation identities");
 }
@@ -136,6 +142,10 @@ import {saleOrderRows} from "../static/erp/stock.js";
   const rows=(change={},entryRows=[],moves=[move])=>saleOrderRows({...db,orders:[{...order,...change}],
     finance:{...db.finance,entries:entryRows},fulfilment:moves},"sale")[0];
   const ready=(...args)=>rows(...args).events[0]?.loadable;
+  const tagged=saleOrderRows({...db,orders:[{...order,order_category:3}],
+    orderCategories:{rows:[{code:3,name:"기관 전용",memo:"분류비고 비공개"}]}},"sale")[0];
+  assert.ok(tagged.search.includes("기관 전용"));
+  assert.ok(!tagged.search.includes("분류비고 비공개"));
   assert.equal(saleOrderRows(db,"sale").length,1);
   assert.equal(saleOrderRows(db,"purchase").length,0);
   assert.equal(saleOrderRows(db,"sale","wrong").length,0);

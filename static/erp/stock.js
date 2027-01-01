@@ -391,10 +391,15 @@ function parentSale(order,skuId,bills,linkCounts){
   return {bills,quantity,gross:bills.reduce((sum,e)=>sum+BigInt(e.gross),0n)};
 }
 
-export function saleOrderSearchFields({order,stock,sku,parent,imported,setSale,events}){
+export function orderCategoryNames(db){
+  return new Map((db.orderCategories?.rows||[]).map(row=>[row.code,row.name]));
+}
+
+export function saleOrderSearchFields({order,stock,sku,parent,imported,setSale,events,categoryName}){
   const billFields=e=>[e.reference,e.trade_date,e.memo];
   const fields=[order.line_ref,order.component_line,order.balju_order,stock.warehouse,
     sku.code,sku.name,sku.unit,parent?.code,parent?.name,order.ship_by,order.order_memo,...imported.flatMap(billFields)];
+  if(categoryName)fields.push(categoryName);
   if(setSale)fields.push(...setSale.bills.flatMap(billFields));
   for(const {move,bills} of events)fields.push(move.moved_on,...bills.flatMap(billFields));
   return fields;
@@ -466,7 +471,11 @@ export function saleOrderRows(db,partyId,skuId=""){
     item.events.push({move,status,bills,loadable,recoveryFree,recoveryDraft,recoveryPosted,recoveryIssue});
   }
   const result=[...items.values()];
-  for(const row of result)row.search=saleOrderSearchFields(row);
+  const names=orderCategoryNames(db);
+  for(const row of result){
+    row.categoryName=names.get(row.order.order_category);
+    row.search=saleOrderSearchFields(row);
+  }
   return result;
 }
 
@@ -713,13 +722,13 @@ export function transferRowSearch(query){
 }
 
 // A kit's original order line and the individual reservation rows are distinct.
-export function orderRowSearch(query,parties=[]){
+export function orderRowSearch(query,parties=[],names=new Map()){
   const partyCodes=new Map(parties.map(p=>[p.id,p.code]));
-  const match=stockRowMatcher(query,/^(거래처코드|품목코드|세트코드|주문번호|주문행|예약행|창고)[:：](.*)$/);
+  const match=stockRowMatcher(query,/^(거래처코드|품목코드|세트코드|주문번호|주문행|예약행|주문분류|창고)[:：](.*)$/);
   return (row,stock,parent,fields)=>{
-    const values={거래처코드:partyCodes.get(row.party_id),품목코드:stock?.code,세트코드:parent?.code,
+    const values={주문분류:names.get(row.order_category),거래처코드:partyCodes.get(row.party_id),품목코드:stock?.code,세트코드:parent?.code,
       주문번호:row.balju_order,주문행:row.component_line||row.line_ref,예약행:row.line_ref,창고:stock?.warehouse};
-    return match(values,[...fields,row.order_memo,stock?.warehouse,values.거래처코드]);
+    return match(values,[...fields,values.주문분류,row.order_memo,stock?.warehouse,values.거래처코드]);
   };
 }
 
