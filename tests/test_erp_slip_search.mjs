@@ -14480,6 +14480,10 @@ import {journalPrintCells,journalPrintCount,journalPartialNote,journalPrintForma
   assert.deepEqual(filtered({excludeNoProof:true,scope:"current"}),[]);
   assert.deepEqual(filtered({excludeNoProof:true,itemSides:["sale"]}),flagged.slice(0,2));
   const cashRow={...paid,no_proof:true,book_id:"book"};
+  const cashProofRows=[cashRow,{...cashRow,no_proof:false},{...cashRow,no_proof:null}];
+  const cashPrint=options=>journalReportRows(cashProofRows,skus,options,null,selection,true).map(row=>row.entry);
+  assert.deepEqual(cashPrint({cashProof:"exclude"}),cashProofRows.slice(1));
+  assert.deepEqual(cashPrint({cashProof:""}),cashProofRows);
   assert.equal(journalReportRows([cashRow],skus,{excludeNoProof:true},null,selection,true).length,1);
   assert.deepEqual(journalPrintFormat({layout:"single",detail:false,excludeNoProof:true,scope:"selected"}),
     {layout:"single",detail:false});

@@ -4086,11 +4086,11 @@ export function chargeCreditIssue(row,entries){
   return !!(row?.kind?.endsWith("_return")&&entries?.get(row.target_id)?.cost_type&&!ledgerReportCharge(row,entries));
 }
 
-export function journalReportRows(rows,products,{scope,order,kind,vouchers,itemSides,excludeNoProof},current,checked,cash=false,entries=null){
+export function journalReportRows(rows,products,{scope,order,kind,vouchers,itemSides,excludeNoProof,cashProof},current,checked,cash=false,entries=null){
   const output=[];
   for(const r of rows){
     if(r.state!=="posted"||cash&&!r.book_id)continue;
-    if(!cash&&!itemSides&&excludeNoProof&&r.no_proof===true)continue;
+    if((cash?cashProof==="exclude":!itemSides&&excludeNoProof)&&r.no_proof===true)continue;
     if(!cash&&vouchers&&!vouchers.includes(r.cash>0?"in":r.cash<0?"out":"transfer"))continue;
     if(scope==="selected"&&!checked.has(slipKey(r))||scope==="current"&&(!current||slipKey(current)!==slipKey(r)))continue;
     const line=journalRow(r),sku=products.get(r.sku_id);
@@ -4718,6 +4718,8 @@ export function journalPrint(db,rows,current,{cash=false,cashPeriod=null,cashSea
     ${cash?"":`<fieldset class="voucherFilter"><legend>장부 입출금 기준 · 입출금이 없으면 대체</legend>
       ${Object.entries(journalVoucherLabels).map(([key,label])=>`<label><input type="checkbox" name="voucher" value="${key}" checked>${label}</label>`).join("")}
       <label title="수기 입력에서 증빙없음을 선택한 전표만 제외합니다."><input name="excludeNoProof" type="checkbox">증빙없음 표시 제외</label></fieldset>`}
+    ${cash?`<label title="수기 전표에 표시한 증빙없음만 제외합니다. 증빙 발급 여부는 확인하지 않습니다.">증빙 구분<select name="cashProof">
+      <option value="">모든자료</option><option value="exclude">증빙없음 표시 제외</option></select></label>`:""}
     <label><input name="detail" type="checkbox" checked>세부내역</label>
     ${cash?"":'<label><input name="inlineDetail" type="checkbox">적요 및 거래내역 한줄 인쇄</label>'}
     ${cash?"":'<label>인쇄 방향<select name="orientation"><option value="">기본 설정</option><option value="portrait">A4 세로인쇄</option><option value="landscape">A4 가로인쇄</option></select></label>'}
@@ -4793,7 +4795,7 @@ export function journalPrint(db,rows,current,{cash=false,cashPeriod=null,cashSea
     }
     const voucherNote=(q.vouchers&&q.vouchers.length<Object.keys(journalVoucherLabels).length?
       " · "+(q.vouchers.map(v=>journalVoucherLabels[v]).join(" · ")||"전표 구분 미선택"):"")+
-      (q.vouchers&&q.excludeNoProof?" · 증빙없음 표시 제외":"");
+      ((cash?q.cashProof==="exclude":q.vouchers&&q.excludeNoProof)?" · 증빙없음 표시 제외":"");
     const {filtered,condition}=categories();
     const source=dateRange?cashPrintRows(filtered,start,end):filtered;
     const data=custom??journalReportRows(source,products,q,current,checked,cash,entries);
@@ -4812,7 +4814,7 @@ export function journalPrint(db,rows,current,{cash=false,cashPeriod=null,cashSea
     }
     let periodNote="";
     if(periodLabel){
-      const balance=dateRange&&!condition&&!q.kind&&(q.layout==="list"||simpleCash)&&data.length===source.length&&cashPeriod(start,end,source);
+      const balance=dateRange&&!q.cashProof&&!condition&&!q.kind&&(q.layout==="list"||simpleCash)&&data.length===source.length&&cashPeriod(start,end,source);
       if(!balance){
         periodLabel.querySelector("select").value="";
         periodLabel.remove();
@@ -4860,7 +4862,7 @@ export function journalPrint(db,rows,current,{cash=false,cashPeriod=null,cashSea
     print.disabled=!data.length;
     sheets.replaceChildren();
     if(!data.length){
-      const reason=cash&&condition?"출력 기간과 거래범주, 입출금 구분에 맞는 전표가 없습니다.":
+      const reason=cash&&(condition||q.cashProof)?"출력 기간·증빙 구분·거래범주·입출금 조건에 맞는 전표가 없습니다.":
         items&&!q.itemSides.length?"매입·반출 또는 매출·반입을 선택하세요.":
         q.vouchers&&!q.vouchers.length?"입금전표, 출금전표, 대체전표 중 하나 이상을 선택하세요.":
         q.scope==="selected"&&!selected?"선택된 전표가 없습니다.":
@@ -4905,7 +4907,7 @@ export function journalPrint(db,rows,current,{cash=false,cashPeriod=null,cashSea
         ${q.total?`<p class="printSum">${cash?"입금":"입고입금"} ${amountHTML(plus,true)}　${cash?"출금":"출고출금"} ${amountHTML(minus,true)}${cash?"　증감 "+amountHTML(plus-minus,true):credits?"　"+highlightWon(esc(credits)):""}</p>`:""}
         ${returnTotals(part)}
         ${periodNote}
-        <small>${cash?(condition?"거래범주 적용 · 조회분만 집계. ":cashSearch?"검색 조건 적용 · 조회분만 집계. ":"")+(q.kind==="out"?"출금만 집계. ":q.kind==="in"?"입금만 집계. ":"")+"잔액은 각 거래 직후의 장부 잔액입니다.":"거래와 결제를 함께 표시합니다. 통장 잔액과 구분하세요."}</small></section>`;
+        <small>${cash?(q.cashProof?"수기 증빙없음 표시만 제외 · 증빙 발급 여부는 확인하지 않습니다. ":condition?"거래범주 적용 · 조회분만 집계. ":cashSearch?"검색 조건 적용 · 조회분만 집계. ":"")+(q.kind==="out"?"출금만 집계. ":q.kind==="in"?"입금만 집계. ":"")+"잔액은 각 거래 직후의 장부 잔액입니다.":"거래와 결제를 함께 표시합니다. 통장 잔액과 구분하세요."}</small></section>`;
     }
     sheets.innerHTML=q.layout==="single"?data.map((r,i)=>sheet([r],i)).join(""):sheet(data);
   }
