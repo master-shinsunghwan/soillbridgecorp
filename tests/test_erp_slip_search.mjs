@@ -2787,6 +2787,11 @@ import {returnPostingIssue,quickHistoryItem,quickHistoryItemLabel,quickItemBreak
   const inspect=(entries=[line,head],catalog=products)=>quickItemBreakdown(head,{products:catalog,entries,books:[]});
   const html=inspect();
   assert.ok(html.includes("전표 전체 · 2행"));
+  assert.doesNotMatch(html,/data-current-notes/);
+  const annotated={...head,item_note:"<b>선택행",slip_note:"공통 메모"};
+  const notes=quickItemBreakdown(annotated,{products,entries:[{...line,item_note:"다른 품목"},annotated],books:[]});
+  assert.match(notes,/data-current-notes data-internal-note[\s\S]*공통 메모[\s\S]*&lt;b&gt;선택행/);
+  assert.doesNotMatch(notes,/다른 품목|<b>선택행|data-original-notes/);
   for(const text of ["8,947원","903원","9,850원","&lt;본사&gt;","&lt;i&gt;팬&lt;/i&gt;"])assert.ok(html.includes(text));
   assert.match(html,/aria-current="true"><span>X · 팬.*aria-current="false"><span>Y · 뚜껑/s);
   for(const change of [{voucher_line:1},{manual_group:"other"},{party_id:"q"},{voucher_count:3},

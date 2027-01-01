@@ -2575,14 +2575,18 @@ export function originalReturnHistory(records,balances,original){
 }
 
 export function originalNotes(row){
+  return slipNotesPanel(row,false);
+}
+
+function slipNotesPanel(row,current){
   if(!row)return "";
   const marks=internalMarks(row),memos=stockMemoSummary(row);
   if(!row.slip_note&&!row.item_note&&!marks&&!memos)return "";
   const line=row.voucher_ref&&row.manual_group&&row.sku_id&&validVoucherLine(row.voucher_line)&&returnStockSource(row)!=="연동"
     ?" · "+row.voucher_line+"행":"";
-  return `<details class="priceNote slipNote" data-original-notes data-internal-note>
-    <summary>원전표 참고사항${line} · 내부용</summary>
-    ${marks?`<div>원전표 표시　${marks}</div>`:""}
+  return `<details class="priceNote slipNote" ${current?"data-current-notes":"data-original-notes"} data-internal-note>
+    <summary>${current?"선택 전표":"원전표"} 참고사항${line} · 내부용</summary>
+    ${marks?`<div>${current?"선택 전표":"원전표"} 표시　${marks}</div>`:""}
     ${row.slip_note?`<div>전표 참고사항　<strong>${esc(row.slip_note)}</strong></div>`:""}
     ${row.item_note?`<div>품목 비고　<strong>${esc(row.item_note)}</strong></div>`:""}
     ${memos}
@@ -4703,7 +4707,7 @@ export function quickItemBreakdown(row,finance,positions=null,stockLabel=null){
       if(reserved)body+=amount("초안 배정",reserved);
     }
   }
-  const detail="<dl>"+body+"</dl>"+(linked?originalNotes(source):"");
+  const detail="<dl>"+body+"</dl>"+(linked?originalNotes(source):slipNotesPanel(row,true));
   // Only the original one-voucher input has a combined total. Separate
   // entries saved at the same time, receipts and returns stay on their line.
   if(linked||!row.voucher_ref)return detail;
