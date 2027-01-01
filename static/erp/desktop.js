@@ -2403,12 +2403,16 @@ export function historyPrintScope(found,shown,query,orderLabel){
   if(!(query.productHistory||query.pickerHistory)||!query.count)return heading;
   const limit=query.count==="custom"?query.limit:query.count;
   const {sales,purchases}=itemSlipTotals(shown);
-  const amounts=[];
-  if(sales.count)amounts.push("순매출 "+fmt(sales.gross)+"원");
-  if(purchases.count)amounts.push("순매입 "+fmt(purchases.gross)+"원");
+  const amounts=[],details=[];
+  for(const [label,group] of [["순매출",sales],["순매입",purchases]]){
+    if(!group.count)continue;
+    const units=Array.from(group.quantities,([unit,qty])=>fmt(qty)+" "+unit).join(" / ");
+    amounts.push(label+" "+fmt(group.gross)+"원");
+    details.push(label+" 수량 "+units+" · 공급가액 "+fmt(group.net)+"원 · 세액 "+fmt(group.tax)+"원");
+  }
   return (query.pickerHistory?"내부용 · ":"")+heading+" · 자료 수 "+(limit==="0"?"모두":fmt(Number(limit))+slipWindowUnit(found))+
     (shown.length<found.length?" · 최근 거래 기준":"")+
-    (amounts.length?"\n출력분 합계(세액 포함) · "+amounts.join(" · "):"");
+    (amounts.length?"\n출력분 합계(세액 포함) · "+amounts.join(" · ")+"\n"+details.join("\n"):"");
 }
 
 export function slipPrintConditions(query,orderLabel){

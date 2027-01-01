@@ -14556,9 +14556,17 @@ const summary=itemSlipTotals(items);
   const partial=historyPrintScope(items,[item,returned,purchase],q,"");
   assert.match(partial,/자료 수 1,234건/);
   assert.match(partial,/출력분 합계\(세액 포함\) · 순매출 8,800원 · 순매입 5,500원/);
+  assert.match(partial,/순매출 수량 8 개 · 공급가액 8,000원 · 세액 800원/);
+  assert.match(partial,/순매입 수량 5 박스 · 공급가액 5,000원 · 세액 500원/);
+  const rounded={...item,quantity:2,tax:588,gross:6510,kind:"purchase"};
+  const ret={...rounded,kind:"purchase_return",quantity:1,tax:294,gross:3255};
+  const subset=[rounded,ret,{...ret,factor:-1},ret,{...ret,state:"draft"}];
+  assert.match(historyPrintScope(subset,subset,q,""),/순매입 3,255원\n순매입 수량 1 개 · 공급가액 2,961원 · 세액 294원/);
+  assert.match(historyPrintScope(subset,[ret],q,""),/순매입 수량 -1 개 · 공급가액 -2,961원 · 세액 -294원/);
+  assert.match(historyPrintScope(items,[item,items[4]],q,""),/10 개 \/ 1 세트/);
   const reversal=historyPrintScope(items,[item,{...item,factor:-1}],{...q,count:"0"},"");
   assert.match(reversal,/자료 수 모두/);
-  assert.match(reversal,/순매출 0원/);
+  assert.match(reversal,/순매출 0원\n순매출 수량 0 개 · 공급가액 0원 · 세액 0원/);
   assert.doesNotMatch(reversal,/순매입/);
   assert.doesNotMatch(historyPrintScope(items,[item],{count:"1"},""),/출력분 합계/);
   const picker=historyPrintScope(items,[purchase],{pickerHistory:true,count:"1",voucherParty:{side:"purchase"},
