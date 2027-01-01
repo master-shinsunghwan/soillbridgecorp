@@ -17425,9 +17425,14 @@ function adjustmentSummary(count,delta){
 
 // Sum only the completed lines shown by the caller. A net change of zero
 // can still represent several independently adjusted products.
-export function manualResetSummary(lines,current,catalog,exempt){
+export function reviewedTradeRow(row,exempt,needsReview){
+  // Review copies must not count a prior automatic tax or overwrite the editor.
+  return needsReview?.(row)?{...row,tax:""}:previewTradeRow(row,exempt,true);
+}
+
+export function manualResetSummary(lines,current,catalog,exempt,needsReview){
   // Preview each line independently. Cancelling must leave the editor untouched.
-  const items=manualOrderRows(lines.map(line=>previewTradeRow(line,exempt,true)),catalog);
+  const items=manualOrderRows(lines.map(line=>reviewedTradeRow(line,exempt,needsReview)),catalog);
   const active=items[current];
   const complete=items.filter(item=>item.amount!=null&&item.tax!=null&&!manualLineIssue(item.line));
   const amount=complete.reduce((sum,item)=>sum+item.amount+item.tax,0n);
@@ -18706,10 +18711,10 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,{i
       catalog??=new Map(db.finance.products.map(p=>[p.id,p]));
       const snapshot=lines.slice();
       snapshot[current]=read();
-      title=manualResetSummary(snapshot,current,catalog,tradeExempt())+"\n";
+      title=manualResetSummary(snapshot,current,catalog,tradeExempt(),needsQuantityTax)+"\n";
     }else if(f.sku.value){
       catalog??=new Map(db.finance.products.map(p=>[p.id,p]));
-      const line=previewTradeRow(read(),tradeExempt(),true);
+      const line=reviewedTradeRow(read(),tradeExempt(),needsQuantityTax);
       const [item]=manualOrderRows([line],catalog,taxFreeItems);
       const gross=valid(line)?item.amount+item.tax:null;
       title=[item.code,item.name,manualActionDetail(item,gross,catalog,stockById,db.componentRecipes)]
@@ -18924,7 +18929,7 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,{i
     // F5 and arrows move list focus without changing the line being edited.
     const focusedOrderLine=list.querySelector(".manualLine:focus-within button[data-line]");
     const selected=focusedOrderLine?Number(focusedOrderLine.dataset.line):current;
-    showManualOrder(items,selected,caption,f.slipNote?.value.trim(),single.checked,valid,f.kind.value,catalog,stockById,order=>{
+    showManualOrder(items,selected,caption,f.slipNote?.value.trim(),single.checked,row=>valid(row)&&!needsQuantityTax(row),f.kind.value,catalog,stockById,order=>{
       if(!form.isConnected||!sort.isConnected||save.disabled)return;
       const active=order.indexOf(current);
       if(active<0||order.length!==lines.length)return;
@@ -19114,7 +19119,7 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,{i
       const label=product?esc(product.code+" · "+product.name):"품목 선택";
       const unit=product?.unit?`<span data-line-unit> (${esc(product.unit)})</span>`:"";
       const roundingIssue=tradeRoundingIssue(row,tradeExempt());
-      const ready=!roundingIssue&&!manualLineIssue(row);
+      const ready=!roundingIssue&&!manualLineIssue(row)&&!needsQuantityTax(lines[i]);
       const amount=ready?BigInt(row.qty)*BigInt(row.price):0n;
       if(ready){
         supply+=amount;
@@ -19301,14 +19306,20 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,{i
   }
   const reviewRows=withReferences=>{
     const exempt=tradeExempt();
-    if(lines.length===1)return [previewTradeRow(read(),exempt,true)];
-    if(!withReferences)return lines.map(row=>previewTradeRow(row,exempt,true));
+    if(lines.length===1)return [reviewedTradeRow(read(),exempt,needsQuantityTax)];
+    if(!withReferences)return lines.map(row=>reviewedTradeRow(row,exempt,needsQuantityTax));
     return lines.map(row=>({
-      ...previewTradeRow(row,exempt,true),taxFree:exempt?.has(row.sku),
-      adjustment:manualLineAdjustment(row,f.party.value,f.kind.value,exempt)
+      ...reviewedTradeRow(row,exempt,needsQuantityTax),taxFree:exempt?.has(row.sku),
+      adjustment:needsQuantityTax(row)?null:manualLineAdjustment(row,f.party.value,f.kind.value,exempt)
     }));
   };
-  const dueIssue=(rows=dueRows())=>dueEntryIssue(rows,f.date,f.party,tradeExempt());
+  const dueIssue=(rows=dueRows())=>{
+    const issue=dueEntryIssue(rows,f.date,f.party,tradeExempt());
+    if(issue)return issue;
+    const raw=lines.length===1?[read()]:lines;
+    const index=raw.findIndex(needsQuantityTax);
+    return index<0?null:{index,field:"tax",message:(index+1)+"번째 품목 · "+staleMessage(raw[index])+"을 확인하세요."};
+  };
   const draftTermsCheck=(data,stock,totalDeal)=>prepareDraftTermsCheck(opening,data,terms.current,{lines,current,stock,totalDeal});
   return {update,review,collect,draftTermsCheck,edit,replaceStock,showChecks,canLeaveManualLine,appendFromShortcut,currentIndex:()=>current,dueRows,reviewRows,dueIssue,deferTaxReview,lookupContext};
 }
