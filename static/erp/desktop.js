@@ -5085,7 +5085,8 @@ function openDateSearch(v,counts,selectedDate,message,formatCount,empty,apply){
     <div class="pickerFields">
       <label>시작일<input name="start" type="date"></label><label>종료일<input name="end" type="date"></label>
     </div>
-    <div class="buttons"><button type="button" data-period="today">오늘</button><button type="button" data-period="last">지난달</button>
+    <div class="buttons"><button type="button" data-period="yesterday">어제</button><button type="button" data-period="today">오늘</button>
+      <button type="button" data-period="tomorrow">내일</button><button type="button" data-period="last">지난달</button>
       <button type="button" data-period="month">이번 달</button><button type="button" data-period="all">전체 기간</button></div>
     <p role="status">${esc(message)}</p>
     <div class="pickerList"></div>
@@ -5161,6 +5162,12 @@ function openDateSearch(v,counts,selectedDate,message,formatCount,empty,apply){
     const {period,date,close}=button.dataset;
     if(close!==undefined)return modal.close();
     if(date)return choose(date,date,"1");
+    if(period==="yesterday"||period==="tomorrow"){
+      const d=new Date(today+"T00:00:00Z");
+      d.setUTCDate(d.getUTCDate()+(period==="yesterday"?-1:1));
+      const day=d.toISOString().slice(0,10);
+      return choose(day,day,"1");
+    }
     if(period==="today")return choose(today,today,"0");
     if(period==="all")return choose("","","2");
     if(period==="month")return choose(today.slice(0,8)+"01",today,"2");

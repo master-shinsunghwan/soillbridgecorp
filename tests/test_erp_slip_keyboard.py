@@ -425,6 +425,13 @@ class SlipKeyboardTests(unittest.TestCase):
         end.fill("2026-12-24")
         popup.locator("[type=submit]").click()
         expect(page.locator("#dayPick")).to_be_focused()
+        page.evaluate("window.savedNow=Date.now; Date.now=()=>Date.parse('2026-12-31T15:00:00Z')")
+        for preset, expected in (("yesterday", "2026-12-31"), ("tomorrow", "2027-01-02"), ("today", "2027-01-01")):
+            page.locator("#dayPick").click()
+            popup.locator(f'[data-period="{preset}"]').click()
+            expect(page.locator("#dayFrom")).to_have_value(expected)
+            expect(page.locator("#dayTo")).to_have_value(expected)
+        page.evaluate("Date.now=window.savedNow; delete window.savedNow")
         for width, selector in ((1280, "tr.selected"), (320, ".cards .active")):
             page.set_viewport_size({"width": width, "height": 700})
             page.evaluate("pickLedgerDate()")
