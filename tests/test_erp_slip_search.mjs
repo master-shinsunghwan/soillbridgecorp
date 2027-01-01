@@ -3858,6 +3858,17 @@ import {quickQuantityEdit,canUndoQuickQuantity,quickQuantityAmounts,staleQuantit
   assert.ok(staleQuantityTax(repriced,true));
   assert.equal(staleQuantityTax({...repriced,tax:"306"},true),false);
   assert.equal(staleQuantityTax({...repriced,taxBasis:{...basis,calcMode:undefined}},true),false);
+  for(const kind of ["sale","purchase"]){
+    for(const row of [{...fields,taxBasis:basis},repriced]){
+      assert.ok(pendingProductTax(row,kind,""));
+      assert.equal(pendingProductTax(row,kind,"shipping"),false);
+      assert.equal(pendingProductTax(row,kind+"_return",""),false);
+      assert.equal(pendingProductTax({...row,taxBasis:null},kind,""),false);
+      assert.equal(pendingProductTax({...row,tax:"588"},kind,""),false);
+      assert.equal(reviewedTradeRow(row,new Set(),r=>pendingProductTax(r,kind,"")).tax,"");
+    }
+  }
+  console.log("PASS all purchase and sale entry paths exclude stale calculated tax from totals");
   console.log("PASS quick save identifies stale calculated quantity taxes without reinterpreting entered taxes");
 }
 {
@@ -14491,7 +14502,7 @@ assert.equal(copyBlockReason(posted,false),"");
   assert.match(check({},{permissions:["erp_finance_view"]}),/권한/);
   console.log("PASS direct and favorite copies validate the current actor, source, linked order and exact party before copying");
 }
-import {ledgerServerDay,copyServerDay,copyDateError} from "../static/erp/ledger.js";
+import {pendingProductTax,ledgerServerDay,copyServerDay,copyDateError} from "../static/erp/ledger.js";
 assert.deepEqual(quickHistoryMonth("2028-02-01",ledgerServerDay("2028-02-28T15:00:00Z")),{from:"2028-02-01",to:"2028-02-29"});
 console.log("PASS quick history caps month at Korean snapshot day");
 {

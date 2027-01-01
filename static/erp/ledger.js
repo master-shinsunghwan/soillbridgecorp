@@ -10434,6 +10434,11 @@ export function staleQuantityTax(row,includePrice=false){
     (basis.qty!==row.qty||includePrice&&basis.price!==row.price)&&changedTaxBasis(row);
 }
 
+// The percentage calculation belongs to the quantity and price, regardless of which keys opened the editor.
+export function pendingProductTax(row,kind,costType){
+  return !costType&&trades.includes(kind)&&staleQuantityTax(row,true);
+}
+
 export function manualTaxReminder(row,db,currentScope=null){
   if(!changedTaxBasis(row))return "";
   const b=row.taxBasis;
@@ -19169,8 +19174,8 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,{i
     optionalShortcut(close,"Alt+X","확인 후 닫기"):null;
   // The split option is hidden for one item and can retain an earlier unchecked state.
   const oneVoucher=()=>lines.length===1||single.checked;
-  const needsQuantityTax=row=>itemKeys&&!f.costType.value&&trades.includes(f.kind.value)&&
-    staleQuantityTax(row,combined);
+  const needsQuantityTax=row=>pendingProductTax(row,f.kind.value,f.costType.value);
+
   const staleMessage=staleTaxLabel;
   const focusTaxReview=()=>(terms.reviewTax&&!terms.reviewTax.hidden?terms.reviewTax:f.tax).focus();
   function reviewItems(){
@@ -19603,7 +19608,7 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,{i
   function collect(data){
     if(!review())return false;
     const checked=lines.length===1?[read()]:lines;
-    const index=itemKeys?checked.findIndex(needsQuantityTax):-1;
+    const index=checked.findIndex(needsQuantityTax);
     if(index>=0){
       if(index!==current)edit(index);
       reviewError=(index+1)+"번째 품목 · "+staleMessage(checked[index])+"입니다. 세액을 다시 계산하거나 확인 후 ‘현재 세액 유지’를 선택하세요.";
