@@ -18211,6 +18211,28 @@ function showVoucherHistory(db,partyId,side,product,{fromLedger=false,fromShipme
 }
 
 // Display the first item in the current voucher order. Never replace the entered memos.
+function quickReceiptPreview(items,day,gross){
+  // Restrict the receipt to sales figures. Never copy the internal review markup.
+  let tax=0n;
+  const lines=items.map(({name,code,unit,qty,price,amount,tax:vat})=>{
+    tax+=vat;
+    return `<li><strong>${esc(name||code)}</strong>
+      <div>${money(qty)}${esc(unit||"")} × ${amountHTML(price,true)}
+      <b>${amountHTML(amount+vat,true)}</b></div></li>`;
+  }).join("");
+  return `<details data-receipt-review data-internal-note>
+    <summary>간이영수증 미리보기</summary>
+    <section aria-label="영수증 검산">
+      <strong>내부 검토용 · 미발행</strong>
+      <div>거래일 ${esc(day)} · 품목 합계는 세액 포함</div>
+      <ol>${lines}</ol>
+      <div>공급가액 ${amountHTML(gross-tax,true)}</div>
+      <div>부가세 ${amountHTML(tax,true)}</div>
+      <div><strong>합계 ${amountHTML(gross,true)}</strong></div>
+    </section>
+  </details>`;
+}
+
 export function quickVoucherSummary(items,cash=false){
   if(!items.length)return "";
   const first=items[0].name?.trim()||items[0].code?.trim()||"품목 확인 필요";
@@ -18446,6 +18468,7 @@ function previewManualLines(items,heading,caption,conflict,form,categories,catal
     </div>`:""}
     <div class="pickerList">${rows}</div>
     ${ready?quickVoucherSummary(items,cash):""}
+    ${ready&&kind==="sale"&&taxReview&&!pendingLines.length&&!check?.target?quickReceiptPreview(items,date.value,totals.gross):""}
     <p data-preview-totals>${complete===items.length?complete+"건":items.length+"건 중 입력 완료 "+complete+"건만 합산"} · ${totals.html}</p>
     ${taxReview?`<div data-tax-summary data-internal-note>
       ${complete===items.length?"품목별 세액 합계":complete+"건만 검산 · 입력 중인 품목 제외"}
