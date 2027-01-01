@@ -18214,10 +18214,12 @@ function showVoucherHistory(db,partyId,side,product,{fromLedger=false,fromShipme
 function quickReceiptPreview(items,day,gross){
   // Restrict the receipt to sales figures. Never copy the internal review markup.
   let tax=0n;
-  const lines=items.map(({name,code,unit,qty,price,amount,tax:vat})=>{
+  const lines=items.map(({name,code,spec,unit,qty,price,amount,tax:vat,taxFree})=>{
     tax+=vat;
-    return `<li><strong>${esc(name||code)}</strong>
+    return `<li><strong>${esc(name||code)}</strong>${name&&code?" · "+esc(code):""}
+      ${spec?"<br>"+manualSpecLabel(spec):""}
       <div>${money(qty)}${esc(unit||"")} × ${amountHTML(price,true)}
+      <span>${taxFree?"면세":"세액 "+amountHTML(vat,true)}</span>
       <b>${amountHTML(amount+vat,true)}</b></div></li>`;
   }).join("");
   return `<details data-receipt-review data-internal-note>
