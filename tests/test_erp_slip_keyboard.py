@@ -253,6 +253,18 @@ class SlipKeyboardTests(unittest.TestCase):
             limit.press("Tab")
             expect(rows).to_have_count(11)
             expect(references).to_have_text(recent[::-1] + ["ORDER-10"])
+            page.evaluate("() => { window.printCount=0; window.print=()=>window.printCount++; }")
+            shortcut = """field => !field.dispatchEvent(new KeyboardEvent("keydown", {
+                code:"KeyP",ctrlKey:true,bubbles:true,cancelable:true
+            }))"""
+            self.assertTrue(limit.evaluate(shortcut))
+            self.assertEqual(page.evaluate("window.printCount"), 1)
+            limit.fill("2")
+            expect(rows).to_have_count(0)
+            self.assertTrue(limit.evaluate(shortcut))
+            self.assertEqual(page.evaluate("window.printCount"), 1)
+            page.evaluate("delete window.print")
+            limit.fill("11")
             count.select_option("100")
             page.keyboard.press("Escape")
             expect(page.locator("#slipSearch")).to_have_count(0)

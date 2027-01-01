@@ -3395,6 +3395,15 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
   },0);
   modal.querySelector("[data-close]").onclick=()=>modal.close();
   print.onclick=()=>{if(!shown.length&&!stats.hidden)stats.open=true;window.print();};
+  if(itemHistory){
+    if(!print.hidden)print.setAttribute("aria-keyshortcuts","Control+P Meta+P");
+    modal.addEventListener("keydown",e=>{
+      if(e.defaultPrevented||!(e.ctrlKey||e.metaKey)||e.altKey||e.shiftKey||e.code!=="KeyP")return;
+      e.preventDefault();
+      if(e.repeat||e.isComposing||e.keyCode===229||print.hidden||!checkPeriod()||print.disabled)return;
+      print.click();
+    });
+  }
   function openSelected(alternate){
     if(pickerItem)return;
     const hit=out.querySelector("[data-hit][aria-selected=true]");
