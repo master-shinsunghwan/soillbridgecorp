@@ -1297,7 +1297,7 @@ import {tradeBasisDetails,tradeBasisNotice} from "../static/erp/ledger.js";
   console.log("PASS F8 prior price keeps its original identity and only reviews returns for that verified line");
 }
 import {linkedTradeButton,linkedTradeRows,dispatchEvidence,bookingAdjustment,tradeRoundingDifference} from "../static/erp/ledger.js";
-import {dispatchDates,dispatchProduct} from "../static/erp/booking.js";
+import {dispatchDates,dispatchProduct,dispatchPostingDates} from "../static/erp/booking.js";
 import {audit as auditRoundedSale} from "../static/erp/balju.js";
 
 {
@@ -1310,6 +1310,15 @@ import {audit as auditRoundedSale} from "../static/erp/balju.js";
   assert.deepEqual(dispatchDates([],"2026-12-28",midnight),{
     value:"2026-12-28",dates:["2026-12-30","2026-12-28"]});
   console.log("PASS shipment review defaults to today in Korea and retains explicit filters across previews");
+}
+
+{
+  const first={date:"2026-12-31"},later={date:"2027-01-02"};
+  assert.equal(dispatchPostingDates(first,first,false),"매입·매출 2026-12-31");
+  assert.equal(dispatchPostingDates(first,later,false),"매입 2026-12-31 · 매출 2027-01-02");
+  assert.equal(dispatchPostingDates(first,later,true),"매출 2027-01-02");
+  assert.equal(dispatchPostingDates(first,{shipped:first.date},true),"매출 미확인");
+  console.log("PASS shipment review keeps original shipment and per-side posting dates separate");
 }
 
 // Round dispatch gross after quantity, keeping the reviewed price separate.

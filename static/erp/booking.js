@@ -36,6 +36,13 @@ export function dispatchDates(rows,selected,now=Date.now()){
   return {value,dates:[...dates].sort().reverse()};
 }
 
+// Freight uses the first order line on each billed side, even in a combined parcel.
+export function dispatchPostingDates(buy,sell,saleOnly){
+  const sale="매출 "+(sell.date||"미확인");
+  if(saleOnly)return sale;
+  return buy.date&&buy.date===sell.date?"매입·매출 "+buy.date:"매입 "+(buy.date||"미확인")+" · "+sale;
+}
+
 // Rechecking the same files retains the filters but discards edits and
 // confirmations of combined parcels. A new dialog gets a new scope.
 function dailyReview(db,rows,groups,host,chosen,canWrite,update,scope){
@@ -113,6 +120,9 @@ function dailyReview(db,rows,groups,host,chosen,canWrite,update,scope){
       }
       if(approve&&!approve.checked)issue=["합포 확인 대기",issue].filter(Boolean).join(" · ");
       const freight=BigInt(charge??0);
+      const key=g.lines[0];
+      card.freightDay.textContent=freight>0n&&choice.value?
+        "택배비 전표일 · "+dispatchPostingDates(rows[key],rows[key+1],own):"";
       const summary=(own?"소일브릿지 택배비":"매입·매출 동일 택배비")+" "+won(charge)+
         (issue?"":" · "+(g.saleOnly?"":"매입 합계 "+won(cost+(own?0n:freight))+" · ")+"매출 합계 "+won(goods+freight));
       result.textContent=issue?issue+" · "+summary:summary;
@@ -146,7 +156,7 @@ function dailyReview(db,rows,groups,host,chosen,canWrite,update,scope){
     include.hidden=!canWrite||!!g.issues.length;
     include.setAttribute("aria-label",s.order+" 검토 대상");
     cell(head,"b","매출 "+(s.name||"미확인")+" · "+s.order);
-    cell(head,"small",(g.own?"소일브릿지 단독 · ":"")+(g.saleOnly?"매출 전용":"매입 "+(p.name||"미확인"))+" · "+(s.shipped||"미출고"));
+    cell(head,"small",(g.own?"소일브릿지 단독 · ":"")+(g.saleOnly?"매출 전용":"매입 "+(p.name||"미확인"))+" · 원본 출고일 "+(s.shipped||"미출고"));
     if(g.issues.length){
       const reasons=new Set(g.lines.flatMap(i=>[...rows[i].reasons,...rows[i+1].reasons]));
       cell(box,"div",[...g.issues,...reasons].join(" · ")).className="check";
@@ -165,10 +175,12 @@ function dailyReview(db,rows,groups,host,chosen,canWrite,update,scope){
     const mixed=g.lineFees.some(n=>n!==g.lineFees[0]);
     cell(freight,"small",mixed?"품목별 운임이 다릅니다. 합포 운임을 확인하세요.":
       g.fee==null?"제품 운임 미확인":"제품별 기준 "+won(g.fee));
+    card.freightDay=cell(freight,"small","");
     for(const [position,i] of g.lines.entries()){
       const b=rows[i],r=rows[i+1];
       const item=cell(box,"div","");
       cell(item,"b",r.code+" · "+r.product+" · "+r.uid);
+      cell(item,"small","상품 전표일 · "+dispatchPostingDates(b,r,g.saleOnly));
       if(g.combined)cell(item,"small",g.blocked[position]?"개별배송 불가":
         "개별 운임 "+(g.lineFees[position]==null?"미확인":won(g.lineFees[position])));
       const fields=cell(item,"div","");
