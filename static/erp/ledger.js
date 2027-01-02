@@ -5615,6 +5615,17 @@ export function quickRevisionCatalog(db,row){
   return ref.label+" · 표준수량 "+money(ref.qty)+(ref.unit||"")+" · 등록 단가 "+money(ref.price)+"원";
 }
 
+export function quickPriceReview(snapshot,row,date){
+  const basis=latestPrice(snapshot.finance.entries,{...row,trade_date:date});
+  const returns=basis?draftReturnReview(snapshot.finance,snapshot).priceRoom(basis):"";
+  return {basis,returns};
+}
+
+export function quickPriceChanged(before,after){
+  return before.returns!==after.returns||["id","reference","price","trade_date"].some(
+    field=>before.basis?.[field]!==after.basis?.[field]);
+}
+
 function editQuickDraft(db,api,row,done,column){
   const field=quickRevisionField(row,db.actor,column);
   if(!field||$("quickRevision"))return;
@@ -5730,17 +5741,25 @@ function editQuickDraft(db,api,row,done,column){
   let retainedTax=editableTax&&taxBasis();
   const history=form.querySelector("[data-revision-price-history]");
   const pricesByDay=new Map();
+  let priceSnapshot=db;
+  function priceFor(date){
+    if(!pricesByDay.has(date))pricesByDay.set(date,quickPriceReview(priceSnapshot,row,date));
+    return pricesByDay.get(date);
+  }
+  function refreshPrices(fresh){
+    priceSnapshot=fresh;
+    pricesByDay.clear();
+  }
   function comparePrice(result){
     if(!history)return;
     const date=result.data?.date||(result.unchanged?row.trade_date:"");
     history.hidden=!date;
     if(!date){history.replaceChildren();return;}
-    // Use the same snapshot as the draft, without re-pricing its saved terms.
-    if(!pricesByDay.has(date))pricesByDay.set(date,latestPrice(db.finance.entries,{...row,trade_date:date}));
-    const previous=pricesByDay.get(date);
+    const {basis,returns}=priceFor(date);
     history.innerHTML="최근단가 · 동일 거래처 · "+esc(date)+"까지　"+
-      previousPriceHTML(previous,result.data?.price??row.price)+
-      "<br><small>"+esc(db.asOf.slice(0,16).replace("T"," "))+" 조회 기준 · 참고용</small>";
+      previousPriceHTML(basis,result.data?.price??row.price)+
+      (returns?"<br>"+esc(returns):"")+
+      "<br><small>"+esc(priceSnapshot.asOf.slice(0,16).replace("T"," "))+" 조회 기준 · 참고용</small>";
   }
   function review(){
     const values=Object.fromEntries(new FormData(form));
@@ -5789,6 +5808,7 @@ function editQuickDraft(db,api,row,done,column){
       if(!checkError&&proposed())checkError=quickRevisionBookError(books,fresh.finance.books,proposed(),false);
       if(!checkError){
         proofError=quickRevisionProofError(fresh,row);
+        if(trade)refreshPrices(fresh);
         books=fresh.finance.books;
         asOf=fresh.asOf;
       }
@@ -5862,6 +5882,12 @@ function editQuickDraft(db,api,row,done,column){
           const changed=quickRevisionError(db,fresh,row)||
             (data.previousQuickBook&&quickRevisionBookError(books,fresh.finance.books,data.paymentPlan));
           if(changed)throw new Error(changed);
+          const previous=priceFor(data.date);
+          refreshPrices(fresh);
+          if(quickPriceChanged(previous,priceFor(data.date))){
+            comparePrice({data});
+            throw new Error("최근단가 근거가 변경되었습니다. 입력값은 유지했습니다. 최근 거래와 반품 내역을 확인한 후 다시 저장하세요.");
+          }
         }
       }
       if(selectedMemo){

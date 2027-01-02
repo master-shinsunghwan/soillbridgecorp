@@ -695,6 +695,23 @@ import {draftReturnReview,saleLookupAvailable,parentSaleBalance,linkedLedgerRetu
     {party_id:"B"},{sku_id:"P"},{target_id:"other"},{kind:"purchase_return"}].map((edit,i)=>({...ret,id:"e"+i,...edit}))];
   const lookup=linkedLedgerReturns(entries);
   const review=rows=>draftReturnReview({entries:rows,products:[{id:sale.sku_id,unit:"개"}]});
+  {
+    const basis={...sale,reference:"원본",price:1000,trade_date:"2024-02-19",price_order:1};
+    const later={...basis,id:"s2",trade_date:"2024-02-27",price_order:2};
+    const compare=(entries,date="2024-02-23")=>quickPriceReview(
+      {finance:{entries,products:[{id:"SKU",unit:"개"}]}},sale,date);
+    const first=compare([basis]);
+    assert.equal(first.basis,basis);
+    assert.equal(quickPriceChanged(first,compare([basis,later,{...later,id:"z",party_id:"Z",trade_date:basis.trade_date}])),false);
+    assert.equal(quickPriceChanged(first,compare([basis,later],later.trade_date)),true);
+    assert.equal(quickPriceChanged(first,compare([{...basis,id:"new"}])),true);
+    assert.equal(quickPriceChanged(first,compare([{...basis,reversal_id:"void"}])),true);
+    assert.equal(quickPriceChanged(first,compare([basis,{...ret,reversal_id:"void"}])),false);
+    const active=compare([basis,ret,pending]);
+    assert.match(active.returns,/반입 확정 2 − 초안 1 = 장부상 반입 가능 7개/);
+    assert.equal(quickPriceChanged(active,compare([basis,ret,{...pending,state:"posted"}])),true);
+    console.log("PASS quick revision price compares only the reviewed date, source and active returns");
+  }
   const current=review(entries);
   assert.match(current.linked(sale),/반입 확정 2 − 초안 1 = 장부상 반입 가능 7개 · 재고 수불과 별도/);
   assert.equal(current.linked({...sale,id:"other"}),"");
@@ -5765,7 +5782,7 @@ import {returnBalanceText,returnRemainderText,originalReturns,originalReturnHist
   assert.equal(returnBalanceText(original,{...used,quantity:5}), "");
 }
 
-import {historyLineContext,historyCopySource,quickVersionComparison} from "../static/erp/ledger.js";
+import {historyLineContext,historyCopySource,quickVersionComparison,quickPriceReview,quickPriceChanged} from "../static/erp/ledger.js";
 {
   const row={serial:12,date:"2026-02-12",status:"수정 대체",current:true,gross:"3260",qty:"1",price:"2961",tax:"299"};
   const next={...row,serial:13,current:false,date:"2026-02-11",status:"초안",gross:"3300",price:"3000",tax:"300"};
