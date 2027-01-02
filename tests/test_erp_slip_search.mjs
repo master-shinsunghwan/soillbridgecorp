@@ -1,6 +1,14 @@
 import {componentNeeds,movementScope,movementPrintRows,movementFields,movementField,movementSortFields,movementSort,movementMeasure} from "../static/erp/stock.js";
 import assert from "node:assert/strict";
-import {slipOpeningStocks,slipOpeningLines} from "../static/erp/desktop.js";
+import {restoreSlipProduct,slipOpeningStocks,slipOpeningLines} from "../static/erp/desktop.js";
+{
+  const a={id:"a",code:"PAN"},b={id:"b",code:"PAN"};
+  assert.equal(restoreSlipProduct([b,a],"a","PAN"),a);
+  for(const rows of [[b],[b,{...a,code:"NEW"}],[a,a],[]]){
+    assert.equal(restoreSlipProduct(rows,"a","PAN"),null);
+  }
+  assert.equal(restoreSlipProduct([a],"a",undefined),null);
+}
 {
   const permissions=["erp_view","erp_finance_view"];
   const item={id:"p",code:"PAN",name:"팬",unit:"개"};

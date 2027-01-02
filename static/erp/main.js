@@ -216,9 +216,10 @@ function openSlipLookup(resume=null){
       offerLookupReturn();
     }
     },product?.code||"",null,party?{side,party}:null,view(),null,origin,api,resume);
-  if(restored===false&&origin==="products"){
+  if(restored===false){
     $("notice").classList.remove("success");
-    $("notice").textContent="기존 품목 거래내역 검색 조건을 복원할 수 없습니다. 다시 조회하세요.";
+    $("notice").textContent=origin==="products"?"기존 품목 거래내역 검색 조건을 복원할 수 없습니다. 다시 조회하세요.":
+      "선택한 품목을 확인할 수 없습니다. 전표 검색에서 품목을 다시 선택하세요.";
   }
 }
 function offerLookupReturn(){

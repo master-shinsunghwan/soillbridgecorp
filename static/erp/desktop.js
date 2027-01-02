@@ -2717,6 +2717,11 @@ function openingReference(db,api,stocks,showOpeningPrice){
   return panel;
 }
 
+export function restoreSlipProduct(products,id,code){
+  const matches=products.filter(product=>product.id===id);
+  return matches.length===1&&code&&matches[0].code===code?matches[0]:null;
+}
+
 export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerItem=null,origin="",api=null,ledgerResume=null){
   const printPicker=pickerItem&&view.fromPrint&&document.querySelector("#productPreview.choosingItems[open]:modal");
   const priceBasis=printPicker&&view.priceBasis;
@@ -3495,7 +3500,7 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
       resume.skuId=r.sku_id;
       resume.byBook=!!modal.querySelector("[data-book-summary][open]");
     }
-    if(ledgerJump)Object.assign(resume,{mode,sort:displayOrders.get(mode),sku:pickedProduct?.id});
+    if(ledgerJump)Object.assign(resume,{mode,sort:displayOrders.get(mode),sku:fields.code.disabled?undefined:pickedProduct?.id});
     pick(r,alternate?otherTab:undefined,resume);
   }
   selectSlip.onclick=()=>openSelected(false);
@@ -3575,7 +3580,13 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
     }
     setMode(resume?.mode??mode);
     if(resume?.sort)displayOrders.set(mode,resume.sort);
-    if(resume?.sku)pickedProduct=db.finance.products.find(p=>p.id===resume.sku&&p.code===resume.query.code);
+    if(resume?.sku!=null){
+      pickedProduct=restoreSlipProduct(db.finance.products,resume.sku,resume.query.code);
+      if(!pickedProduct){
+        modal.remove();
+        return false;
+      }
+    }
   }
   let resumedMatches;
   if(resume){
