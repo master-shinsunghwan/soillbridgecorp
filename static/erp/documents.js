@@ -148,6 +148,32 @@ export function revisionBlock(previous,doc,reason){
   return reason.trim()?"":"내부 정정 사유를 입력하세요.";
 }
 
+// Archived statements have display fields, not order-line IDs. Only compare
+// unambiguous printed lines, never infer a match from position or price.
+function changedSalesValues(old,doc){
+  if(doc.kind!=="sales"||old.kind!=="sales"||!old.party||old.party!==doc.party||
+      !Array.isArray(old.lines)||!Array.isArray(doc.lines))return "";
+  function index(lines){
+    const rows=new Map();
+    for(const line of lines){
+      const fields=[line.day,line.ref,line.label,line.item];
+      if(!fields.every(v=>typeof v==="string"&&v.trim()))continue;
+      const key=JSON.stringify(fields);
+      rows.set(key,rows.has(key)?null:line);
+    }
+    return rows;
+  }
+  const current=index(doc.lines);
+  let qty=0,price=0;
+  for(const [key,before] of index(old.lines)){
+    const after=current.get(key);
+    if(!before||!after)continue;
+    if(Number.isSafeInteger(before.qty)&&Number.isSafeInteger(after.qty)&&before.qty!==after.qty)qty++;
+    if(Number.isSafeInteger(before.price)&&Number.isSafeInteger(after.price)&&before.price!==after.price)price++;
+  }
+  return (qty?" · 수량 변경 "+qty+"행":"")+(price?" · 단가 변경 "+price+"행":"");
+}
+
 function changedSalesLines(old,doc){
   if(doc.kind!=="sales"||!old.lines||!doc.lines)return "";
   const counts=lines=>{
@@ -183,7 +209,7 @@ export function revisionSummary(previous,doc){
     }
   }
   const detail=old.stamp===doc.stamp?(note?"표시 문구만 변경":"동일한 내용"):
-    "내역 변경 · "+total+changedSalesLines(old,doc)+(note?" · 표시 문구 변경":"");
+    "내역 변경 · "+total+changedSalesLines(old,doc)+changedSalesValues(old,doc)+(note?" · 표시 문구 변경":"");
   return previous.revision+"차 대비 "+detail;
 }
 

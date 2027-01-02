@@ -8503,6 +8503,19 @@ import {statementEmailCheck,revisionSummary,revisionBlock} from "../static/erp/d
   assert.match(revisionSummary(archived,{...corrected,total:"9007199254739893",tax:"1800"}),/합계 -1,100원 · 공급가액 -1,000원 · 세액 -100원/);
   assert.match(revisionSummary(archived,{...corrected,tax:"1903"}),/공급가액 -3원 · 세액 \+3원/);
   assert.doesNotMatch(revisionSummary(archived,{...corrected,kind:"notice"}),/공급가액|세액/);
+  {
+    const line={day:"2026-12-23",ref:"S1",item:"팬 (개)",label:"매출",qty:2,price:5000};
+    const replacement={...line,qty:1,price:10000},credit={...line,label:"반품",qty:-1};
+    const v={kind:"sales",stamp:"1",party:"P",lines:[line,credit],total:"5500",tax:"500"};
+    const diff=(lines,patch={})=>revisionSummary({document:v,revision:1},{...v,lines,stamp:"2",...patch});
+    assert.match(diff([credit,replacement]),/합계 동일 · 수량 변경 1행 · 단가 변경 1행/);
+    assert.match(diff([{...credit,qty:-2},line]),/수량 변경 1행$/);
+    for(const lines of [[credit,line],[replacement,replacement,credit],[{...replacement,item:"팬 (세트)"}],
+        [{...replacement,ref:"S2"}],[{...replacement,day:"2026-12-24"}],[{...replacement,label:"매출 취소"}]])
+      assert.doesNotMatch(diff(lines),/수량 변경|단가 변경/);
+    assert.doesNotMatch(diff([replacement],{party:"Q"}),/수량 변경|단가 변경/);
+    console.log("PASS archived statement quantity and price comparison uses unique printed lines only");
+  }
   const overdue={revision:1,document:{kind:"notice",stamp:"a",total:"9783",late:"3263",lines:[{},{}]}};
   const after={kind:"notice",stamp:"b",total:"6520",late:"0",lines:[{}]};
   assert.equal(revisionSummary(overdue,after),"1차 대비 내역 변경 · 합계 -3,263원 · 기한 경과 -3,263원 · 미수 전표 -1행");
