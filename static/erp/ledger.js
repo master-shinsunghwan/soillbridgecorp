@@ -14792,9 +14792,17 @@ export function saleOrderVouchers(rows){
   return [...seen.values()];
 }
 
-export function saleLookupTotals(rows){
+export function saleLookupTotals(rows,byMovement=false){
   const vouchers=saleOrderVouchers(rows);
-  return voucherTotals(vouchers);
+  if(!byMovement||!vouchers?.length)return voucherTotals(vouchers);
+  // A movement date selects links, not invoice dates or prorated amounts.
+  // Count a voucher shared by an order and a movement in the movement group only.
+  const ids=new Set();
+  for(const row of rows)for(const event of row.events)for(const bill of event.bills)ids.add(bill.id);
+  const linked=[],other=[];
+  for(const voucher of vouchers)(ids.has(voucher.bill.id)?linked:other).push(voucher);
+  const summary="선택한 이동에 연결된 전표 전액 · "+(voucherTotals(linked)||"연결 전표 없음");
+  return other.length?summary+" / 그 외 주문행 전표 (이동일 무관) · "+voucherTotals(other):summary;
 }
 
 function voucherTotals(vouchers){
@@ -15641,8 +15649,8 @@ function saleOrderLookup(db,api,context,snapshot,onRefresh,openShipment){
       const count=shown.reduce((n,row)=>n+row.events.length,0);
       add(status,"small"," · 해당 날짜의 출고·회수 "+money(count)+"건 · 주문 수량과 반품 잔량은 주문행 전체 기준");
     }
-    const totals=saleLookupTotals(shown);
-    if(totals)add(status,"small","").innerHTML=highlightWon((byMovement?" · 해당 이동 및 주문행 기준 ":" · 검색 전체 ")+esc(totals)+" (세액 포함)");
+    const totals=saleLookupTotals(shown,byMovement);
+    if(totals)add(status,"small","").innerHTML=highlightWon((byMovement?" · ":" · 검색 전체 ")+esc(totals)+" (세액 포함)");
     list.replaceChildren();
     list.scrollTop=0;
     const firstPages=new Map(),displayed=new Set();

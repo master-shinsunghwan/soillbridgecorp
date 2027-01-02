@@ -890,6 +890,14 @@ import {draftReturnReview,saleLookupAvailable,parentSaleBalance,linkedLedgerRetu
   assert.equal(saleOrderVouchers([row,{...linked,imported:[{...sale,gross:12001}]}]),null);
   assert.equal(saleOrderVouchers([{...row,order:{component_line:"KIT",line_ref:"PART"}}])[0].line,"KIT");
   const result=saleLookupTotals([row,row,linked,linked]);
+  const grouped=saleLookupTotals([row,row,linked,linked],true);
+  assert.match(grouped,/선택한 이동에 연결된 전표 전액 · 연결 전표 1건 · 확정 매출 0원 · 반입 3,000원 · 순매출 -3,000원/);
+  assert.match(grouped,/그 외 주문행 전표.*연결 전표 2건 · 확정 매출 12,000원.*초안 매출 2,500원/);
+  const repeated=saleLookupTotals([row,{...linked,events:[{bills:[sale]}]}],true);
+  assert.equal(repeated.split("12,000원").length-1,2);
+  assert.match(repeated,/그 외 주문행 전표.*연결 전표 1건 · 확정 매출 0원/);
+  assert.equal(saleLookupTotals([row,{...linked,events:[{bills:[{...sale,gross:1}]}]}],true),"연결 전표 금액 확인 필요");
+  assert.equal(saleLookupTotals([{imported:[],events:[]}],true),"");
   assert.equal(result,"연결 전표 3건 · 확정 매출 12,000원 · 반입 3,000원 · 순매출 9,000원 · 초안 매출 2,500원 · 반입 0원");
   assert.equal(saleLookupTotals([]),"");
   assert.equal(saleLookupTotals([{...row,imported:[{...sale,id:"other",gross:null}]}]),"연결 전표 금액 확인 필요");
