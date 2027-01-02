@@ -3185,7 +3185,17 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
       if(stocks.length)summary.after(openingReference(db,api,stocks,!pickerHistory));
     }
     if(returnOrigin&&q.partyScope==="original")q.returnOrigin=returnOrigin;
-    function showReturnScope(){
+    const basis=(view.fromLedger||view.fromJournal)&&q.partyScope==="current"&&party&&view.recordedBasis;
+    const isBasis=r=>!!basis&&r.factor===1&&r.id===basis.id;
+    function showHistoryScope(visible){
+      if(basis&&!visible.some(isBasis)){
+        const hint=document.createElement("strong");
+        hint.dataset.internalNote="";
+        hint.textContent=" · 확정 당시 이전 단가 근거가 "+(found.some(isBasis)?
+          "표시 범위 밖에 있습니다. 자료 수를 늘리세요.":
+          index.some(isBasis)?"검색 조건 밖에 있습니다. 기간과 검색 조건을 확인하세요.":"조회 자료에 없습니다.");
+        summary.append(hint);
+      }
       if(!q.returnOrigin)return;
       const balance=document.createElement("strong");
       balance.dataset.returnScope="";
@@ -3243,7 +3253,7 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
       if(directionHint)summary.textContent+=directionHint;
       if(kitHint)summary.textContent+=" · "+kitHint;
       if(tradeBasis?.notice)summary.textContent="기존 조회 결과 · "+summary.textContent+" · "+tradeBasis.notice;
-      showReturnScope();
+      showHistoryScope([]);
       print.disabled=stats.hidden;
       if(submit&&(mode==="item"||itemHistory))focusSlipCount();
       else if(submit&&mode==="trade"&&document.activeElement===form.querySelector("[type=submit]"))fields.ref.focus();
@@ -3300,7 +3310,7 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
       summary.prepend(note," ");
       if(previous.refreshed)summary.append(" · 이전 단가와 전표 목록은 기존 조회 기준입니다.");
     }else if(tradeBasis?.notice)summary.textContent+=" · "+tradeBasis.notice;
-    showReturnScope();
+    showHistoryScope(shown);
     if(groupDetail)summary.insertAdjacentHTML("beforeend","<br><strong>표시분 · "+groupDetail+"</strong>");
     const heading=slipPrintTitle(mode,shown,found,tabbed);
     const caption=heading?`<caption>${esc(heading)}<br><small data-print-conditions>${esc(slipPrintConditions(q,orderLabel))}</small>${groupDetail?"<br><strong>출력분 · "+groupDetail+"</strong>":""}</caption>`:"";
@@ -3327,7 +3337,7 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
         const info=r.originInfo;
         const details=[info.charge,autoOrder?orderDetail({...info,order:""}):orderDetail(info)].filter(Boolean).join(" · ");
         const adjustment=r.sku_id?bookingAdjustment(r,true):"";
-        const recorded=(view.fromLedger||view.fromJournal)&&q.voucherParty&&r.factor===1&&r.id===view.recordedBasis?.id;
+        const recorded=isBasis(r);
         const current=(recorded?'<small data-internal-note data-recorded-price>확정 당시 이전 단가 근거'+
           (view.recordedBasis.reversal_id?" · 이후 취소":"")+'</small>':"")+(details?`<small data-order-detail data-internal-note>${esc(details)}</small>`:"")+
           (adjustment?`<span data-internal-note>${adjustment}</span>`:"")+
