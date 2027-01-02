@@ -1,6 +1,6 @@
 import {planEditor} from "./receivables.js";
 import * as lucide from "/lucide/dist/esm/lucide.js";
-import {orderInputLimit,checkedInventoryHolds,ledgerUI,setParentVouchers,ledgerEntryShortcut,copySelectedSlips,journalCopyBook,balanceCheck,partyInfo,showEntryHistory,discardedPreview,movementTradeDefaults,movementStatementLookup,movementCopySource,movementCopyError,slipMemos,privateSlipAction,warehouseKitCapacity,voucherStockLabels} from "./ledger.js";
+import {orderInputLimit,checkedInventoryHolds,ledgerUI,setParentVouchers,ledgerEntryShortcut,copySelectedSlips,journalCopyBook,recordedPriceBasis,balanceCheck,partyInfo,showEntryHistory,discardedPreview,movementTradeDefaults,movementStatementLookup,movementCopySource,movementCopyError,slipMemos,privateSlipAction,warehouseKitCapacity,voucherStockLabels} from "./ledger.js";
 import {alignLedgerSelection,menus,tree,daybook,journalActionKey,focusJournalTree,setPeriod,bindSearchInput,bindColumns,columnRow,matchesColumns,slipSearch,sameProductHistoryScope,productPrint,productTypeMatch,itemReport,checkedPartyBalances,productAliasIndex,productAliases,productBrandMatch,productCatalogMatch,openBookFavorites,ledgerMatcher,bindLookupSteps} from "./desktop.js";
 import {bindShippingDay,readInitialCategory,componentPreview,componentFulfilment,orderVouchers,voucherReview,journalVoucherReview,sortVoucherReview,voucherAmounts,shippingState,orderMatches,orderCategoryNames,orderRowSearch,transferRowSearch,orderStatus,orderStateMarkup,orderReturnLimit,reviewedOrderReturn,sortOrderRows,copyOrder,
   movementPostingTone,movementPreferences,movementScope,reportMovement,movementPrintRows,movementFields,movementField,movementSortFields,movementSort,isMovementPrice,movementMeasure} from "./stock.js";
@@ -938,7 +938,7 @@ function draw(){
   if(!journal)$("daybook").replaceChildren();
   tree(db,active,v,labels,warehouses,itemTypes,navigate);
   if(journal)return daybook(db,v,navigate,refresh,rows=>copySelectedSlips(db,rows,api,refresh,navigate),
-    {receipt:(data,row,entries)=>journalReceipt(data,row,entries,api),
+    {recordedPriceBasis,receipt:(data,row,entries)=>journalReceipt(data,row,entries,api),
       statementStatus:statementStatusLookup(db.finance),
       openArchive:({sale,last})=>statement(db,sale,api,refresh,last,id=>showEntryHistory(db,api,id)),
       statements:(data,rows)=>journalStatements(data,rows,api),history:entry=>showEntryHistory(db,api,entry),

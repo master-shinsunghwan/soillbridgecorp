@@ -3327,7 +3327,7 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
         const info=r.originInfo;
         const details=[info.charge,autoOrder?orderDetail({...info,order:""}):orderDetail(info)].filter(Boolean).join(" · ");
         const adjustment=r.sku_id?bookingAdjustment(r,true):"";
-        const recorded=view.fromLedger&&q.voucherParty&&r.factor===1&&r.id===view.recordedBasis?.id;
+        const recorded=(view.fromLedger||view.fromJournal)&&q.voucherParty&&r.factor===1&&r.id===view.recordedBasis?.id;
         const current=(recorded?'<small data-internal-note data-recorded-price>확정 당시 이전 단가 근거'+
           (view.recordedBasis.reversal_id?" · 이후 취소":"")+'</small>':"")+(details?`<small data-order-detail data-internal-note>${esc(details)}</small>`:"")+
           (adjustment?`<span data-internal-note>${adjustment}</span>`:"")+
@@ -7740,7 +7740,7 @@ export function journalEntryIndex({entries,activity}){
   return posted.size||reversed.size?null:index;
 }
 
-export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,statementStatus,openArchive,readParty,history,openPlan,enterTrade,openMemos,reviewMoves,privateItem,journalCopyBook,checkBalance,compareStatements,sourceStock}={}){
+export function daybook(db,v,navigate,refresh,copySelection,{recordedPriceBasis,receipt,statements,statementStatus,openArchive,readParty,history,openPlan,enterTrade,openMemos,reviewMoves,privateItem,journalCopyBook,checkBalance,compareStatements,sourceStock}={}){
   const area=$("daybook");
   const previousTop=ledgerSelectionTop($("dayList"));
   let previousChecks=journalChecks.get($("dayList"));
@@ -8115,7 +8115,8 @@ export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,
     const item=historyItem(line);
     if(!item)return;
     const voucherParty=historyParties.get(line.party_id);
-    slipSearch(db,null,item.code,null,null,{fromVoucher:true,fromJournal:true,returnEntry:historyOriginalId(line,entries),voucherParty,side:line.kind.split("_")[0]},item);
+    slipSearch(db,null,item.code,null,null,{fromVoucher:true,fromJournal:true,returnEntry:historyOriginalId(line,entries),voucherParty,
+      recordedBasis:line.factor===1?recordedPriceBasis?.(entries,line):undefined,side:line.kind.split("_")[0]},item);
   }
   function choose(i,id){
     currentList=listRows[i];

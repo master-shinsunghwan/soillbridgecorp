@@ -21910,7 +21910,8 @@ export function ledgerUI({refresh,api,navigate,openPickerItem,openParty,showJour
         row.addEventListener("keydown",e=>{
           if(e.target!==row||e.key!=="F8"||!plainEntryKey(e))return;
           e.preventDefault();
-          showVoucherHistory(db,line.party_id,side,item,{fromLedger:true,returnEntry:historyOriginalId(line,entries)});
+          showVoucherHistory(db,line.party_id,side,item,{fromLedger:true,returnEntry:historyOriginalId(line,entries),
+            recordedBasis:r.factor===1?recordedPriceBasis(entries,line):undefined});
         });
       }
     }
