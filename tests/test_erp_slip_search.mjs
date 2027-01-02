@@ -6139,7 +6139,15 @@ import {settlementReviewBlock} from "../static/erp/ledger.js";
   assert.ok(check());
   console.log("PASS settlement stale original and balance block on cancelled reselection");
 }
-import {quickSettlementReview,settlementAvailabilityChange,settlementReselectNotice,returnReselectNotice,returnSaveNotice} from "../static/erp/ledger.js";
+import {quickSettlementReview,settlementAvailabilityChange,settlementReselectNotice,returnReselectNotice,returnSaveNotice,savedSettlementRetry} from "../static/erp/ledger.js";
+for(const kind of ["receipt","payment"]){
+  const data={request:"x",actor:1,kind,party:"p",book:"cash",target:"v",price:800,date:"2027-01-02"};
+  const entry={id:"x",author:1,kind,party_id:"p",book_id:"cash",target_id:"v",gross:800,trade_date:data.date};
+  assert.equal(savedSettlementRetry([entry],data,"x"),true);
+  assert.equal(savedSettlementRetry([entry],data,null),false);
+  assert.equal(savedSettlementRetry([entry,entry],data,"x"),false);
+  for(const field of Object.keys(entry))assert.equal(savedSettlementRetry([{...entry,[field]:null}],data,"x"),false);
+}
 for(const kind of ["sale","purchase"]){
   const source={id:"original",kind,state:"posted",quantity:10,tax:1000};
   const before={room:8,tax:800,recovery:null};

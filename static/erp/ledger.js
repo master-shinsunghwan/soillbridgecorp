@@ -3101,6 +3101,12 @@ export function returnSaveNotice(original,before,rows,moves,data,retry){
   return change?change+" · 반품 잔여 다시 조회 후 수량과 세액을 확인하세요.":"";
 }
 
+export function savedSettlementRetry(entries,data,retry){
+  const saved=retry&&retry===data.request&&uniqueRecord(entries,retry);
+  return !!saved&&saved.author===data.actor&&saved.kind===data.kind&&saved.target_id===data.target&&
+    saved.party_id===data.party&&saved.book_id===data.book&&saved.gross===data.price&&saved.trade_date===data.date;
+}
+
 export function settlementReviewBlock(previous,review){
   const row=review.rows.find(entry=>entry.id===previous.id);
   if(!sameVoucherSource(previous,row))return "기존 원전표를 다시 확인해야 합니다.";
@@ -24272,6 +24278,23 @@ export function ledgerUI({refresh,api,navigate,openPickerItem,openParty,showJour
       // Revalidate retained input too, so the old balance cannot survive as a range error.
       form.oninput();
     }
+    function reviewSettlementSource(latest,lookupDay){
+      const scope=selection.ledgerParty??view.scope;
+      const warning=settlementSourceBlock(latest.finance,selection.kind,scope,lookupDay)||
+        sourceCatalogIssue(latest)||(!uniqueEntryIds(latest.finance.books)?"결제 장부 식별자가 누락되거나 중복됐습니다. 다시 조회하세요.":"");
+      if(warning)return {warning};
+      const review=quickSettlementReview(latest.finance.entries,selection.kind,lookupDay,scope,selection.id);
+      let catalogChange=voucherCatalogChange(r,db,latest);
+      const source=latest.finance.entries.find(e=>e.id===r.id);
+      if(!catalogChange&&source&&!sameBookingBasis(r,source))
+        catalogChange="발주모아 원본 또는 기장 전 검토액이 변경되었습니다. 원전표를 다시 확인하세요.";
+      catalogChange=catalogChange||settlementPlanChange(r,source,db.finance.books,latest.finance.books);
+      const bookIds=[form.elements.book.value,db.finance.partyPrimaryBooks?.[r.party_id],r.payment_plan?.book];
+      const bookChange=settlementBooksMatch(db.finance,latest.finance,r.party_id,bookIds)
+        ? "":"결제 장부 정보 또는 거래처 주결제 장부가 변경되었습니다. 장부를 다시 확인하세요.";
+      const availabilityChange=[catalogChange,bookChange,settlementReselectNotice(r,latest.finance.entries,review,lookupDay,settlementHistory)].filter(Boolean).join(" ");
+      return {review,catalogChange,availabilityChange};
+    }
     const reselect=selection&&connected?$("reselectOriginal"):null;
     if(reselect&&op==="settle")settlementBlocks.set(reselect,blockSettlement);
     if(reselect)reselect.onclick=async()=>{
@@ -24324,24 +24347,14 @@ export function ledgerUI({refresh,api,navigate,openPickerItem,openParty,showJour
             $("moneyError").textContent=reason+" 원전표 다시 선택을 재시도하세요.";
             return;
           }
-          const scope=selection.ledgerParty??view.scope;
-          const warning=settlementSourceBlock(latest.finance,selection.kind,scope,lookupDay)||
-            sourceCatalogIssue(latest)||(!uniqueEntryIds(latest.finance.books)?"결제 장부 식별자가 누락되거나 중복됐습니다. 다시 조회하세요.":"");
-          if(warning){
-            reason=warning;
-            $("moneyError").textContent=warning+" 입력 내용은 유지됩니다.";
+          const checked=reviewSettlementSource(latest,lookupDay);
+          if(checked.warning){
+            reason=checked.warning;
+            $("moneyError").textContent=reason+" 입력 내용은 유지됩니다.";
             return;
           }
-          const review=quickSettlementReview(latest.finance.entries,selection.kind,lookupDay,scope,selection.id);
-          catalogChange=voucherCatalogChange(r,db,latest);
-          const source=latest.finance.entries.find(e=>e.id===r.id);
-          if(!catalogChange&&source&&!sameBookingBasis(r,source))
-            catalogChange="발주모아 원본 또는 기장 전 검토액이 변경되었습니다. 원전표를 다시 확인하세요.";
-          catalogChange=catalogChange||settlementPlanChange(r,source,db.finance.books,latest.finance.books);
-          const bookIds=[form.elements.book.value,db.finance.partyPrimaryBooks?.[r.party_id],r.payment_plan?.book];
-          const bookChange=settlementBooksMatch(db.finance,latest.finance,r.party_id,bookIds)
-            ? "":"결제 장부 정보 또는 거래처 주결제 장부가 변경되었습니다. 장부를 다시 확인하세요.";
-          availabilityChange=[catalogChange,bookChange,settlementReselectNotice(r,latest.finance.entries,review,lookupDay,settlementHistory)].filter(Boolean).join(" ");
+          const {review}=checked;
+          ({catalogChange,availabilityChange}=checked);
           reason=availabilityChange||settlementReviewBlock(r,review);
           if(!latest.finance.books.length||!review.rows.length){
             reason=reason||"선택 가능한 결제 장부 또는 미결 전표가 없습니다.";
@@ -25282,7 +25295,17 @@ export function ledgerUI({refresh,api,navigate,openPickerItem,openParty,showJour
     let prepareQuantityPreview=open=>open(),quantityButton=null;
     if($("addManualItem"))batch=manualItemEditor(form,products,payload,historyDb,terms,taxFreeItems,priceEntries,{inspectHistory,inspectPrices,linkData,linkedReturnNote,priceContext,entryOffers,openingApi:api},focusSlipField,
       multiCopy?statementCopy.slice(1):[],refreshInput,verifyPrice,verifyTax,finishAmount,open=>prepareQuantityPreview(open));
-    if(op==="credit"&&!chargeReturn)checkDraftTerms=data=>(fresh,retry)=>{
+    if(op==="settle"&&reselect)checkDraftTerms=data=>(fresh,retry)=>{
+      const denied=priceAccessError(db,fresh);
+      if(denied)return denied;
+      if(!Array.isArray(fresh.finance?.entries)||!Array.isArray(fresh.finance.products)||
+         !Array.isArray(fresh.finance.books)||!Array.isArray(fresh.finance.plans)||!Array.isArray(fresh.parties))
+        return "미결 잔액을 확인하지 못했습니다.";
+      if(savedSettlementRetry(fresh.finance.entries,data,retry))return "";
+      const checked=reviewSettlementSource(fresh,data.date);
+      return checked.warning||checked.availabilityChange||settlementReviewBlock(r,checked.review);
+    };
+    else if(op==="credit"&&!chargeReturn)checkDraftTerms=data=>(fresh,retry)=>{
       const issue=priceAccessError(db,fresh)||linkReviewError(fresh.finance)||sourceCatalogIssue(fresh)||
         voucherCatalogChange(r,db,fresh);
       if(issue)return issue;
@@ -27556,6 +27579,8 @@ export function ledgerUI({refresh,api,navigate,openPickerItem,openParty,showJour
     let followEntry=null,failedLine=null,duplicateReference=false,recheckSource=null,recheckReturn=null,recheckFile=false;
     const selectedMemo=selectedMemos.get(form.elements.memo);
     const checkTerms=checkDraftTerms?.(data);
+    const settlementSource=checkTerms&&["receipt","payment"].includes(data.kind)&&form.querySelector("#reselectOriginal");
+    let staleSettlement=false;
     if(repeat)repeat.disabled=true;
     const isDraft=["draft","voucher_settlement"].includes(data.op);
     let journalWatch;
@@ -27580,13 +27605,18 @@ export function ledgerUI({refresh,api,navigate,openPickerItem,openParty,showJour
           let fresh;
           try{fresh=await api();}
           catch{
-            $("moneyError").textContent=data.copyOrigin||data.favoriteOrigin||data.statementSources?
+            $("moneyError").textContent=settlementSource?"미결 잔액을 확인하지 못했습니다. 다시 저장해 주세요.":
+              data.copyOrigin||data.favoriteOrigin||data.statementSources?
               "복사 원전표를 확인하지 못했습니다. 다시 저장해 주세요.":
               "선택 품목의 최신 정보를 확인하지 못했습니다. 다시 저장해 주세요.";
             return;
           }
           const issue=checkTerms(fresh,retry);
-          if(issue){$("moneyError").textContent=issue;return;}
+          if(issue){
+            staleSettlement=!!settlementSource;
+            $("moneyError").textContent=issue+(staleSettlement?" 입력은 유지됩니다. 원전표 다시 선택으로 잔액을 확인하세요.":"");
+            return;
+          }
         }
         const result=await submitLedgerAction(api,data,savedSelection);
         if(verifyResult)acknowledgement=result;
@@ -27781,6 +27811,10 @@ export function ledgerUI({refresh,api,navigate,openPickerItem,openParty,showJour
       if(repeat)repeat.disabled=!!data.extraItems&&!data.oneVoucher;
       writing=$("moneyClose").disabled=false;
       $("moneySubmit").disabled=$("moneySubmit").hidden||!!form.querySelector("[data-credit-reload][data-stale]");
+      if(staleSettlement&&dialog.open&&form.contains(settlementSource)){
+        settlementBlocks.get(settlementSource)("배정 가능 금액을 다시 확인하세요.");
+        settlementSource.focus();
+      }
     }
     if(recheckReturn&&dialog.open&&form.contains(recheckReturn.reload)){
       await returnRechecks.get(recheckReturn.reload)(recheckReturn.message);
