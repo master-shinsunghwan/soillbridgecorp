@@ -642,9 +642,9 @@ function grid(measure) {
     case "products": {
       const fields=displayFields(),columns=productColumns(view().showItemDetail,fields);
       return [columns,rows.map(r=>{
-        const p=profileOf(r);
+        const p=profileOf(r),balanced=stockBalanced(r);
         const values={"품목코드":r.code,"품목명":r.name,"단위":r.unit,"창고":r.warehouse,
-          ">안전재고":r.safety,">목표가용":r.target,">실재고":r.actual,">판매가능":r.available,">권장발주":r.recommended,
+          ">안전재고":r.safety,">목표가용":r.target,">실재고":r.actual,">판매가능":balanced?r.available:"확인 필요",">권장발주":balanced?r.recommended:"—",
           "품목별칭":p.alias||"","브랜드명":p.brand||"","품목 규격":p.specification||"",">표준수량":p.quantity??"",
           ">매입단가":p.purchase_price??"","품목구분":p.item_type||"미지정",
           "품목분류":categories.get(p.category)?.name||"미분류","보고서 출력":p.exclude_report?"미출력":"포함"};
@@ -653,7 +653,11 @@ function grid(measure) {
       })];
     }
     default: return [["품목코드","품목명","창고","단위",">실재고",">확정 홀딩",">출고예약",">검수",">안전",">판매가능",">권장발주","상태"],
-      rows.map(r=>[r.code,r.name,r.warehouse,r.unit,r.actual,r.held,r.reserved,r.blocked,r.safety,r.available,r.recommended,levelLabel[r.level]])];
+      rows.map(r=>{
+        const balanced=stockBalanced(r);
+        return [r.code,r.name,r.warehouse,r.unit,r.actual,r.held,r.reserved,r.blocked,r.safety,
+          balanced?r.available:"확인 필요",balanced?r.recommended:"—",balanced?levelLabel[r.level]:"재조회 필요"];
+      })];
   }
 }
 function kitCapacityText(stock,detail=false){
@@ -679,8 +683,9 @@ function card(r,i,fields,measure,lead) {
     sub = `${identity} · ${r.warehouse} · 실물 ${fmt(r.actual)} · 홀딩 ${fmt(r.held)}`;
     const kit=kitCapacityText(r);
     if(kit)sub+=" · "+kit;
-    value = (kit?"본품 가용 ":"가용 ")+fmt(r.available)+r.unit;
-    if(r.level!=="ok")sub+=" · "+levelLabel[r.level]+" · 권장발주 "+fmt(r.recommended);
+    const balanced=stockBalanced(r);
+    value = (kit?"본품 가용 ":"가용 ")+(balanced?fmt(r.available)+r.unit:"확인 필요");
+    if(balanced&&r.level!=="ok")sub+=" · "+levelLabel[r.level]+" · 권장발주 "+fmt(r.recommended);
     if(active==="products"){
       const p=profileOf(r);
       if(key)title=productLeadFields.get(key)+" "+(lead||"미등록");
@@ -753,8 +758,9 @@ function detail(r) {
     desc=!holds?holdRetry:holds.length ? table(["업체별 홀딩",">요청",">확정 잔량","만료","상태"],holds.map(h=>
       [h.party,h.quantity,h.status==="approved"?h.remaining:0,stamp(h.expires_at),holdLabel(h,states)])) :
       info("이 창고에 유효한 홀딩 요청이 없습니다.");
-    desc=`<div class="stockPolicy" data-level="${s.level}"><strong>${levelLabel[s.level]}</strong>
-      목표가용 ${fmt(s.target)} · 권장발주 ${fmt(s.recommended)}${escapeHTML(s.unit)} ${command("stock_policy")}
+    const balanced=stockBalanced(s);
+    desc=`<div class="stockPolicy" data-level="${balanced?s.level:"empty"}"><strong>${balanced?levelLabel[s.level]:"재조회 필요"}</strong>
+      목표가용 ${fmt(s.target)} · 권장발주 ${balanced?fmt(s.recommended)+escapeHTML(s.unit):"—"} ${command("stock_policy")}
       ${button("기초재고 관리",'data-opening="'+s.id+'"')}</div>`+desc;
     if(active==="products"){
       const p=profileOf(r);
