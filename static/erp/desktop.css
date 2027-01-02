@@ -2056,7 +2056,7 @@ header:has(#moveHeading)>button{flex:none}
 #manualSort button:disabled{cursor:default}
 #manualSort .orderToolbar{display:flex;align-items:center;gap:8px;margin:0 14px 8px}
 #manualSort .orderToolbar [role=status]{flex:1;color:var(--green);font-variant-numeric:tabular-nums}
-#manualSort .orderToolbar :is(select,[data-direction]){display:none}
+#manualSort .orderToolbar :is(select,[data-direction]){display:block;min-width:0}
 #manualSort .manualOrder{overflow:auto;min-height:70px;margin:0 12px;border:1px solid var(--line)}
 #manualSort .orderHeader,#manualSort .manualOrder button{display:grid;grid-template-columns:var(--cols);align-items:center}
 #manualSort .orderHeader{margin:0 12px;background:var(--soft);border:1px solid var(--line);border-bottom:0;text-align:center}

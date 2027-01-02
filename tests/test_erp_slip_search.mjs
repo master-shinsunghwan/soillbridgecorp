@@ -2389,6 +2389,12 @@ import {reviewedTradeRow,manualResetSummary,manualReviewCounts,manualReviewIndic
   const notes=manualOrderRows([{...a,itemNote:"나",memo:"가"},{...b,itemNote:"가",memo:"나"}],items);
   assert.deepEqual(sortManualOrder(notes,"note").map(r=>r.line.itemNote),["가","나"]);
   assert.equal(sortManualOrder(notes,"note")[0].line.sku,"B");
+  assert.deepEqual(sortManualOrder(notes,"memo").map(r=>r.line.itemNote),["나","가"]);
+  const privateNotes=manualOrderRows([{...a,memo:"가"},{...b,itemNote:"  비고10 ",memo:"다"},{...a,itemNote:"비고2",memo:"나"}],items,new Set([a.sku]));
+  assert.deepEqual(sortManualOrder(privateNotes,"itemNote").map(r=>r.memo),["나","다","가"]);
+  assert.deepEqual(sortManualOrder(privateNotes,"itemNote",true).map(r=>r.memo),["다","나","가"]);
+  assert.equal(privateNotes[1].line.itemNote,"  비고10 ");
+  console.log("PASS private note and memo sorts keep blanks last and exclude tax labels");
   console.log("PASS internal item notes follow the line when sorting");
   const stockLines=[{...a,itemMemos:["","","<본창고>","",""]},{...b,itemMemos:["","","","","예비"]}];
   const sortedMemos=sortManualOrder(manualOrderRows(stockLines,items),"qty",true)

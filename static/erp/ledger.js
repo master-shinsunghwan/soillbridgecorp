@@ -17912,6 +17912,7 @@ export function manualQuantityReview(lines,catalog,kind,op="post"){
 }
 
 const manualOrderColumns={code:"품목번호",name:"품목명",unit:"단위",qty:"수량",price:"단가",amount:"금액",tax:"세액",note:"비고·적요"};
+const manualOrderKeys={...manualOrderColumns,itemNote:"품목 비고만 (내부용)",memo:"적요만"};
 
 // Keep the original line object. Two rows can have the same SKU in different
 // warehouses, or even be unfinished when the operator changes their order.
@@ -17953,6 +17954,7 @@ export function manualOrderRows(lines,catalog,taxFreeItems=new Set(),specs,needs
     const label=taxFree?(tax>0n?"면세 품목 · 세액 확인":"면세 품목"):"";
     return {line,quantityTaxIssue,code:product?.code,name:product?.name,unit:product?.unit,spec:product&&specs?.get(line.sku),qty,price,amount,tax,taxFree,label,
       qtyReminder:quantityUnitReminder(line.qtyBasis,product?.unit,line.qty),
+      itemNote:line.itemNote?.trim()||"",memo:line.memo.trim(),
       note:[line.itemNote?.trim(),label,line.memo.trim()].filter(Boolean).join(" · ")};
   });
 }
@@ -17984,7 +17986,7 @@ export function manualActionDetail({line,qty,unit},gross,catalog,stocks,recipes,
 }
 
 export function sortManualOrder(rows,key,desc=false){
-  if(!Object.hasOwn(manualOrderColumns,key))return rows.slice();
+  if(!Object.hasOwn(manualOrderKeys,key))return rows.slice();
   const compare=new Intl.Collator("ko",{numeric:true}).compare;
   return rows.slice().sort((a,b)=>{
     const x=a[key],y=b[key];
@@ -18119,7 +18121,7 @@ function showManualOrder(initial,current,caption,slipNote,single,valid,kind,cata
     </details>`:""}
     <div class="orderToolbar">
       <span role="status"></span>
-      <select aria-label="정렬 기준"><option value="">직접 배치</option>${opts(columns,"")}</select>
+      <select aria-label="정렬 기준"><option value="">직접 배치</option>${opts(Object.entries(manualOrderKeys),"")}</select>
       <button type="button" data-direction>오름차순</button>
       <button type="button" data-reset>원래 순서</button>
     </div>
@@ -18203,7 +18205,7 @@ function showManualOrder(initial,current,caption,slipNote,single,valid,kind,cata
     row.scrollIntoView({block:"nearest"});
   }
   function syncSelection(){
-    get("[role=status]").textContent=(key?manualOrderColumns[key]+" "+direction.textContent+" · ":"")+
+    get("[role=status]").textContent=(key?manualOrderKeys[key]+" "+direction.textContent+" · ":"")+
       (selected+1)+" / "+order.length+" 선택";
     up.disabled=selected===0;
     down.disabled=selected===order.length-1;
