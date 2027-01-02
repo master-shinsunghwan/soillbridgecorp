@@ -9,7 +9,7 @@ import {batchLimitAlert,bindSearchInput,bindLookupSteps,journalRowStep,journalMe
 import {downloadStockSheet as downloadSheet,orderMatches,orderStatus,orderStateMarkup,orderReturnLimit,saleOrderRows,saleOrderSearchFields,movementMeasure} from "./stock.js";
 import {internalSearchValues,journalEntryIndex,activityDateIssue,ledgerReportIssue,showJournalRetry,tradeDirection,bindTradeNumbers,tradeNumber,tradeNumberKey,bindColumns,columnRow,matchesColumns,itemReport,journalPrint,compareEntrySerial,manualPrintRows,statementVoucherRows,periodCashReport,findJournalDate,findLedgerRow,ledgerMatcher,searchMode,inOutStatus,bookLabel,categoryKind,categoryLabel,voucherCategories,voucherLabels,chooseCategories,reportCategoryFilter,slipLineTable,slipQuantities,bindSlipDisplay,markOutsideLine,appliedPrivateName,priorityText,proofText,internalMarks,slipMemoCell,showSlipMemo,voucherDetails,selectedReturn,voucherNumber,printedVoucherNumber,plannedTrade,voucherListRows,rowLines,matchingSlipLine,rowContains,listMemo} from "./desktop.js";
 import {activeClosingPeriods,validClosingPeriods,openClosing} from "./closing.js";
-import {statement,statementStatusLookup,statementRegister,journalStatementRows,journalStatements,journalArchive,showTradePeriod} from "./reports.js";
+import {statement,statementStatusLookup,statementRegister,statementReturnBlock,journalStatementRows,journalStatements,journalArchive,showTradePeriod} from "./reports.js";
 import {profitReport} from "./profit.js";
 import {documents} from "./documents.js";
 import {baljuUI} from "./balju.js";
@@ -2189,8 +2189,11 @@ export function statementCopyError(db,fresh,lines){
     const error=copySourceError(fresh,db,line,false);
     if(error)return error;
   }
-  if(!statementCopySource(fresh,lines))
-    return "반입 내역이나 원전표 구성을 확인하세요. 장부를 다시 조회하세요.";
+  if(!statementCopySource(fresh,lines)){
+    const entries=fresh.finance?.entries;
+    const reason=Array.isArray(entries)&&entries.every(Boolean)&&statementReturnBlock(lines,entries);
+    return (reason||"반입 내역이나 원전표 구성을 확인하세요.")+" 장부를 다시 조회하세요.";
+  }
   if(!tradePartyMatches(db,fresh,lines[0].party_id,"sale",true))
     return "원전표 매출처 정보가 변경되었습니다. 장부를 다시 조회하세요.";
   return "";

@@ -4736,7 +4736,9 @@ import {slipLineTable,slipQuantities,slipColumns,slipPrintTitle,slipWindowDetail
   assert.match(verify([last,first],{parties:[{...snapshot.parties[0],code:"changed"}]}),/매출처/);
   console.log("PASS statement copy and party lookup reject changed or duplicate party identities");
   const returned={kind:"sale_return",target_id:last.id,state:"posted"};
-  for(const state of ["draft","posted"])assert.match(verify([first,last,{...returned,state}]),/반입/);
+  assert.match(verify([first,last,{...returned,state:"draft"}]),/반입 초안 1건/);
+  assert.match(verify([first,last,returned]),/확정 반입 1건/);
+  assert.match(verify([first,last,returned,{...returned,target_id:first.id,state:"draft"}]),/반입 초안 1건, 확정 반입 1건/);
   assert.equal(verify([first,last,{...returned,reversal_id:"void"}]),"");
   assert.match(verify([first]),/찾지 못/);
   assert.match(verify([first,{...last,balju_order:"order"}]),/발주모아/);
