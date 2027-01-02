@@ -447,11 +447,13 @@ import {bindTradeNumbers} from "../static/erp/desktop.js";
 {
   const calls=[];
   const buttons=["expense","income","purchase","sale","sale_return","purchase_return"].map(kind=>({
-    dataset:{kind},setAttribute(){},addEventListener(name,fn){this[name]=fn;},
+    dataset:{kind},title:"거래 안내 "+kind,setAttribute(name,value){this[name]=value;},addEventListener(name,fn){this[name]=fn;},
     focus(){calls.push("focus "+kind);},click(){calls.push("click "+kind);}
   }));
   bindTradeNumbers(buttons);
   for(const [index,target] of buttons.entries()){
+    assert.equal(target["aria-description"],"거래 안내 "+target.dataset.kind);
+    assert.equal(target.title,target["aria-description"]+" · 거래 버튼에 초점이 있을 때 "+(index+1)+"번");
     const press=()=>buttons[(index+1)%buttons.length].keydown({key:String(index+1),preventDefault(){},stopPropagation(){}});
     target.disabled=true;
     press();

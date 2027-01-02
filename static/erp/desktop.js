@@ -152,7 +152,9 @@ export function bindTradeNumbers(buttons){
     if(!number)continue;
     byKind.set(keyKind,button);
     button.setAttribute("aria-keyshortcuts",String(number));
-    button.title=(button.title||kinds[kind])+" · 거래 버튼에 초점이 있을 때 "+number+"번";
+    const purpose=button.title||kinds[kind];
+    button.setAttribute("aria-description",purpose);
+    button.title=purpose+" · 거래 버튼에 초점이 있을 때 "+number+"번";
     button.addEventListener("keydown",e=>{
       const target=byKind.get(tradeNumberKey(e));
       if(!target||target.disabled||target.hidden)return;
@@ -8021,6 +8023,7 @@ export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,
         const key=button.dataset.kind;
         const choice=add(tradeNumber(key)+". "+button.textContent,()=>button.click(),group);
         choice.dataset.kind=key;
+        choice.title=button.getAttribute("aria-description")||"";
         if(button.dataset.tradeTone)choice.dataset.tradeTone=button.dataset.tradeTone;
       }
       bindTradeNumbers(group.querySelectorAll("button"));
