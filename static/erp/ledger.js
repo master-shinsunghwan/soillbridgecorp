@@ -26635,6 +26635,7 @@ export function ledgerUI({refresh,api,navigate,openPickerItem,openParty,showJour
           use.textContent=(payload.privateBasis?"전용 적용 중 · ":"전용 수량·단가 적용 · ")+
             privateQuoteName(quote)+" · "+money(quote.quantity)+" × "+money(quote.price)+"원";
           use.disabled=!!payload.privateBasis;
+          use.dataset.privatePriceApply="";
           use.onclick=async()=>{
             if(await verifyPrice(use,fresh=>manualPriceError(historyDb,fresh,scope,{quote})))applyQuote(quote);
           };
@@ -26739,6 +26740,22 @@ export function ledgerUI({refresh,api,navigate,openPickerItem,openParty,showJour
               f.tax.focus();
             };
             info.append(both);
+          }
+        }
+        if(form.elements.tax?.value){
+          const resets=info.querySelectorAll("button:is([data-private-price-apply],[data-grade-price],[data-catalog-pair],[data-latest-pair]):enabled");
+          if(resets.length){
+            const warning=document.createElement("small");
+            warning.id="termsTaxReset";
+            warning.className="baljuWarning";
+            const labels=new Set();
+            for(const button of resets){
+              labels.add("privatePriceApply" in button.dataset?"전용 수량·단가":
+                "latestPair" in button.dataset?"직전 확정 수량·단가":"품목대장 단가");
+              button.setAttribute("aria-describedby",warning.id);
+            }
+            warning.textContent=[...labels].join(", ")+" 적용 시 세액이 지워집니다. 적용 후 다시 입력하세요.";
+            info.append(warning);
           }
         }
         if(!source&&!shipment&&!invalidDay&&!mismatch&&!form.elements.qty.readOnly&&(basis||hasComparablePrice(scope,priceEntries))){
