@@ -211,7 +211,7 @@ function openSlipLookup(resume=null){
     if(productScope&&search)search.productScope=productScope;
     go(target??(r.book_id&&(origin==="cash"||!r.party_id)?"cash":"ledger"));
     ledger.focusEntry(r.id,r.factor,{fromSearch:true});
-    if(origin!==active&&["journal","products","ledger","cash"].includes(origin)){
+    if((origin!==active||search)&&["journal","products","ledger","cash"].includes(origin)){
       lookupReturn={origin,source,actor,search,destination:view()};
       offerLookupReturn();
     }
@@ -227,6 +227,11 @@ function offerLookupReturn(){
   if(!context||tabs.get(context.origin)!==context.source)return;
   const {origin}=context;
   const products=origin==="products";
+  if(context.source===context.destination){
+    const search=$("finSearch");
+    if(search&&!$("ledgerSearchBack"))offerSearchResults(search,context);
+    return;
+  }
   if(origin==="journal"){
     offerJournalReturn();
     const back=$("journalBack");

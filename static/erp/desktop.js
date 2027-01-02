@@ -3507,7 +3507,7 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
     const r=shown[Number(hit.dataset.hit)];
     if(!r||alternate&&(!r.party_id||!r.book_id))return;
     modal.close();
-    const ledgerJump=tabbed&&(origin==="journal"||(alternate&&["ledger","cash"].includes(origin)));
+    const ledgerJump=tabbed&&["journal","ledger","cash"].includes(origin);
     const productJump=productHistory&&origin==="products";
     const resume=moves||ledgerJump||productJump?{query:Object.fromEntries(new FormData(form)),id:r.id,factor:r.factor,open:stats.open}:null;
     if(productJump){
