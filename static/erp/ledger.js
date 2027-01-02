@@ -3021,18 +3021,28 @@ export function returnStockSource(e){
   return e.manual_stock_id?"창고":"장부만";
 }
 
-function sourceLineLookup(query,pattern,values){
-  const movement=movementLineLookup(query),terms=[];
+function sourceLineLookup(query,values,amountKeys,countKeys=[]){
+  const movement=movementLineLookup(query),terms=[],limits=[];
   let code;
   for(const token of movement.terms){
+    // Invalid numeric conditions must not fall back to a memo or return reference.
+    const key=/^([^:：]+)[:：]/.exec(token)?.[1];
+    if(amountKeys.includes(key)||countKeys.includes(key)){
+      const raw=token.slice(key.length+1);
+      const digits=amountKeys.includes(key)?raw.replace(/원$/,""):raw;
+      if(!/^(?:\d+|\d{1,3}(?:,\d{3})+)$/.test(digits))return ()=>false;
+      limits.push([key,digits.replaceAll(",","").replace(/^0+(?=\d)/,"")]);
+      continue;
+    }
     if(!/^품목코드[:：]/.test(token)){terms.push(token);continue;}
     const value=token.slice(5);
     if(!value||code&&code!==value)return ()=>false;
     code=value;
   }
   // Pickers can filter the source's internal marks, but not journal-only bank or target fields.
-  const match=originalLookup(terms.join(" "),pattern,values,false,true);
-  return row=>(!code||row.skuCode===code)&&movement.match(row.movementLine)&&match(row);
+  const match=originalLookup(terms.join(" "),undefined,undefined,false,true);
+  return row=>(!code||row.skuCode===code)&&movement.match(row.movementLine)&&
+    limits.every(([key,expected])=>String(values(row)?.[key])===expected)&&match(row);
 }
 
 export function returnLookup(query){
@@ -3045,12 +3055,7 @@ export function returnLookup(query){
       stockSource=value;
       continue;
     }
-    const amountKey=/^(?:원단가|(?:원|잔여)(?:공급가|세액|합계))[:：]/.exec(token);
-    if(amountKey){
-      if(!/^(\d+|\d{1,3}(?:,\d{3})+)원?$/.test(token.slice(amountKey[0].length)))return ()=>false;
-      terms.push(token.replace(/원$/,""));
-      continue;
-    }
+
     if(!/^창고[:：]/.test(token)){terms.push(token);continue;}
     const name=/^창고[:：](?:"([^"]+)"|([^\s"]+))$/.exec(token);
     if(!name)return ()=>false;
@@ -3058,7 +3063,8 @@ export function returnLookup(query){
     if(warehouse&&warehouse!==value)return ()=>false;
     warehouse=value;
   }
-  const match=sourceLineLookup(terms.join(" "),/^(원수량|확정|초안|잔여|가능|원단가|원공급가|원세액|원합계|잔여공급가|잔여세액|잔여합계)[:：](\d+|\d{1,3}(?:,\d{3})+)$/,row=>row.quantities);
+  const match=sourceLineLookup(terms.join(" "),row=>row.quantities,
+    ["원단가","원공급가","원세액","원합계","잔여공급가","잔여세액","잔여합계"],["원수량","확정","초안","잔여","가능"]);
   return row=>(!stockSource||row.stockSource===stockSource)&&(!warehouse||row.warehouse===warehouse)&&match(row);
 }
 
@@ -3067,7 +3073,7 @@ function postedLineAmounts({gross,tax}){
 }
 
 export function settlementLookup(query){
-  return sourceLineLookup(query,/^(공급가|세액|합계|미결|초안|가능)[:：](\d+|\d{1,3}(?:,\d{3})+)원?$/,row=>row.amounts);
+  return sourceLineLookup(query,row=>row.amounts,["공급가","세액","합계","미결","초안","가능"]);
 }
 
 export function settlementAvailabilityChange(previous,current){

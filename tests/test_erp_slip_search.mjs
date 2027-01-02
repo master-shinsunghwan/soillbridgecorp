@@ -8875,6 +8875,8 @@ import {originalOptions,returnLookup,settlementLookup,originalPartyOptions} from
   for(const q of ["가능:9000","미결:8000","합계:1200","초안:0","가능:8,00","P1 가능:8000"])
     assert.ok(!settlementLookup(q)(row));
   assert.ok(settlementLookup("S1 주문행")(row));
+  for(const q of ["가능:8,00","세액:","초안:-1","합계:8원원"])
+    assert.ok(!settlementLookup(q)({...row,search:[q]}));
   const settled={...row,amounts:{...row.amounts,공급가:10909n,세액:1091}};
   assert.ok(settlementLookup("공급가:10,909원 세액：1091 가능:8000")(settled));
   assert.ok(!settlementLookup("공급가:8000")(settled));
@@ -8884,6 +8886,8 @@ import {originalOptions,returnLookup,settlementLookup,originalPartyOptions} from
 {
   const row={search:["SB-006 팬", "주문행 123"],quantities:{원수량:1200,잔여:16,가능:6}};
   assert.ok(returnLookup("원수량:1,200 sb-006 잔여:16 가능：6 팬")(row));
+  for(const q of ["가능:9원","확정:2원","잔여:","초안:1,0","원수량:-1"])
+    assert.ok(!returnLookup(q)({...row,search:[q+"-반품"]}));
   const partial={...row,quantities:{...row.quantities,확정:1180,초안:4}};
   assert.ok(returnLookup("확정:1,180 초안：4 잔여:16 가능:6")(partial));
   assert.ok(returnLookup("확정:0 초안:0")({search:[],quantities:{확정:0,초안:0}}));
