@@ -1579,6 +1579,15 @@ import {plannedTrade,selectedReturn,tradeTarget,returnSource,returnReferenceLook
   assert.deepEqual(resolve("receipt"),{id:"s",label:"원매출 · S-02"});
   assert.equal(resolve("sale_return",{reversal_id:"rev"}).label,"원매출 · S-02 (취소)");
   assert.equal(resolve("sale_credit").label,"차감 대상 · S-02");
+  for(const kind of ["sale","purchase"]){
+    const original={...parent,kind,sku_id:"LID",balju_order:"SO-2",balju_line:"U3"};
+    const lookup=changes=>tradeTarget({kind:kind+"_return",state:"draft",party_id:"P",target_id:"s",
+      sku_id:"LID",...changes},new Map([["s",original]]),rows);
+    assert.equal(lookup({}).id,"s");
+    assert.equal(lookup({state:"posted",balju_order:"SO-2",balju_line:"U3"}).id,"s");
+    for(const change of [{sku_id:"PAN"},{sku_id:null},{balju_order:"SO-1"},{balju_line:"U1"},{cost_type:"shipping"}])
+      assert.equal(lookup(change),undefined);
+  }
   for(const kind of ["payment","purchase_return","purchase_credit"]){
     assert.equal(resolve(kind),undefined);
     assert.equal(resolve(kind,{kind:"purchase"}).id,"s");

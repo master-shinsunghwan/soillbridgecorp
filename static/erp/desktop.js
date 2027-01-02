@@ -1001,7 +1001,10 @@ export function tradeTarget(row,entries,activity){
   if(!side||!parent||parent.id!==row.target_id||parent.party_id!==row.party_id||
       parent.kind!==side||parent.state!=="posted"||!parent.reference||
       !activity.some(e=>e.id===parent.id&&e.factor===1))return;
-  if(parent.cost_type&&row.kind.endsWith("_return")&&!ledgerReportCharge(row,entries))return;
+  if(row.kind.endsWith("_return")){
+    if((row.sku_id||parent.sku_id)&&!linkedReturnLine(row,parent))return;
+    if(parent.cost_type&&!ledgerReportCharge(row,entries))return;
+  }
   const label=row.kind.endsWith("_credit")?"차감 대상":side==="sale"?"원매출":"원매입";
   return {id:parent.id,label:label+" · "+parent.reference+(parent.reversal_id?" (취소)":"")};
 }
