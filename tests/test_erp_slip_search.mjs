@@ -8282,6 +8282,12 @@ import {statementEmailCheck,revisionSummary,revisionBlock} from "../static/erp/d
   const current={...updated,kind:"sales",lines:[sale,returned,returned,{label:"반품 취소"}]};
   assert.equal(revisionSummary(prior,current),"2차 대비 내역 변경 · 합계 동일 · 반품 +1행 · 반품 취소 +1행");
   assert.match(revisionSummary(prior,{...current,lines:[sale,{label:"매출 취소"}]}),/반품 -1행 · 매출 취소 \+1행/);
+  const archived={revision:2,document:{...prior.document,tax:"1900"}};
+  const corrected={...current,tax:"900"};
+  assert.equal(revisionSummary(archived,corrected),"2차 대비 내역 변경 · 합계 동일 · 공급가액 +1,000원 · 세액 -1,000원 · 반품 +1행 · 반품 취소 +1행");
+  assert.match(revisionSummary(archived,{...corrected,total:"9007199254739893",tax:"1800"}),/합계 -1,100원 · 공급가액 -1,000원 · 세액 -100원/);
+  assert.match(revisionSummary(archived,{...corrected,tax:"1903"}),/공급가액 -3원 · 세액 \+3원/);
+  assert.doesNotMatch(revisionSummary(archived,{...corrected,kind:"notice"}),/공급가액|세액/);
   console.log("PASS statement revision summary distinguishes notes and exact amount changes");
 }
 {

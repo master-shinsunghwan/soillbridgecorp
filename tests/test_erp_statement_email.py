@@ -87,7 +87,7 @@ class StatementEmailTests(unittest.TestCase):
             picker.select_option("p")
             expect(note).to_have_value("새 안내")
             versions.select_option("v1")
-            expect(page.locator(".docEdit")).to_contain_text("합계 -550원 · 반품 +1행")
+            expect(page.locator(".docEdit")).to_contain_text("합계 -550원 · 공급가액 -500원 · 세액 -50원 · 반품 +1행")
             expect(page.locator(".docCopy")).to_be_empty()
             expect(page.get_by_text("재발송 미리보기 기록",exact=True)).to_have_count(0)
             page.get_by_label("발송 채널").select_option("kakao")

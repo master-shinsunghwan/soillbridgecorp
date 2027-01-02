@@ -162,7 +162,12 @@ export function revisionSummary(previous,doc){
   const old=previous.document;
   const note=(old.note||"")!==(doc.note||"").trim();
   const change=BigInt(doc.total)-BigInt(old.total);
-  const total=change?"합계 "+(change>0n?"+":"")+won(change):"합계 동일";
+  const delta=(label,value)=>value?label+" "+(value>0n?"+":"")+won(value):label+" 동일";
+  let total=delta("합계",change);
+  if(doc.kind==="sales"&&old.kind==="sales"&&old.tax!=null&&doc.tax!=null){
+    const tax=BigInt(doc.tax)-BigInt(old.tax);
+    if(change||tax)total+=" · "+delta("공급가액",change-tax)+" · "+delta("세액",tax);
+  }
   const detail=old.stamp===doc.stamp?(note?"표시 문구만 변경":"동일한 내용"):
     "내역 변경 · "+total+changedSalesLines(old,doc)+(note?" · 표시 문구 변경":"");
   return previous.revision+"차 대비 "+detail;
