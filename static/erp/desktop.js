@@ -37,6 +37,12 @@ const accounts = {sale:"매출",purchase:"매입",sale_return:"매출",purchase_
 const route = (text,tab,action="") => `<button data-route="${tab}" data-task="${action}">${esc(text)}</button>`;
 
 const numberedTrades=["expense","income","purchase","sale","sale_return","purchase_return"];
+const tradePurpose={
+  expense:"입출금 장부 · 기타 출금",income:"입출금 장부 · 기타 입금",
+  payment:"미결 매입 전표 선택 · 지급",receipt:"미결 매출 전표 선택 · 수금",
+  purchase:"매입처 거래 입력",sale:"매출처 거래 입력",
+  sale_return:"매출 반품 · 원전표 선택",purchase_return:"매입 반품 · 원전표 선택"
+};
 export function tradeNumber(kind){
   return numberedTrades.indexOf(kind)+1;
 }
@@ -152,7 +158,7 @@ export function bindTradeNumbers(buttons){
     if(!number)continue;
     byKind.set(keyKind,button);
     button.setAttribute("aria-keyshortcuts",String(number));
-    const purpose=button.title||kinds[kind];
+    const purpose=button.title||tradePurpose[kind]||kinds[kind];
     button.setAttribute("aria-description",purpose);
     button.title=purpose+" · 거래 버튼에 초점이 있을 때 "+number+"번";
     button.addEventListener("keydown",e=>{
@@ -7818,12 +7824,12 @@ export function daybook(db,v,navigate,refresh,copySelection,{recordedPriceBasis,
     <button type="button" id="dayFindBook" aria-haspopup="dialog" aria-keyshortcuts="F12" title="거래처·입출금 장부 통합 찾기 (F12)">장부 찾기</button>
     <select id="dayOrder" aria-label="입출내역 정렬" title="일자 정렬 시 같은 날은 전표 등록순"><option value="">기본 정렬</option><option value="asc">일자 ↑</option><option value="desc">일자 ↓</option></select>
     ${db.permissions.includes("erp_finance_write")?`<div id="dayEntry" role="group" aria-label="거래 입력">
-      <button type="button" data-kind="expense" title="입출금 장부 · 기타 출금">출금</button>
-      <button type="button" data-kind="income"${tradeAttribute("income")} title="입출금 장부 · 기타 입금">입금</button>
-      <button type="button" data-kind="purchase" title="매입처 거래 입력">매입</button>
-      <button type="button" data-kind="sale"${tradeAttribute("sale")} title="매출처 거래 입력">매출</button>
-      <button type="button" data-kind="sale_return"${tradeAttribute("sale_return")} title="매출 반품 · 원전표 선택">반입</button>
-      <button type="button" data-kind="purchase_return" title="매입 반품 · 원전표 선택">반출</button>
+      <button type="button" data-kind="expense">출금</button>
+      <button type="button" data-kind="income"${tradeAttribute("income")}>입금</button>
+      <button type="button" data-kind="purchase">매입</button>
+      <button type="button" data-kind="sale"${tradeAttribute("sale")}>매출</button>
+      <button type="button" data-kind="sale_return"${tradeAttribute("sale_return")}>반입</button>
+      <button type="button" data-kind="purchase_return">반출</button>
     </div>${db.finance.books.length===0?'<button type="button" id="dayFirstBook" aria-haspopup="dialog">입출금 장부 등록</button>':""}
     ${db.finance.books.length?`<button type="button" id="daySaleReceipt" aria-haspopup="dialog" title="미결 매출 전표를 선택해 입금 기록">매출 수금</button>
     <button type="button" id="dayPayment" aria-haspopup="dialog" title="미결 매입 전표를 선택해 출금 기록">매입 지급</button>`:""}
