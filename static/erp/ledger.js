@@ -16145,7 +16145,7 @@ export function matchDiscarded(values,filters){
   });
 }
 
-const discardSearchFields={serial:"일련번호",book:"장부번호",party:"거래처 코드",sku:"품목코드"};
+const discardSearchFields={serial:"일련번호",reference:"전표번호",book:"장부번호",party:"거래처 코드",sku:"품목코드"};
 
 // Compare the stored keys, not the displayed columns. A name or memo can
 // contain the same code, and a leading zero changes the search.
@@ -16157,7 +16157,7 @@ export function discardedLookupMatches(row,{field,query}){
     const number=field==="serial"?row.serial:row.book_no;
     return Number.isSafeInteger(number)&&String(number)===term;
   }
-  const code=field==="party"?row.party_code:field==="sku"&&discardedProduct(row)?row.sku_code:null;
+  const code=field==="reference"?row.reference:field==="party"?row.party_code:field==="sku"&&discardedProduct(row)?row.sku_code:null;
   return typeof code==="string"&&code.toLowerCase()===term.toLowerCase();
 }
 
@@ -16374,6 +16374,7 @@ export function discardedPreview(db,api){
   modal.innerHTML=`<h2>폐기 초안 조회</h2><form class="buttons">
     <label>검색 항목<select name="field">
       <option value="all">전체 · 부분 일치</option><option value="serial">일련번호 · 일치</option>
+      <option value="reference">전표번호 · 일치</option>
       <option value="book">장부번호 · 일치</option><option value="party">거래처 코드 · 일치</option>
       <option value="sku">품목코드 · 일치</option>
     </select></label>

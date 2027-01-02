@@ -1449,7 +1449,7 @@ def discarded_list(db, data):
         raise Invalid("자료일자 조회 기간을 확인하세요." if basis == "trade" else "폐기일 조회 기간을 확인하세요.")
     term = text(data, "query", 80, optional=True)
     field = text(data, "field", 12, optional=True) or "all"
-    if field not in ("all", "serial", "book", "party", "sku"):
+    if field not in ("all", "serial", "book", "party", "sku", "reference"):
         raise Invalid("검색 항목을 확인하세요.")
     if field != "all" and not term:
         raise Invalid("검색할 번호나 코드를 입력하세요.")
@@ -1492,13 +1492,14 @@ def discarded_list(db, data):
                       ELSE (d.created_at AT TIME ZONE 'Asia/Seoul')::date END) BETWEEN %s AND %s
             AND CASE %s
                 WHEN 'serial' THEN e.serial::text=%s
+                WHEN 'reference' THEN lower(e.reference)=lower(%s)
                 WHEN 'book' THEN c.book_no::text=%s
                 WHEN 'party' THEN lower(p.code)=lower(%s)
                 WHEN 'sku' THEN lower(s.code)=lower(%s)
                 ELSE strpos(lower(concat_ws(' ',e.reference,p.name,p.code,b.name,e.memo,e.serial,c.book_no,s.code,s.name)),lower(%s))>0
             END
         ORDER BY d.created_at DESC,e.serial DESC LIMIT 201""",
-        (request, request, str(request), basis, first, last, field, term, term, term, term, term)).fetchall()
+        (request, request, str(request), basis, first, last, field, term, term, term, term, term, term)).fetchall()
     result = {"items": rows[:200], "more": len(rows)>200, "dateBasis": basis}
     if request:
         result["manualDiscard"] = str(request)

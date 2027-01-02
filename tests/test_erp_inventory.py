@@ -3088,6 +3088,26 @@ class Inventory(unittest.TestCase):
         self.assertNotIn("reviewerName", limited)
         self.assertNotIn("authorName", query(rights,staff+[{"id":1,"name":"중복"}]))
 
+    def test_discarded_reference_is_exact_and_ignores_memo(self):
+        from workhub_ledger import discarded_list
+        ref = "SB-01-" + self.code
+        first = self.entry("sale", False, reference=ref)
+        second = self.entry("sale", False, reference=ref+"0", memo=ref)
+        for draft in (first, second):
+            self.write("discard", entry=draft)
+        day = datetime.now(erp.KST).date().isoformat()
+        with erp.connect() as db:
+            db.execute("SET TRANSACTION READ ONLY")
+            def find(term):
+                return {str(r["id"]) for r in discarded_list(db, {"from":day, "to":day,
+                    "field":"reference", "query":term})["items"]}
+            self.assertEqual(find(ref.lower()), {first})
+            self.assertEqual(find(ref+"0"), {second})
+            self.assertFalse(find(ref[:-1]))
+            self.assertFalse(find("%"))
+            with self.assertRaises(erp.Invalid):
+                find("")
+
     def test_discarded_product_lookup_uses_ledger_sku_not_memo_or_party(self):
         from workhub_ledger import discarded_list
         code = "D"+self.code

@@ -14792,6 +14792,9 @@ import {copyBlockReason,copiedChargeSummary,copySourceError,copiedCashLabel,jour
   }
   assert.ok(!discardedLookupMatches({...exact,kind:"payment"},{field:"sku",query:"Lid-23"}));
   assert.ok(discardedLookupMatches(exact,{field:"all",query:"유리"}));
+  const refMatch=query=>discardedLookupMatches({...exact,reference:"DIS-001",memo:"DIS-01"},{field:"reference",query});
+  assert.ok(refMatch(" dis-001 "));
+  for(const q of ["DIS-01","DIS-00","DIS-0010","%",""])assert.ok(!refMatch(q));
   console.log("PASS discarded draft lookup confirms exact serial, book, party and SKU before displaying any row");
   assert.equal(values[12],"미확인");
   const roles=["erp_finance_view","erp_view","erp_manage"],self={actor:7,name:"내 <계정>",permissions:roles};
