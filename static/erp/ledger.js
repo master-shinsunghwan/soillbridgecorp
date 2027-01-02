@@ -25191,6 +25191,7 @@ export function ledgerUI({refresh,api,navigate,openPickerItem,openParty,showJour
       const qty=form.elements.qty;
       const hint=document.createElement("div");
       hint.id="returnQuantityHint";
+      hint.setAttribute("role","alert");
       hint.className="priceNote baljuWarning";
       hint.hidden=true;
       const stockHint=document.createElement("div");
@@ -26853,8 +26854,8 @@ export function ledgerUI({refresh,api,navigate,openPickerItem,openParty,showJour
         const label=chargeReturn?"감액 건수 (고정)":exhausted?.label||returnQuantityLabel(returnWarning?"":qty.max,unit);
         if(qtyLabel.textContent!==label)qtyLabel.textContent=label;
         const excess=max?returnQuantityExcessText(qty.value,max,r.quantity-(used?.quantity||0),unit):"";
-        if(hint.textContent!==excess)hint.textContent=excess;
         hint.hidden=!excess;
+        if(hint.textContent!==excess)hint.textContent=excess;
         if(qty.validity.valid)qty.removeAttribute("aria-invalid");
         else qty.setAttribute("aria-invalid","true");
         const stockHint=$("returnWarehouseLimit");
