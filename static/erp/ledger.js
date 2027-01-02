@@ -3062,8 +3062,12 @@ export function returnLookup(query){
   return row=>(!stockSource||row.stockSource===stockSource)&&(!warehouse||row.warehouse===warehouse)&&match(row);
 }
 
+function postedLineAmounts({gross,tax}){
+  return {합계:gross,세액:tax,공급가:gross!=null&&tax!=null?BigInt(gross)-BigInt(tax):undefined};
+}
+
 export function settlementLookup(query){
-  return sourceLineLookup(query,/^(합계|미결|초안|가능)[:：](\d+|\d{1,3}(?:,\d{3})+)원?$/,row=>row.amounts);
+  return sourceLineLookup(query,/^(공급가|세액|합계|미결|초안|가능)[:：](\d+|\d{1,3}(?:,\d{3})+)원?$/,row=>row.amounts);
 }
 
 export function settlementAvailabilityChange(previous,current){
@@ -13899,8 +13903,7 @@ export function purchaseLinkMatcher(query){
     const {entry,returns}=row;
     if(!row.values){
       const room=Array.isArray(returns)&&linkedReturnEligible(entry)?linkedReturnCounts(entry,returns):null;
-      row.values={일련번호:purchaseSerial(entry),수량:entry.quantity,단가:entry.price,세액:entry.tax,합계:entry.gross,
-        공급가:entry.gross!=null&&entry.tax!=null?BigInt(entry.gross)-BigInt(entry.tax):undefined,
+      row.values={일련번호:purchaseSerial(entry),수량:entry.quantity,단가:entry.price,...postedLineAmounts(entry),
         반출확정:room?.posted,반출초안:room?.draft,반출가능:room?.left};
     }
     return row.values;
@@ -22366,7 +22369,7 @@ export function ledgerUI({refresh,api,navigate,openPickerItem,openParty,showJour
       limits.set(r.id,review);
       const label=(limit===0n?"거래일 확인 · ":"")+r.trade_date+" · "+identity(r)+" · "+summary(r);
       const basis=settlementBreakdown(r,linked);
-      const amounts={합계:r.gross,미결:r.remaining,초안:r.draft??0n,가능:limit};
+      const amounts={...postedLineAmounts(r),미결:r.remaining,초안:r.draft??0n,가능:limit};
       return {entry:searchEntry(r),skuCode:skuCodes.get(r.sku_id),option:[r.id,label],amounts,movementLine:journalMovementLine(r,movementById),
         search:[label,...originalChargeTerms(r),r.reference,r.memo,...internalSearchValues(r),appliedPrivateName(r,false),basis.text,...basis.terms,...scheduleFor(r).terms]};
     });
@@ -22578,7 +22581,7 @@ export function ledgerUI({refresh,api,navigate,openPickerItem,openParty,showJour
       (currentSpecs.size?"현재 품목대장 규격·":"")+
       (request.op==="pickSettlement"?"원전표 합계·확정 차감·초안 제외액·미결·배정 가능 금액":"원전표 행별 금액(원단가:1000 원공급가:6000 원세액:600 원합계:6600)·잔여 합계")+'·예정일과 예정액도 검색할 수 있습니다.'+
       (request.op==="pickOriginal"?(canMove()?' 원전표 창고를 정확히 찾으려면 창고:본창고 또는 창고:"제2 창고"를 입력하세요.':"")+" 취소된 반품도 전표번호로 찾을 수 있습니다. 반품 수량 검색 예시　원수량:6 확정:1 초안:1 잔여:4 가능:2 (취소 제외, 가능 수량은 회수분 반영) 원전표 행별 잔여 금액 예시　잔여공급가:4000 잔여세액:400 잔여합계:4400 (결제와 무관)":
-        " 금액 검색 예시　합계:12000 미결:9000 초안:1000 가능:8000")+'</small></details>'+
+        " 원전표 금액 검색 예시　공급가:10909 세액:1091 합계:12000 미결:9000 초안:1000 가능:8000")+'</small></details>'+
       '<label>검색순서<select name="originalOrder">'+opts(originalOrders,"default")+'</select></label>'+
       select("original","확정 전표",[],"")+'<p id="originalInfo" role="status"></p><div id="originalNotes"></div>'+
       '<button type="button" id="originalHistory" data-review-history aria-haspopup="dialog" hidden>원전표 이력</button>'+
@@ -22728,7 +22731,7 @@ export function ledgerUI({refresh,api,navigate,openPickerItem,openParty,showJour
     const targets=candidates.map(entry=>{
       const label=carryTargetLabel(entry);
       return {entry,label,skuCode:skuCodes.get(entry.sku_id),option:[entry.id,label+" · 차감 가능 "+money(entry.free)+"원"],movementLine:journalMovementLine(entry,movementById),
-        search:[label,entry.memo],amounts:{합계:entry.gross,미결:entry.remaining,초안:entry.draft??0n,가능:entry.free}};
+        search:[label,entry.memo],amounts:{...postedLineAmounts(entry),미결:entry.remaining,초안:entry.draft??0n,가능:entry.free}};
     });
     payload={op:"draft",actor:db.actor,request:restore?.request||requestKey(),kind,party:r.party_id,creditSource:r.id};
     if(refund)payload.refundAvailable=free;
@@ -22740,7 +22743,7 @@ export function ledgerUI({refresh,api,navigate,openPickerItem,openParty,showJour
       '<p class="baljuWarning" data-cash-date role="status" hidden></p>'+
       (refund?select("book","입출금 장부",paymentBookOptions(books,db.finance.partyPrimaryBooks,r.party_id),"")+
         '<small data-slip-balance aria-live="polite" hidden></small>':
-        '<label>후속 전표 검색 (F12)<input type="search" data-carry-search aria-keyshortcuts="F12" autocomplete="off" placeholder="전표 · 품목코드:… · 주문행:… · 가능:…"></label>'+
+        '<label>후속 전표 검색 (F12)<input type="search" data-carry-search aria-keyshortcuts="F12" autocomplete="off" placeholder="전표 · 주문행:… · 공급가:… · 세액:… · 가능:…"></label>'+
         select("target","후속 전표",targets.map(t=>t.option),"")+
         '<small class="priceNote" data-carry-target role="status" hidden></small>')+
       field("price","처리 금액","number",free)+field("reference","전표번호")+

@@ -8875,6 +8875,10 @@ import {originalOptions,returnLookup,settlementLookup,originalPartyOptions} from
   for(const q of ["가능:9000","미결:8000","합계:1200","초안:0","가능:8,00","P1 가능:8000"])
     assert.ok(!settlementLookup(q)(row));
   assert.ok(settlementLookup("S1 주문행")(row));
+  const settled={...row,amounts:{...row.amounts,공급가:10909n,세액:1091}};
+  assert.ok(settlementLookup("공급가:10,909원 세액：1091 가능:8000")(settled));
+  assert.ok(!settlementLookup("공급가:8000")(settled));
+  assert.ok(!settlementLookup("세액:0")({...row,entry:{tax:0},amounts:{}}));
   console.log("PASS settlement lookup matches exact gross, remaining, reserved and available won");
 }
 {
