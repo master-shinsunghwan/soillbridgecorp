@@ -1,6 +1,18 @@
 import {componentNeeds,movementScope,movementPrintRows,movementFields,movementField,movementSortFields,movementSort,movementMeasure} from "../static/erp/stock.js";
 import assert from "node:assert/strict";
-import {restoreSlipProduct,slipOpeningStocks,slipOpeningLines} from "../static/erp/desktop.js";
+import {slipFiltersRestored,restoreSlipProduct,slipOpeningStocks,slipOpeningLines} from "../static/erp/desktop.js";
+{
+  const query={book:"S2",linkedAccount:"A",memo:""};
+  const restored=new URLSearchParams(query);
+  assert.ok(slipFiltersRestored(query,restored));
+  restored.delete("linkedAccount");
+  assert.ok(!slipFiltersRestored(query,restored));
+  restored.set("linkedAccount","B");
+  assert.ok(!slipFiltersRestored(query,restored));
+  restored.set("linkedAccount","A");
+  restored.set("book","P2");
+  assert.ok(!slipFiltersRestored(query,restored));
+}
 {
   const a={id:"a",code:"PAN"},b={id:"b",code:"PAN"};
   assert.equal(restoreSlipProduct([b,a],"a","PAN"),a);

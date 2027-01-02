@@ -2717,6 +2717,10 @@ function openingReference(db,api,stocks,showOpeningPrice){
   return panel;
 }
 
+export function slipFiltersRestored(query,restored){
+  return Object.entries(query).every(([key,value])=>!value||restored.get(key)===value);
+}
+
 export function restoreSlipProduct(products,id,code){
   const matches=products.filter(product=>product.id===id);
   return matches.length===1&&code&&matches[0].code===code?matches[0]:null;
@@ -3598,9 +3602,8 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
     }
     limitMode();
     // A refresh can remove a unit, order filter or other option. Never
-    // silently broaden an item history search when restoring its results.
-    const restored=productHistory&&new FormData(form);
-    if(restored&&Object.entries(query).some(([key,value])=>value&&restored.get(key)!==value)){
+    // silently broaden a voucher or item history search on return.
+    if((productHistory||tabbed)&&!slipFiltersRestored(query,new FormData(form))){
       modal.remove();
       return false;
     }

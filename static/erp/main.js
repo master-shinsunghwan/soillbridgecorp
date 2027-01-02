@@ -219,7 +219,7 @@ function openSlipLookup(resume=null){
   if(restored===false){
     $("notice").classList.remove("success");
     $("notice").textContent=origin==="products"?"기존 품목 거래내역 검색 조건을 복원할 수 없습니다. 다시 조회하세요.":
-      "선택한 품목을 확인할 수 없습니다. 전표 검색에서 품목을 다시 선택하세요.";
+      "전표 검색 조건을 복원할 수 없습니다. 품목과 연결 계정 등 검색 조건을 다시 확인하세요.";
   }
 }
 function offerLookupReturn(){
