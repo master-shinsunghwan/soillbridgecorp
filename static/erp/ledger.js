@@ -135,6 +135,20 @@ export function latestTradePair(row,scope){
   return {qty:String(row.quantity),price:String(row.price)};
 }
 
+const rankWarning="이전 단가의 확정 순서를 확인할 수 없습니다. 장부를 다시 조회하세요.";
+// Ranks can change on refresh. Never break ties by the array's display order.
+function checkedLatestPrice(entries,scope){
+  let best,tied=false,lastDay="";
+  for(const e of entries){
+    if(!samePriceScope(e,scope))continue;
+    if(!Number.isSafeInteger(e.price_order)||e.price_order<1)return {issue:rankWarning};
+    if(e.trade_date>lastDay)lastDay=e.trade_date;
+    if(!best||e.price_order>best.price_order){best=e;tied=false;}
+    else if(e.price_order===best.price_order)tied=true;
+  }
+  return tied||best&&best.trade_date!==lastDay?{issue:rankWarning}:{basis:best};
+}
+
 function latestPrice(entries,scope){
   let best;
   for(const e of entries){
@@ -307,13 +321,8 @@ export function priceSourceError(db,fresh,source,scope,latest=false){
   const product=priceProductError(db,fresh,row.sku_id);
   if(product)return product;
   if(latest){
-    // Server ranks are assigned across books and can change on refresh.
-    // Require one unambiguous newest row within this book and product.
-    const best=latestPrice(fresh.finance.entries,scope);
-    if(!best||fresh.finance.entries.some(e=>samePriceScope(e,scope)&&(
-        !Number.isSafeInteger(e.price_order)||e.price_order<1||e.trade_date>best.trade_date||
-        (e!==best&&e.price_order===best.price_order))))
-      return "이전 단가의 확정 순서를 확인할 수 없습니다. 장부를 다시 조회하세요.";
+    const {basis:best,issue}=checkedLatestPrice(fresh.finance.entries,scope);
+    if(issue||!best)return rankWarning;
     if(best.id!==source.id)
       return "더 최근에 확정된 거래가 있습니다. 이전 단가를 다시 조회하세요.";
   }
@@ -18493,13 +18502,15 @@ export function tradeOpeningHistory(db,entries,snapshot){
 
 // F8 retains the original ledger. Compare the selected line against the refreshed data.
 export function tradeBasisDetails(entries,linked,scope,priceRoom){
-  const prior=latestPrice(entries,scope);
+  const initial=checkedLatestPrice(entries,scope),prior=initial.basis;
   const result={entry:prior?.id,notice:"",room:"",refreshed:linked!==entries};
   if(!Array.isArray(linked)){
     result.notice="연결 거래와 대조 불가 · 장부를 다시 조회하세요.";
     return result;
   }
-  const current=result.refreshed?latestPrice(linked,scope):prior;
+  const check=result.refreshed?checkedLatestPrice(linked,scope):initial;
+  if(initial.issue||check.issue)return {...result,notice:rankWarning};
+  const current=check.basis;
   if(prior?priceLineIssue(prior,current):current){
     result.notice="이전 단가 근거 전표가 바뀌었습니다. 현재 내역은 기존 조회 기준입니다. 장부를 다시 조회한 뒤 확인하세요.";
     return result;
@@ -26567,18 +26578,19 @@ export function ledgerUI({refresh,api,navigate,openPickerItem,openParty,showJour
         const comparisonPrice=source?fileSupplyPrice(source.row[source.side].amount,values.get("qty"),values.get("price"),values.get("tax")):
           Number(number("price"));
         const mismatch=historyMismatch(scope.party_id,scope.sku_id,scope.kind);
-        const basis=invalidDay||mismatch||!scope.sku_id?null:latestPrice(priceEntries.values(),scope);
+        const {basis,issue:rankIssue}=invalidDay||mismatch||!scope.sku_id?{}:checkedLatestPrice(priceEntries.values(),scope);
         info.className="priceNote";
         info.innerHTML=!scope.party_id?"거래처를 선택하세요.":
           invalidDay?"거래일을 확인한 뒤 이전 단가를 조회하세요.":
-          esc(scope.trade_date)+" 기준 · "+(basis?"이전 확정 거래　":"")+previousPriceHTML(basis,comparisonPrice);
+          esc(scope.trade_date)+" 기준 · "+(basis?"이전 확정 거래　":"")+(rankIssue?"":previousPriceHTML(basis,comparisonPrice));
         if(source&&basis&&comparisonPrice===null)info.append(" · 원본 합계와 일치하면 공급단가 차이를 표시합니다.");
         const conflictData=scope.party_id&&(historyDb!==db||reloadLinks&&!reloadLinks.hidden)?linkData(scope.party_id,scope.sku_id):historyDb;
         const priceProgress=priceReturnFor(conflictData);
-        const lineIssue=mismatch||priceIssue(basis);
+        const lineIssue=mismatch||rankIssue||priceIssue(basis);
         const refreshed=!invalidDay&&scope.sku_id&&conflictData&&conflictData!==historyDb;
-        const newer=refreshed&&!lineIssue&&latestPrice(conflictData.finance.entries,scope)?.id!==basis?.id;
-        const issue=lineIssue||(newer?"이전 단가 근거가 바뀌었습니다. 최신 단가는 장부를 다시 조회하세요.":"");
+        const checked=refreshed&&!lineIssue?checkedLatestPrice(conflictData.finance.entries,scope):null;
+        const newer=checked&&checked.basis?.id!==basis?.id;
+        const issue=lineIssue||checked?.issue||(newer?"이전 단가 근거가 바뀌었습니다. 최신 단가는 장부를 다시 조회하세요.":"");
         if(issue){
           const warning=document.createElement("div");
           warning.dataset.priceIssue="";

@@ -1417,8 +1417,8 @@ import {tradeBasisDetails,tradeBasisNotice} from "../static/erp/ledger.js";
     assert.match(tradeBasisNotice(entries,[{...old,...change}],scope),/근거 전표가 바뀌었습니다/);
   }
   assert.doesNotMatch(tradeBasisNotice(entries,[{...old,balance:0}],scope),/바뀌었습니다/);
-  const first={...old,quantity:10,balju_order:"A-10",balju_line:"A-1"};
-  const second={...first,id:"other",price_order:0,balju_line:"A-2"};
+  const first={...old,price_order:2,quantity:10,balju_order:"A-10",balju_line:"A-1"};
+  const second={...first,id:"other",price_order:1,balju_line:"A-2"};
   const credit={...first,id:"ret",target_id:"B",kind:"purchase_return",quantity:2};
   const draft={...credit,id:"pending",state:"draft",quantity:1};
   const initial=[first,second,credit,{...draft,id:"other-return",target_id:"other",quantity:9}];
@@ -1427,6 +1427,12 @@ import {tradeBasisDetails,tradeBasisNotice} from "../static/erp/ledger.js";
     return tradeBasisDetails(initial,linked,scope,row=>review.priceRoom(row,false));
   };
   assert.equal(check(initial).entry,"B");
+  for(const price_order of [null,0,2]){
+    const bad=[first,{...second,price_order}];
+    assert.match(check(bad).notice,/확정 순서/);
+    assert.equal(check(bad).room,"");
+    assert.equal(tradeBasisDetails(bad,bad,scope).entry,undefined);
+  }
   assert.match(check(initial).room,/반출 가능 8개$/);
   assert.match(check([...initial,draft]).room,/반출 가능 7개/);
   assert.match(check([...initial,{...draft,quantity:12}]).room,/수량 확인 필요/);
