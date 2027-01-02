@@ -1377,8 +1377,8 @@ function draw(){
   bindColumns($("list"),v,drawFilteredList);
   if(active==="products"){
     for(const row of $("list").querySelectorAll("[data-row]")){
-      row.setAttribute("aria-keyshortcuts","Shift+F10");
-      row.title="품목 작업 · 오른쪽 클릭 또는 Shift+F10";
+      row.setAttribute("aria-keyshortcuts","Shift+F10 F5");
+      row.title="품목 작업 · 오른쪽 클릭 또는 Shift+F10 · F5 목록 새로고침";
     }
     const names=new Set(productLeadFields.values());
     for(const th of $("list").querySelectorAll("thead tr:first-child th")){
@@ -3443,7 +3443,26 @@ $("home").onclick=()=>{
   if(window.opener&&!window.opener.closed){window.opener.focus();window.close();}
   else location.assign(location.search.includes("mobile=1")?"/?layout=mobile":"/");
 };
-$("reload").onclick=()=>refresh();
+async function reloadProductList(row){
+  if(refreshing||!db)return;
+  // Keyboard focus can be on a different product from the detail pane.
+  // Select before fetching, including when the snapshot is unchanged.
+  if(row&&records[Number(row.dataset.row)]!==selected)row.click();
+  const listView=view(),id=listView.id,origin=document.activeElement;
+  const current=()=>active==="products"&&view()===listView&&listView.id===id&&
+    document.activeElement===origin&&!document.querySelector("dialog[open]");
+  if(!await refresh("","snapshot",current)||active!=="products"||view()!==listView)return;
+  if(id!=null&&listView.id!==id){
+    $("notice").textContent="새로 조회한 목록에 선택했던 품목이 없습니다. 조회 조건과 창고를 확인하세요.";
+    return;
+  }
+  if(row&&document.activeElement===document.body&&!document.querySelector("dialog[open]")){
+    const target=$("list").querySelector(mobile.matches?".cards [data-row].active":"tr[data-row].selected");
+    target?.focus({preventScroll:true});
+    target?.scrollIntoView({block:"nearest",inline:"nearest"});
+  }
+}
+$("reload").onclick=()=>active==="products"?reloadProductList():refresh();
 $("list").onscroll=()=>{if(view()&&!inFinance())view().scroll=$("list").scrollTop;};
 bindSearchInput($("search"),e=>{
   if(!view())return;
@@ -3592,6 +3611,11 @@ document.addEventListener("keydown",e=>{
   // A child control or the Korean IME owns these keystrokes.
   if(e.defaultPrevented||e.isComposing||e.keyCode===229||e.getModifierState?.("AltGraph")||
       document.querySelector("dialog[open]"))return;
+  if(active==="products"&&e.key==="F5"&&!e.ctrlKey&&!e.altKey&&!e.shiftKey&&!e.metaKey){
+    e.preventDefault();
+    if(!e.repeat)reloadProductList(e.target.closest("#list [data-row]"));
+    return;
+  }
   if(active==="products"&&e.ctrlKey&&e.altKey&&!e.shiftKey&&!e.metaKey&&
       (e.code==="KeyS"||e.key==="s"||e.key==="S")&&$("reportFilter")&&
       !e.target.closest("input,textarea,[contenteditable]")){
