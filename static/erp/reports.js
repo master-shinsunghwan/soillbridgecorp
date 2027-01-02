@@ -2028,6 +2028,22 @@ export function showTradePeriod(db,filters,seller=null,api){
   dialog.showModal();
 }
 
+export function statementCopyReason(selected,entries){
+  const ids=new Set(selected.map(r=>r.sale.id).filter(Boolean));
+  let posted=0,draft=0;
+  for(const r of entries){
+    if(r.kind!=="sale_return"||!ids.has(r.target_id)||r.reversal_id||r.factor===-1)continue;
+    if(r.state==="draft")draft++;
+    if(r.state==="posted")posted++;
+  }
+  const reasons=[draft&&"반입 초안 "+fmt(draft)+"건",posted&&"확정 반입 "+fmt(posted)+"건"].filter(Boolean);
+  if(reasons.length)return "선택한 매출에 "+reasons.join(", ")+"이 있어 복사할 수 없습니다.";
+  if(selected.some(({sale:r})=>r.booking_batch||r.balju_order||r.balju_line||r.balju_link))
+    return "발주모아 연결 매출은 새 매출로 복사할 수 없습니다.";
+  if(selected.some(({sale:r})=>r.movement_id))return "물류 수불에 연결된 매출은 새 매출로 복사할 수 없습니다.";
+  return "복사하려면 반품·연동이 없는 수기 매출 전표 한 건의 모든 품목을 선택하세요.";
+}
+
 export function statementRegister(db,view,api,refresh,ledgerRows=null,originHistory=null,copySale=null){
   // An ERP statement already has a source sale. A manual slip can look up
   // its history, but must never import it as a second sale or issue a revision.
@@ -2151,7 +2167,7 @@ export function statementRegister(db,view,api,refresh,ledgerRows=null,originHist
     summary.append(statementSelectionNote(selected));
     const archiveNote=statementArchiveNote(selected);
     if(archiveNote)summary.append(" · "+archiveNote);
-    if(copy&&selected.length&&!busy&&copy.disabled)summary.append(" · 복사하려면 반품·연동이 없는 수기 매출 전표 한 건의 모든 품목을 선택하세요.");
+    if(copy&&selected.length&&!busy&&copy.disabled)summary.append(" · "+statementCopyReason(selected,db.finance.entries));
     if(selected.length>100)summary.append(" · 엑셀은 100건까지 선택하세요.");
   }
   if(write){

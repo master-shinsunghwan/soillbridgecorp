@@ -10039,7 +10039,7 @@ import {statementPrintScope,statementDateFor} from "../static/erp/reports.js";
   assert.equal(statementDateFor(null,[first]).value,"");
   console.log("PASS statement dates follow the exact open selection including explicit blanks and reset on a scope change");
 }
-import {statementMemoCount,statementOrderRefCount,statementOptions,statementStatusLookup,statementRegisterRows,statementLookupLines,statementLookupOrder,registerColumnMatch,printForms,registerTotals,groupedStatements,journalReceipt,journalStatementRows,journalStatementScope,statementSelectionNote,selectedBill,tradePeriodStatements,journalSalesOnly} from "../static/erp/reports.js";
+import {statementMemoCount,statementOrderRefCount,statementOptions,statementStatusLookup,statementRegisterRows,statementLookupLines,statementLookupOrder,registerColumnMatch,printForms,registerTotals,groupedStatements,journalReceipt,journalStatementRows,journalStatementScope,statementSelectionNote,statementCopyReason,selectedBill,tradePeriodStatements,journalSalesOnly} from "../static/erp/reports.js";
 {
   const rows=[["B10",2n,12,2],["B2",100n,5,3],["B1",12n,null,null]].map(([reference,subtotal,due,day])=>({
     sale:{reference,remaining:due},sheet:{subtotal,tax:0n},last:day?{saved_at:"2026-12-0"+day+"T09:00:00Z"}:null
@@ -13657,6 +13657,15 @@ import {filterRecentPrices,recentVoucherLabel,recentSupplyPreview,recentBookKey,
     assert.equal(full.focused,undefined);
     assert.equal(full.partial.size,0);
     assert.equal(statementSelectionNote([]),"");
+    {
+      const sales=[{sale:{id:"origin"}}],back={kind:"sale_return",target_id:"origin",state:"posted"};
+      const ignored=[{...back,reversal_id:"rev"},{...back,factor:-1},{...back,state:"discarded"},{...back,target_id:"other"}];
+      assert.match(statementCopyReason(sales,ignored),/모든 품목/);
+      assert.match(statementCopyReason(sales,[...ignored,back,{...back,state:"draft"}]),/반입 초안 1건, 확정 반입 1건/);
+      assert.match(statementCopyReason([{sale:{balju_line:"L"}}],[]),/발주모아/);
+      assert.match(statementCopyReason([{sale:{movement_id:"M"}}],[]),/물류/);
+      console.log("PASS statement copy reasons distinguish active returns and linked orders");
+    }
     assert.equal(statementLineScope({}),"");
     assert.equal(statementLineScope({voucher_ref:"A1",voucher_count:1,voucher_line:1}),"");
     assert.equal(statementLineScope({...child,voucher_line:"2"}),"전체 2개 중 2번 품목만");
