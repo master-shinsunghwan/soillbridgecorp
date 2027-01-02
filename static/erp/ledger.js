@@ -24871,7 +24871,7 @@ export function ledgerUI({refresh,api,navigate,openPickerItem,openParty,showJour
         note.after(change);
         restore.after(reload);
         note.setAttribute("role","status");
-        refreshReturnSource=async (opener,afterRejection=false)=>{
+        refreshReturnSource=async (opener,afterRejection=false,checkedSnapshot=null)=>{
           const periodButton=form.querySelector("[data-closed-period] button");
           if(writing||reload.disabled||periodButton?.disabled)return;
           if(sourceEntry)recheckReturnSources.add(sourceEntry);
@@ -24924,7 +24924,7 @@ export function ledgerUI({refresh,api,navigate,openPickerItem,openParty,showJour
           note.textContent=returnWarning;
           form.oninput();
           try{
-            const fresh=await api().catch(error=>{
+            const fresh=checkedSnapshot??await api().catch(error=>{
               if(error instanceof TypeError||error instanceof SyntaxError)
                 throw Error("반품 잔여를 불러오지 못했습니다. 연결을 확인하고 다시 조회하세요.");
               throw error;
@@ -25457,7 +25457,21 @@ export function ledgerUI({refresh,api,navigate,openPickerItem,openParty,showJour
       if(issue)return issue;
       if(r.movement_id&&!verifiedRecoveryIndex(fresh))return "회수 내역을 확인하지 못했습니다. 반품 잔여를 다시 조회하세요.";
       returnReviewNotice=returnSaveNotice(r,reviewedReturn,fresh.finance.entries,fresh.fulfilment,data,retry);
-      return returnReviewNotice;
+      if(!returnReviewNotice||!refreshReturnSource)return returnReviewNotice;
+      const reload=form.querySelector("[data-return-reload]");
+      if(!reload)return returnReviewNotice;
+      // Use the exact preflight snapshot after unlocking. Never retry the write.
+      return {message:returnReviewNotice,refreshBalance:async()=>{
+        if(!dialog.open||!form.contains(reload))return;
+        const before=reviewedReturn;
+        await refreshReturnSource(reload,false,fresh);
+        if(before!==reviewedReturn&&dialog.open&&form.contains(reload)&&!returnWarning){
+          const message="반품 잔여가 변경되어 저장하지 않았습니다. 수량과 세액을 확인하세요.";
+          rejectedReturn={message,qty:form.elements.qty.value,tax:form.elements.tax.value};
+          $("moneyError").textContent=message;
+          if(!form.elements.qty.validity.valid)form.elements.qty.focus();
+        }
+      }};
     };
     else if(batch||singleReview||copying){
       // Single copies, including cash and charges, have no multi-line editor.
@@ -27757,7 +27771,7 @@ export function ledgerUI({refresh,api,navigate,openPickerItem,openParty,showJour
     const selectedMemo=selectedMemos.get(form.elements.memo);
     const checkTerms=checkDraftTerms?.(data);
     const settlementSource=checkTerms&&["receipt","payment"].includes(data.kind)&&form.querySelector("#reselectOriginal");
-    let staleSettlement=false;
+    let staleSettlement=false,refreshBalance;
     if(repeat)repeat.disabled=true;
     const isDraft=["draft","voucher_settlement"].includes(data.op);
     let journalWatch;
@@ -27790,6 +27804,11 @@ export function ledgerUI({refresh,api,navigate,openPickerItem,openParty,showJour
           }
           const issue=checkTerms(fresh,retry);
           if(issue){
+            if(issue.refreshBalance){
+              refreshBalance=issue.refreshBalance;
+              $("moneyError").textContent=issue.message;
+              return;
+            }
             staleSettlement=!!settlementSource;
             $("moneyError").textContent=issue+(staleSettlement?" 입력은 유지됩니다. 원전표 다시 선택으로 잔액을 확인하세요.":"");
             return;
@@ -27988,6 +28007,7 @@ export function ledgerUI({refresh,api,navigate,openPickerItem,openParty,showJour
       if(repeat)repeat.disabled=!!data.extraItems&&!data.oneVoucher;
       writing=$("moneyClose").disabled=false;
       $("moneySubmit").disabled=$("moneySubmit").hidden||!!form.querySelector("[data-credit-reload][data-stale]");
+      if(refreshBalance)await refreshBalance();
       if(staleSettlement&&dialog.open&&form.contains(settlementSource)){
         settlementBlocks.get(settlementSource)("배정 가능 금액을 다시 확인하세요.");
         settlementSource.focus();
