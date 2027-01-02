@@ -15092,6 +15092,13 @@ assert.match(byBook,/&lt;업체&gt;/);
 assert.match(byBook,/P1/);
 assert.match(byBook,/-10,000/);
 assert.equal(historyBookSummary([{...line,state:"draft"}],{}),"");
+{
+  const filtered=historyBookSummary([line],{baljuOrder:"SO-PRIVATE",baljuLine:"UID-PRIVATE",
+    historyAlias:"PRIVATE-ALIAS",includeReturns:true},"전용 별칭 · <P1> · 매입·반출만 표시");
+  assert.match(filtered,/전용 별칭 · &lt;P1&gt; · 매입·반출만 표시/);
+  assert.match(filtered,/발주모아 번호 조건 적용 · 원전표 연결 반품 포함/);
+  assert.doesNotMatch(filtered,/PRIVATE|<P1>/);
+}
 assert.equal(report.count,7);
 assert.equal(report.lines.length,5);
 assert.equal(report.sales.net,28000n);

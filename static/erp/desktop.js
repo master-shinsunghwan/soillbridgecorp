@@ -2154,12 +2154,12 @@ export function itemReportGroups(index,{from,to,party,sku,mode,average}){
 }
 
 // Use the already filtered history, before the detail display limit is applied.
-export function historyBookSummary(found,q){
+export function historyBookSummary(found,q,aliasScope=""){
   const {lines,count,vouchers,reversals}=itemReportGroups(found,{mode:"period"});
   if(!count)return "";
   const cols=["거래처 · 코드","품목 · 구분","수량","공급가액","세액","합계"];
   return `<summary>품목 거래내역 · 거래처별 집계 · 검색 전체 ${fmt(count)}행<span> · 펼치면 집계만 인쇄</span></summary>
-    <section class="ioSheet"><small>${esc(slipPrintConditions(q,"거래처 코드순"))} · 전표 ${fmt(vouchers)}건 · 취소 ${fmt(reversals)}행 · 반품과 취소 차감 · 원</small>
+    <section class="ioSheet"><small>${esc([slipPrintConditions(q,"거래처 코드순"),aliasScope].filter(Boolean).join(" · "))} · 전표 ${fmt(vouchers)}건 · 취소 ${fmt(reversals)}행 · 반품과 취소 차감 · 원</small>
     <div class="ioLine ioHead">${cols.map(c=>"<span>"+c+"</span>").join("")}</div>
     ${lines.map(r=>`<div class="ioLine"><span data-label="거래처">${esc([r.party,r.partyCode].filter(Boolean).join(" · "))}</span>
       <span data-label="품목">${esc([r.code,r.product].filter(Boolean).join(" "))} · ${tradeLabel(r.kind,kinds[r.kind])}</span>
@@ -3305,7 +3305,7 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
           (pickerItem?`<td data-label="전표번호">${esc(printedVoucherNumber(r))}</td></tr>`:`<td data-label="전표번호"><button type="button">${esc(printedVoucherNumber(r))}</button></td></tr>`);
       }).join("")+"</tbody></table>";
     if(productHistory){
-      const html=historyBookSummary(found,q);
+      const html=historyBookSummary(found,q,aliasScope);
       if(html){
         const books=document.createElement("details");
         books.dataset.bookSummary="";
@@ -3479,7 +3479,10 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
     const ledgerJump=alternate&&tabbed&&["ledger","cash"].includes(origin);
     const productJump=productHistory&&origin==="products";
     const resume=moves||ledgerJump||productJump?{query:Object.fromEntries(new FormData(form)),id:r.id,factor:r.factor,open:stats.open}:null;
-    if(productJump)resume.skuId=r.sku_id;
+    if(productJump){
+      resume.skuId=r.sku_id;
+      resume.byBook=!!modal.querySelector("[data-book-summary][open]");
+    }
     if(ledgerJump)Object.assign(resume,{mode,sort:displayOrders.get(mode),sku:pickedProduct?.id});
     pick(r,alternate?otherTab:undefined,resume);
   }
@@ -3580,6 +3583,12 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
     }
     resumedMatches=draw();
     stats.open=open;
+    // This expansion also controls which report prints. Restore the choice
+    // only for the same search, with freshly calculated groups.
+    if(productHistory&&resume.byBook){
+      const books=modal.querySelector("[data-book-summary]");
+      if(books)books.open=true;
+    }
   }else if(!tabbed)draw();
   modal.showModal();
   if(resume){
