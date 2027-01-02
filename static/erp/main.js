@@ -362,7 +362,7 @@ function navigate(tab,task,value,factor=1,ledgerStockId=null){
   else if(task==="report")stockReport(db);
   else if(task==="scheduled")openReports(db,api,escapeHTML);
   else if(task==="warehouses")showWarehouses();
-  else if(task==="warehouseReport")warehouseReport(db,api,escapeHTML);
+  else if(task==="warehouseReport")warehouseReport(db,api,escapeHTML,state.warehouse);
   else if(task&&!["date","scope","drafts","moveParty","moveSku"].includes(task))ledger.open(task);
   if(task==="date"&&value==="1")$(tab==="moves"?"moveFrom":"dayFrom")?.focus();
 }
@@ -1199,7 +1199,7 @@ function draw(){
     $("commands").insertAdjacentHTML("beforeend",button("창고관리",'id="warehouses"'));
     $("warehouses").onclick=showWarehouses;
     $("commands").insertAdjacentHTML("beforeend",button("창고별 보고서",'id="warehouseReport"'));
-    $("warehouseReport").onclick=()=>warehouseReport(db,api,escapeHTML);
+    $("warehouseReport").onclick=()=>warehouseReport(db,api,escapeHTML,v.warehouse);
     $("commands").insertAdjacentHTML("beforeend",button("발주예측",'id="forecastOpen"'));
     $("forecastOpen").disabled=!records.length;
     $("forecastOpen").onclick=()=>forecastDialog(records,db.asOf,escapeHTML);

@@ -1472,7 +1472,7 @@ export function categoryDialog(db,api,esc,refresh,select,orders=false){
   document.body.append(modal);modal.showModal();draw();
 }
 
-export function warehouseReport(db,api,esc){
+export function warehouseReport(db,api,esc,initialWarehouse=""){
   if(document.querySelector("dialog[open]")||!db.permissions.includes("erp_view"))return;
   const modal=document.createElement("dialog"),actor=db.actor;
   modal.id="tradePreview";
@@ -1485,6 +1485,7 @@ export function warehouseReport(db,api,esc){
     </div><section><h2>창고별 재고 보고서</h2><p role="status"></p><div data-list></div></section>`;
   const find=q=>modal.querySelector(q),select=find("select"),list=find("[data-list]"),status=find("[role=status]");
   const print=find("[data-print]"),xlsx=find("[data-xlsx]");
+  if(initialWarehouse)select.add(new Option(initialWarehouse,initialWarehouse,true,true));
   const headers=["창고","품목코드","품목명","단위","실물","홀딩","출고예약","검수","안전","판매가능"];
   let serial=0;
   function clear(message){
@@ -1499,6 +1500,10 @@ export function warehouseReport(db,api,esc){
     try{
       const {stock,names,revision,asOf}=await api({op:"warehouse_report",actor,warehouse});
       if(!modal.open||serial!==turn)return;
+      if(warehouse&&(!names.includes(warehouse)||stock.some(r=>r.warehouse!==warehouse))){
+        clear("선택한 창고와 조회 결과가 다릅니다. 출력 범위를 확인하고 다시 조회하세요.");
+        return;
+      }
       select.replaceChildren(new Option("출력 지정 창고 전체",""),...names.map(n=>new Option(n,n)));
       select.value=warehouse;
       status.textContent=`${warehouse||"출력 지정 창고 전체"} · ${stock.length.toLocaleString("ko-KR")}건 · ${local(asOf)} 한국 시간 기준`;
