@@ -356,8 +356,15 @@ export function documents(db,view,api){
     const doc=revision?.document||current;
     const paper=sheet(out,doc,revision);
     const actions=add(paper,"div","","docActions");
-    add(actions,"button","PDF 저장","primary").onclick=()=>run(()=>download("document_pdf",doc,revision));
-    add(actions,"button","인쇄용 PDF 열기").onclick=()=>run(()=>download("document_pdf",doc,revision,true));
+    const pdf=add(actions,"button","PDF 저장","primary");
+    const print=add(actions,"button","인쇄용 PDF 열기");
+    const scope=revision?"보관본 "+revision.revision+"차 기준":"현재 원장 기준 · 보관용 표시 문구는 포함되지 않습니다.";
+    for(const button of [pdf,print]){
+      button.title=scope;
+      button.setAttribute("aria-description",scope);
+    }
+    pdf.onclick=()=>run(()=>download("document_pdf",doc,revision));
+    print.onclick=()=>run(()=>download("document_pdf",doc,revision,true));
     const edit=add(out,"div","","docEdit");
     if(revision){
       add(edit,"h3","내부 보관 이력 · "+revision.revision+"차");
@@ -429,12 +436,13 @@ export function documents(db,view,api){
         versions.focus();
       };
     }
-    if(revision&&!recent&&current){
+    if(revision&&current){
       if(current.stamp!==doc.stamp){
         // The live ledger has no saved customer-facing note to compare.
         add(edit,"p","현재 원장 · "+revisionSummary(revision,{...current,note:doc.note}));
       }
       add(edit,"button","현재 내역 확인").onclick=()=>{
+        if(!mayLeave())return;
         versions.value="";
         display(current,history);
         versions.focus();
