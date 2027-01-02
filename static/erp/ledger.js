@@ -24561,7 +24561,7 @@ export function ledgerUI({refresh,api,navigate,openPickerItem,openParty,showJour
       syncSettlement();
     }
     let reviewedReturn,used,returnWarning="",exhausted=null,returnPlans=db.finance.plans,refreshRecovery,stockData=historyDb;
-    let rejectedReturn;
+    let rejectedReturn,returnReviewNotice;
     function clearReturnRejection(){
       if(rejectedReturn&&$("moneyError").textContent===rejectedReturn.message)$("moneyError").textContent="";
       rejectedReturn=null;
@@ -24868,6 +24868,10 @@ export function ledgerUI({refresh,api,navigate,openPickerItem,openParty,showJour
             if(sourceOrder)sourceOrder.hidden=false;
             showSlipBalance(balanceHint,r.party_id,false,null,"",fresh);
             reviewedReturn=returnBaseline(refreshedMoves);
+            // Clear only this form's stale-balance prompt after a successful
+            // refresh. Other errors and a failed lookup still need attention.
+            if(returnReviewNotice&&$("moneyError").textContent===returnReviewNotice)$("moneyError").textContent="";
+            returnReviewNotice=null;
             if(!afterRejection)clearReturnRejection();
           }catch(error){
             if(!dialog.open||!reload.isConnected)return;
@@ -25283,7 +25287,8 @@ export function ledgerUI({refresh,api,navigate,openPickerItem,openParty,showJour
         voucherCatalogChange(r,db,fresh);
       if(issue)return issue;
       if(r.movement_id&&!verifiedRecoveryIndex(fresh))return "회수 내역을 확인하지 못했습니다. 반품 잔여를 다시 조회하세요.";
-      return returnSaveNotice(r,reviewedReturn,fresh.finance.entries,fresh.fulfilment,data,retry);
+      returnReviewNotice=returnSaveNotice(r,reviewedReturn,fresh.finance.entries,fresh.fulfilment,data,retry);
+      return returnReviewNotice;
     };
     else if(batch||singleReview||copying){
       // Single copies, including cash and charges, have no multi-line editor.

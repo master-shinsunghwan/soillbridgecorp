@@ -6153,6 +6153,10 @@ for(const kind of ["sale","purchase"]){
   assert.match(check({...draft,author:6},data.request),/8 → 6/);
   assert.match(check({...draft,tax:201},data.request),/잔여 세액 변경/);
   assert.equal(check(draft,data.request),"");
+  const changedTax=returnSaveNotice(source,before,[source,{...entry,tax:201}],[],data);
+  assert.match(changedTax,/잔여 세액 변경 · 800원 → 799원.*반품 잔여 다시 조회/);
+  assert.doesNotMatch(changedTax,/수량 변경/);
+  assert.equal(returnSaveNotice(source,{...before,tax:799},[source,{...entry,tax:201}],[],data),"");
 }
 {
   const base={id:"a",state:"posted",kind:"sale",quantity:2};
