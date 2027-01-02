@@ -1399,6 +1399,8 @@ function draw(){
       $("commands").insertAdjacentHTML("beforeend",button("입출구분별 집계","data-slip-find")+button("입출품목 집계표","data-item-report"));
     }
   }
+  if(active==="products")$("commands").insertAdjacentHTML("beforeend",
+    button("검색 지우기",'data-product-clear title="검색어와 열 검색만 지웁니다. 분류·브랜드·정렬·표시 설정 유지 · ↓ 목록 이동"'));
   $("commands").insertAdjacentHTML("beforeend",button("초기화","data-reset-list"));
   const cardFields=active==="products"?displayFields():[];
   const order=fieldSelect?movementColumnOrder(headers.length,v.columnOrder):
@@ -3534,6 +3536,12 @@ document.addEventListener("click",e=>{
     return;
   }
   if(d.moveMenu!==undefined)return showMovementActions();
+  if(active==="products"&&d.productClear!==undefined){
+    Object.assign(view(),{query:"",filters:{},scroll:0});
+    drawFilteredList();
+    $("commands").querySelector("[data-product-clear]")?.focus({preventScroll:true});
+    return;
+  }
   if(d.resetList!==undefined){
     if(active==="products")resetProductLayout();
     view().hasStock=false;go(active,"");return;
@@ -3710,7 +3718,7 @@ document.addEventListener("keydown",e=>{
       matchMedia("(min-width:761px)").matches){
     const row=e.target.closest("#list tbody tr[data-row]");
     let target;
-    if(e.key==="ArrowDown"&&(e.target===$("search")||e.target.matches("#commands [data-reset-list]"))){
+    if(e.key==="ArrowDown"&&(e.target===$("search")||e.target.matches("#commands [data-reset-list],#commands [data-product-clear]"))){
       target=$("list").querySelector("tbody tr.selected")||$("list").querySelector("tbody tr[data-row]");
     }else if(row&&e.target===row){
       if(e.key==="Tab")target=$("search");
