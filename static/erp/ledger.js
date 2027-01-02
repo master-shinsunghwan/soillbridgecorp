@@ -25585,7 +25585,7 @@ export function ledgerUI({refresh,api,navigate,openPickerItem,openParty,showJour
         const movement=form.elements.movement;
         const selectedRecovery=movement&&!movement.disabled?recoveries.find(m=>m.action_id===movement.value):null;
         if(originalProduct)showVoucherHistory(returnHistoryData,r.party_id,r.kind,originalProduct,
-          {returnEntry:r.id,focusReturn:!!excessReturnLimit(form.elements.qty.value,form.elements.qty.max),
+          {returnEntry:r.id,focusReturn:!!exhausted||!!excessReturnLimit(form.elements.qty.value,form.elements.qty.max),
            selectedRecovery:selectedRecovery??null});
         return;
       }
