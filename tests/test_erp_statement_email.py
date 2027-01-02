@@ -61,6 +61,10 @@ class StatementEmailTests(unittest.TestCase):
                   const notice={...first,kind:"notice",lines:[line],total:"6520",tax:"0",late:"0"};
                   const late={...line,ref:"S2",due:"2025-12-31",label:"기한 경과",applied:3257,amount:3263};
                   const prior={...notice,stamp:"OLD",lines:[line,late],total:"9783",late:"3263"};
+                  if(data.to<day){
+                    const archived={...notice,start:data.to,end:data.to,lines:[{...line,day:data.to}]};
+                    return {documents:[],history:[version(1,archived,"")]};
+                  }
                   return {documents:[notice],history:[version(1,prior,"")]};
                 }
                 if(failRead){failRead=false;throw Error("일시적인 조회 실패");}
@@ -130,6 +134,14 @@ class StatementEmailTests(unittest.TestCase):
             expect(page.locator(".docEdit")).to_contain_text("기한 경과 -3,263원 · 미수 전표 -1행")
             expect(page.locator("article")).not_to_contain_text("미수 전표 -1행")
             expect(page.locator(".docTotal b")).to_have_text("6,520원")
+            page.locator('[name="to"]').fill("2025-12-31")
+            page.locator("#docsFilter").evaluate("form=>form.requestSubmit()")
+            expect(page.locator("#docsStatus")).to_contain_text("2025-12-31 기준 미수금 안내장 · 보관본 1건")
+            expect(page.locator("#docsStatus")).not_to_contain_text("일괄 ZIP")
+            expect(page.locator("#docsZip")).to_be_hidden()
+            expect(page.locator(".docEdit")).to_contain_text("이전 기준일의 안내장은 보관본만 조회")
+            expect(page.locator("article")).to_contain_text("보관본 1차")
+            expect(page.locator("article")).not_to_contain_text("오늘 날짜로 조회")
             page.locator("#docsClose").click()
             expect(page.locator("#docsDialog")).to_be_hidden()
 

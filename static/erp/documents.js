@@ -245,12 +245,20 @@ export function documents(db,view,api){
     for(const doc of [...result.documents,...result.history.map(v=>v.document)]){
       if(!choices.has(doc.party))choices.set(doc.party,doc);
     }
-    if(!choices.size){status.textContent="해당 조건의 내역이나 보관본이 없습니다.";return;}
+    const pastNotice=filter.kind==="notice"&&end<today;
+    if(!choices.size){
+      status.textContent=pastNotice?
+        end+" 기준으로 보관한 미수금 안내장이 없습니다. 현재 미수금은 오늘 날짜로 조회하세요.":
+        "해당 조건의 내역이나 보관본이 없습니다.";
+      return;
+    }
     for(const doc of choices.values())picker.add(new Option(doc.name+" · "+doc.code,doc.party));
     if(choices.has(prefer))picker.value=prefer;
     bar.hidden=false;
     zip.hidden=!result.documents.length||result.documents.length>30;
-    status.textContent="현재 문서 "+result.documents.length+"건 · 보관본 "+result.history.length+
+    status.textContent=pastNotice?
+      end+" 기준 미수금 안내장 · 보관본 "+result.history.length+"건 · 보관 당시 금액입니다. 현재 미수금은 오늘 날짜로 조회하세요.":
+      "현재 문서 "+result.documents.length+"건 · 보관본 "+result.history.length+
       "건　일괄 ZIP은 현재 내역만 거래처별 PDF로 저장합니다. 최대 30곳 · 외부 미발송";
     choose(saved,pendingReview,correction);
   }
@@ -388,6 +396,7 @@ export function documents(db,view,api){
     if(revision&&!recent)add(edit,"p",revision!==last?
       "과거 보관본입니다. 최신 "+last.revision+"차를 확인하세요.":
       current?"최신 보관본과 현재 내역이 다릅니다. 현재 내역에서 정정본을 보관하세요.":
+      doc.kind==="notice"&&doc.end<today?"이전 기준일의 안내장은 보관본만 조회할 수 있습니다.":
       "현재 내역이 없어 발송 미리보기를 기록할 수 없습니다.","baljuWarning");
     if(revision&&revision!==last){
       add(edit,"button","최근 보관본 확인").onclick=()=>{
