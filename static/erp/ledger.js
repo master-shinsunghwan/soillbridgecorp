@@ -10646,7 +10646,7 @@ export function clearedTermsNotice(db,previous,scope){
   const {kind,party,sku,resetQty,resetPrice,qtyOrigin,recentQtyId,recentPair,recentId,privatePriceOrigin,catalogLabel}=previous;
   const before=previousScopeLabel(db,JSON.stringify([party,kind,sku,""]),true);
   const after=previousScopeLabel(db,scope,true);
-  const [partner]=JSON.parse(scope);
+  const [partner,,,charge]=JSON.parse(scope);
   const quantity=resetQty&&(qtyOrigin||(recentQtyId||recentPair&&recentId?"최근 거래":"선택"));
   const price=resetPrice&&(privatePriceOrigin?"전용품목":recentId?"최근 거래":catalogLabel?"품목대장":"선택");
   const source=quantity&&quantity===price?quantity+" 수량·단가":
@@ -10654,7 +10654,7 @@ export function clearedTermsNotice(db,previous,scope){
   const change=resetQty&&resetPrice?"수량을 1로 되돌리고 단가를 비웠습니다.":
     resetQty?"수량을 1로 되돌렸습니다.":"단가를 비웠습니다.";
   return before+" → "+after+(partner?"":" · 거래처 미선택")+" / "+source+" 적용 해제. "+
-    change+" 세액과 재고 반영을 다시 확인하세요.";
+    change+(charge?" 공급가액과 세액을 확인하세요. 비용은 재고에 반영되지 않습니다.":" 세액과 재고 반영을 다시 확인하세요.");
 }
 
 // An explicit VAT amount may precede the item or price. Do not infer a

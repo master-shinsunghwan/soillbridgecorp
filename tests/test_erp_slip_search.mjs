@@ -12510,6 +12510,12 @@ import {clearedTermsNotice} from "../static/erp/ledger.js";
   assert.match(notice({resetPrice:false}),/전용품목 수량 적용 해제. 수량을 1로 되돌렸습니다/);
   assert.match(notice({},["","purchase","pan",""]),/매입 · PAN · 거래처 미선택/);
   assert.match(notice({},["buyer","purchase","kit",""]),/매입 · P1 · KIT/);
+  for(const [party,kind] of [["dest","sale"],["buyer","purchase"]]){
+    const shipping=notice({},[party,kind,"","shipping"]);
+    assert.match(shipping,/배송비 .*공급가액과 세액을 확인하세요\. 비용은 재고에 반영되지 않습니다/);
+    assert.doesNotMatch(shipping,/재고 반영을 다시 확인/);
+    assert.match(notice({},[party,kind,"pan",""]),/세액과 재고 반영을 다시 확인/);
+  }
   assert.match(notice({},["dest","sale","","shipping"]),/매출 · S2 · 배송비/);
   const mixed=notice({privatePriceOrigin:false,recentId:"S-101",recentQtyId:null});
   assert.match(mixed,/전용품목 수량 · 최근 거래 단가/);
