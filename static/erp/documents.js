@@ -261,11 +261,17 @@ export function documents(db,view,api){
     for(const doc of choices.values())picker.add(new Option(doc.name+" · "+doc.code,doc.party));
     if(choices.has(prefer))picker.value=prefer;
     bar.hidden=false;
-    zip.hidden=!result.documents.length||result.documents.length>30;
+    const count=result.documents.length;
+    zip.hidden=!count||count>30;
+    zip.textContent="현재 내역 "+count+"곳 일괄 ZIP";
+    zip.title="조회 조건에 맞는 현재 내역 전체 · 개별 선택과 무관 · 보관본 제외";
+    zip.setAttribute("aria-description",zip.title);
+    const scope=!count?"현재 내역이 없어 보관본만 조회할 수 있습니다.":
+      count>30?"일괄 ZIP은 최대 30곳까지 가능합니다. 조회 범위를 줄여 주세요.":
+      "일괄 ZIP은 선택한 문서와 관계없이 조회된 현재 내역 전체를 거래처별 PDF로 저장합니다. 보관본 제외 · 외부 미발송";
     status.textContent=pastNotice?
       end+" 기준 미수금 안내장 · 보관본 "+result.history.length+"건 · 보관 당시 금액입니다. 현재 미수금은 오늘 날짜로 조회하세요.":
-      "현재 문서 "+result.documents.length+"건 · 보관본 "+result.history.length+
-      "건　일괄 ZIP은 현재 내역만 거래처별 PDF로 저장합니다. 최대 30곳 · 외부 미발송";
+      "현재 문서 "+count+"건 · 보관본 "+result.history.length+"건　"+scope;
     if(prefer&&!choices.has(prefer)){
       // Repeating the same lookup must not open a different customer's document.
       selectedParty=prefer;
