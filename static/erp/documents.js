@@ -188,6 +188,7 @@ export function documents(db,view,api){
   const status=el("docsStatus"),out=el("docsBody"),zip=el("docsZip");
   const today=db.asOf.slice(0,10),write=db.permissions.includes("erp_finance_write");
   let result,query,busy=false,hasDraft=null;
+  let selectedParty="";
   function mayLeave(){
     return !hasDraft?.()||confirm("저장하지 않은 문구와 사유를 지우고 계속할까요?");
   }
@@ -232,7 +233,7 @@ export function documents(db,view,api){
       setTimeout(()=>URL.revokeObjectURL(url),120000);
     }catch(error){win?.close();throw error;}
   }
-  async function load(prefer="",saved="",pendingReview=null,correction=null){
+  async function load(prefer=selectedParty,saved="",pendingReview=null,correction=null){
     const end=f.to.value;
     const filter={actor:db.actor,kind:f.kind.value,from:f.kind.value==="sales"?f.from.value:end,to:end,party:f.party.value};
     const fresh=await api({...filter,op:"document_list"});
@@ -260,10 +261,28 @@ export function documents(db,view,api){
       end+" 기준 미수금 안내장 · 보관본 "+result.history.length+"건 · 보관 당시 금액입니다. 현재 미수금은 오늘 날짜로 조회하세요.":
       "현재 문서 "+result.documents.length+"건 · 보관본 "+result.history.length+
       "건　일괄 ZIP은 현재 내역만 거래처별 PDF로 저장합니다. 최대 30곳 · 외부 미발송";
+    if(prefer&&!choices.has(prefer)){
+      // Repeating the same lookup must not open a different customer's document.
+      selectedParty=prefer;
+      const prompt=new Option("거래처를 다시 선택하세요","");
+      prompt.disabled=true;
+      picker.add(prompt,0);
+      picker.value="";
+      const summary=status.textContent;
+      status.textContent="선택했던 거래처가 조회 결과에 없습니다. 거래처를 다시 선택하세요. "+summary;
+      picker.onchange=()=>{
+        if(!choices.has(picker.value))return;
+        prompt.remove();
+        status.textContent=summary;
+        choose();
+      };
+      return;
+    }
     choose(saved,pendingReview,correction);
   }
   function choose(saved="",pendingReview=null,correction=null){
     const pid=picker.value;
+    selectedParty=pid;
     const doc=result.documents.find(d=>d.party===pid);
     const history=result.history.filter(h=>h.party_id===pid);
     versions.replaceChildren();
@@ -494,6 +513,7 @@ export function documents(db,view,api){
   function mode(){
     if(!mayLeave()){f.kind.value=activeKind;return;}
     if(activeKind!==f.kind.value){
+      selectedParty="";
       ends[activeKind]=f.to.value;
       activeKind=f.kind.value;
       f.to.value=ends[activeKind];
@@ -510,6 +530,7 @@ export function documents(db,view,api){
       e.target.value=query[e.target.name];
       return;
     }
+    selectedParty="";
     reset();
   };
   form.onsubmit=e=>{e.preventDefault();if(mayLeave())run(()=>load());};

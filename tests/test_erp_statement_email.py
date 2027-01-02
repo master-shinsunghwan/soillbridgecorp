@@ -68,9 +68,33 @@ class StatementEmailTests(unittest.TestCase):
                   return {documents:[notice],history:[version(1,prior,"")]};
                 }
                 if(failRead){failRead=false;throw Error("일시적인 조회 실패");}
-                return {documents:[current,{...current,party:"q",code:"Q",name:"두번째"}],history:[version(2,current,"새 안내"),version(1,first,"옛 안내")]};
+                if(window.omitSecond)return {documents:[current],history:[]};
+                const rows=[current,{...current,party:"q",code:"Q",name:"두번째"}];
+                if(window.reverseList)rows.reverse();
+                return {documents:rows,history:[version(2,current,"새 안내"),version(1,first,"옛 안내")]};
               });
             }""")
+            picker = page.locator("#docsParty")
+            reload_list = lambda: page.locator("#docsFilter").evaluate("form=>form.requestSubmit()")
+            picker.select_option("q")
+            reload_list()
+            expect(picker).to_have_value("q", timeout=1200)
+            expect(page.locator("article")).to_contain_text("두번째")
+            expect(page.locator('#docsFilter [name="party"]')).to_have_value("")
+            page.evaluate("window.reverseList=true")
+            reload_list()
+            expect(picker).to_have_value("q")
+            expect(picker.locator("option").first).to_have_attribute("value","q")
+            page.evaluate("window.reverseList=false;window.omitSecond=true")
+            for _ in range(2):
+                reload_list()
+                expect(picker).to_have_value("")
+                expect(page.locator("article")).to_have_count(0)
+                expect(page.locator("#docsStatus")).to_contain_text("선택했던 거래처")
+            picker.select_option("p")
+            expect(page.locator("article")).to_contain_text("가상")
+            page.evaluate("window.omitSecond=false")
+            reload_list()
             note = page.get_by_label("거래처에 표시할 문구 (선택)")
             correction = page.get_by_label("내부 정정 사유 (필수)")
             note.fill("업체 전용 문구")
