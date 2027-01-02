@@ -785,7 +785,7 @@ function detail(r) {
       button(active==="products"&&!db.finance?"수불내역 (F8)":"수불내역",'data-jump="moves"')+command("receive")+(s.blocked?command("inspect"):"")+
       command("transfer",false,"창고 이동")+command("loss",false,"분실·폐기")+
       (db.componentRecipes?.[s.id]?.parts.length?button(can("reserve")?"세트 주문예약":"세트 구성 조회","data-components","primary"):command("reserve")+command("hold",true));
-    if(active==="stock"&&holds?.length)actions+=button("업체별 홀딩",'data-jump="holds"');
+    if(holds?.length)actions+=button("업체별 홀딩",'data-jump="holds"');
   } else if(active==="parties"){
     desc=info(tradeLabel(r)+"　"+r.code+"　"+r.name);
     if(!balances)desc+=info("전표와 확정·취소 내역이 일치하지 않습니다. 잔액을 다시 조회하세요.");
@@ -3737,7 +3737,7 @@ document.addEventListener("click",e=>{
     const s=item(selected);
     go("moves",s.code);
     view().exactStock=s.id;view().warehouse=s.warehouse;draw();
-  }else if((d.jump==="holds"&&active==="stock")||(d.jump==="stock"&&["holds","moves"].includes(active))||
+  }else if((d.jump==="holds"&&stockView())||(d.jump==="stock"&&["holds","moves"].includes(active))||
       (d.jump==="transferTarget"&&active==="moves")){
     const s=d.jump==="transferTarget"?transferDestination(selected):item(selected);
     if(!s)return;
