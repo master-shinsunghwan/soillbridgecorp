@@ -900,7 +900,7 @@ export function returnProgress(row,used,unit="",entries=null,sibling=false){
     !["sale","purchase"].includes(row.kind)||!used)return "";
   if(row.cost_type)return sibling?"":chargeProgress(row,used,entries);
   const note=(html,warning=false)=>sibling?
-    '<br><small data-sibling-return data-internal-note'+(warning?' class="baljuWarning"':'')+'>'+html+'</small>':
+    '<small data-slip-row-detail data-sibling-return data-internal-note'+(warning?' class="baljuWarning"':'')+'>'+html+'</small>':
     '<div data-return-progress class="dayNoteHit '+(warning?'baljuWarning':'priceNote')+'">'+html+'</div>';
   if(used.orderWarning)return note(esc(used.orderWarning),true);
   if(!used.quantity)return "";
@@ -7311,7 +7311,7 @@ export function slipStockDetail(row,product,lines,db,stocks){
   return lines.some(e=>e.sku_id===row.sku_id&&e.manual_stock_id)?"재고 · 장부만":"";
 }
 
-export function slipLineTable(r,product,voucher=null,products=null,{cashBook=false,detailDb=null,charge=""}={}){
+export function slipLineTable(r,product,voucher=null,products=null,{cashBook=false,detailDb=null,returns=null,charge=""}={}){
   const item=r&&!r.book_id&&!r.credit_source_id;
   const lines=voucher?.lines||(item?[r]:[]);
   // Only identified, standalone charges use a bookkeeping quantity of one.
@@ -7335,10 +7335,12 @@ export function slipLineTable(r,product,voucher=null,products=null,{cashBook=fal
         slipStockDetail(e,p,lines,detailDb),e.item_note&&"품목 비고 · 내부용 · "+e.item_note,
         ...itemMemoFields(e).map(([label,value])=>label+" · 내부용 · "+value)
       ].filter(Boolean).map(value=>`<small data-slip-row-detail data-internal-note>${esc(value)}</small>`).join(""):"";
-        return `<tr${voucher?' data-line-id="'+esc(e.id)+'" tabindex="0" aria-selected="'+(e.id===r.id)+'"':""}${voucher&&e.id===r.id?' class="voucherCurrent"':""}><td>${esc(p?.code)}</td><td>${esc(p?.name||charge||"미지정")}</td>
+      const sibling=detailDb&&returns&&voucher&&r.factor!==-1&&e.id!==r.id?
+        returnProgress(e,returns.get(e.id),p?.unit,null,true):"";
+      return `<tr${voucher?' data-line-id="'+esc(e.id)+'" tabindex="0" aria-selected="'+(e.id===r.id)+'"':""}${voucher&&e.id===r.id?' class="voucherCurrent"':""}><td>${esc(p?.code)}</td><td>${esc(p?.name||charge||"미지정")}</td>
         ${unit?`<td data-line-unit>${esc(p?.unit?.trim()||"미등록")}</td>`:""}
         ${chargeOnly?'<td class="num"></td><td class="num"></td>':`<td class="num">${fmt(e.quantity)}</td><td class="num" data-amount="${amountTone(e.price)}">${fmt(e.price)}</td>`}
-        <td class="num" data-amount="${amountTone(net)}">${fmt(net)}</td><td class="num" data-amount="${amountTone(vat)}">${fmt(vat)}</td><td>${esc(e.memo)}${extra}</td></tr>`;
+        <td class="num" data-amount="${amountTone(net)}">${fmt(net)}</td><td class="num" data-amount="${amountTone(vat)}">${fmt(vat)}</td><td>${esc(e.memo)}${extra}${sibling}</td></tr>`;
     }).join("")}</tbody>
       <tfoot data-line-total><tr><td></td><td>소계</td>${unit?"<td data-line-unit></td>":""}
       <td class="num">${chargeOnly?"":quantityText}</td><td></td><td class="num" data-amount="${amountTone(amount)}">${fmt(amount)}</td>
@@ -8089,7 +8091,7 @@ export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,
     const archive=statementStatus?.(r);
     const closingNote=journalClosingNote(db.finance.closedPeriods,r);
     const adjustment=r?.sku_id?bookingAdjustment(r,true):"";
-    $("dayItems").innerHTML=`<table>${slipLineTable(r,product,voucher,products,{detailDb:db,charge:chargeCreditIssue(r,entries)?"원전표 확인 필요":info.charge})}</table>
+    $("dayItems").innerHTML=`<table>${slipLineTable(r,product,voucher,products,{detailDb:db,returns,charge:chargeCreditIssue(r,entries)?"원전표 확인 필요":info.charge})}</table>
       ${closingNote?`<div class="dayNoteHit" data-day-closing data-internal-note>${esc(closingNote)}</div>`:""}
       ${detail?`<div class="dayNoteHit" data-order-detail data-internal-note>${esc(detail)}</div>`:""}
       ${adjustment?`<div class="dayNoteHit" data-internal-note>${adjustment}</div>`:""}

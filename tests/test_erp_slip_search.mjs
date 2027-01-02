@@ -5027,6 +5027,19 @@ import {slipLineTable,slipQuantities,slipColumns,slipPrintTitle,slipWindowDetail
   assert.match(details,/data-internal-note>품목 메모 4 · 내부용 · &lt;검사&amp;결과&gt;/);
   assert.doesNotMatch(slipLineTable(stored,item),/검수|검사|창고/);
   const first={...stored,id:"first",sku_id:"a"},second={...line,id:"second",sku_id:"b"};
+  {
+    const lines=[first,second].map(r=>({...r,state:"posted",kind:"sale",factor:1}));
+    const returns=new Map([["second",{quantity:1,pending:1,tax:100}]]);
+    const render=(row,options={detailDb,returns})=>slipLineTable(row,item,{lines,gross:6600n,tax:600n},
+      new Map([["a",item],["b",item]]),options);
+    const html=render(lines[0]);
+    assert.match(html,/data-line-id="second"[^]*data-sibling-return data-internal-note>반입 확정 0개&amp;세트 · 초안 1개&amp;세트 제외 · 원전표 잔여 2개&amp;세트 · 잔여 세액 200원/);
+    for(const other of [render(lines[1]),render({...lines[0],factor:-1}),render(lines[0],{returns}),render(lines[0],{detailDb})])
+      assert.doesNotMatch(other,/data-sibling-return/);
+    returns.clear();
+    assert.doesNotMatch(render(lines[0]),/data-sibling-return/);
+    console.log("PASS daily voucher shows other item returns only in internal detail and clears released allocations");
+  }
   const reversal=slipLineTable({...second,kind:"sale",factor:-1},item,{lines:[first,second],gross:6600n,tax:600n},
     new Map([["a",item],["b",item]]));
   assert.equal(reversal.match(/data-amount="negative">-3,000/g).length,2);
