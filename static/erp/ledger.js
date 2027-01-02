@@ -26686,6 +26686,7 @@ export function ledgerUI({refresh,api,navigate,openPickerItem,openParty,showJour
         if(basis){
           const use=document.createElement("button");
           use.type="button";use.textContent="이전 단가 적용";
+          use.dataset.applyPreviousPrice="";
           use.disabled=!!issue;
           use.onclick=async()=>{
             if(!await checkPrice(use,basis,true))return;
@@ -26697,6 +26698,8 @@ export function ledgerUI({refresh,api,navigate,openPickerItem,openParty,showJour
             rememberTerms(false,null,basis.id);
             form.oninput();
             if(reviewTax)f.tax.focus();
+            // Rebuilding the price note removes the triggering button even at the same price.
+            else if(document.activeElement===document.body)info.querySelector("[data-apply-previous-price]")?.focus();
           };
           info.append(use);
           function resetsTax(){
