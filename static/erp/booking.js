@@ -182,6 +182,12 @@ function dailyReview(db,rows,groups,host,chosen,canWrite,update,scope){
         cell(item,"b",[row.code,row.product,row.uid].filter(Boolean).join(" · "));
         for(const side of affected){
           cell(item,"small",sides[side.kind]+" 원본 "+won(side.unit)+" · "+side.reasons.join(" · "));
+          const link=side.linkedReview;
+          if(link&&["draft","posted"].includes(link.state)){
+            cell(item,"small",sides[side.kind]+(link.state==="draft"?" 초안 ":" 확정 ")+link.reference);
+            cell(item,"small","원본 "+side.qty+"개 · "+won(side.amount)+" → 검토 "+link.qty+"개 · "+
+              won(link.amount)+" (세금 포함 · 10원 조정 전)");
+          }
           if(side.priorDate)cell(item,"small","세금 포함 · "+priorUnit(side,side.unit));
         }
       }

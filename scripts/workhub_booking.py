@@ -132,8 +132,12 @@ def review(db, data, source, use_movement_day, lock):
             row.update(party=str(party), sku=str(sku), product=product["name"], reference=f"BM-{tag}-{uid}")
             old = existing.get((kind,uid))
             if old:
-                if (old["balju_order"],old["party_id"],old["sku_id"],old["qty"],old["amount"]) == (
-                        row["order"],party,sku,row["qty"],row["amount"]):
+                same_item = (old["balju_order"],old["party_id"],old["sku_id"]) == (row["order"],party,sku)
+                if same_item:
+                    # This comparison uses the reviewed gross before ERP tax rounding.
+                    row["linkedReview"] = dict(reference=old["reference"], state=old["state"],
+                                               qty=int(old["qty"]), amount=int(old["amount"]))
+                if same_item and (old["qty"],old["amount"]) == (row["qty"],row["amount"]):
                     row.update(state="existing",reference=old["reference"])
                     reasons.append("초안" if old["state"]=="draft" else "확정")
                 else:

@@ -617,6 +617,8 @@ class SlipKeyboardTests(unittest.TestCase):
                       if(window.priceConflict){
                         preview[0].issues=["기존 전표 또는 원본 대조 필요"];
                         items[2].reasons=["기존 단가와 차이"];
+                        items[2].amount=1100;
+                        items[2].linkedReview={state:"draft",reference:"BM-P-A1",qty:3,amount:9771};
                         items[2].priorAmount=9771;
                         items[3].priorAmount=10000;
                         items[3].reasons=["기존 단가와 차이"];
@@ -656,6 +658,8 @@ class SlipKeyboardTests(unittest.TestCase):
                 page.evaluate("window.allowDiscard=true; window.priceConflict=true")
                 page.locator("#batchReview").click()
                 expect(first).to_contain_text("PAN · 팬 · A1")
+                expect(first).to_contain_text("매입 초안 BM-P-A1",timeout=1200)
+                expect(first).to_contain_text("원본 1개 · 1,100원 → 검토 3개 · 9,771원")
                 expect(first).to_contain_text("매입 직전 3,257원 · 2026-12-31 · -2,157원")
                 expect(first).to_contain_text("매출 직전 10,000원 ÷ 3개")
                 expect(first.get_by_label("매입단가")).to_have_count(0)

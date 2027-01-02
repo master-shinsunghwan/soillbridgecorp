@@ -6138,7 +6138,16 @@ class Inventory(unittest.TestCase):
             self.assertEqual((e["original_booking"]["amount"],e["reviewed_amount"],e["price"],e["tax"],e["gross"]),
                              (15400,9771,2961,887,9770) if buy else (22000,13074,3962,1184,13070))
             self.write("post",entry=str(e["id"]),basis=preview["rows"][0 if buy else 1]["basis"],priceChecked="yes")
-        self.assertTrue(all("기존 전표와 원본 불일치" in r["reasons"] for r in self.booking(files,source="direct")["rows"]))
+        compared = self.booking(files,source="direct")["rows"]
+        self.assertTrue(all("기존 전표와 원본 불일치" in r["reasons"] for r in compared))
+        self.assertEqual([(r["state"],r["linkedReview"]["state"],r["linkedReview"]["qty"],
+                           r["linkedReview"]["amount"]) for r in compared],
+                         [("check","posted",3,9771),("check","posted",3,13074)])
+        for source in files.values():
+            source[0]["order"] += "-other"
+        self.assertTrue(all("linkedReview" not in r for r in self.booking(files,source="direct")["rows"]))
+        for source in files.values():
+            source[0]["order"] = source[0]["order"].removesuffix("-other")
         for source in files.values():
             source[0]["uid"] += "-again"
         for kind, unit in (("purchase",3257),("sale",4358)):
