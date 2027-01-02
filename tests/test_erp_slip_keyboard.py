@@ -614,6 +614,13 @@ class SlipKeyboardTests(unittest.TestCase):
                         return Response.json({count:4,batch:"test"});
                       }
                       const preview=structuredClone(dispatch),items=structuredClone(rows);
+                      if(window.bulk){
+                        for(let n=0;n<24;n++){
+                          const index=items.length;
+                          for(const row of rows.slice(4,6))items.push({...row,name:"P0",party:"P0",order:"D"+n,uid:"D"+n+"x"});
+                          preview.push({...preview[1],lines:[index]});
+                        }
+                      }
                       if(window.priceConflict){
                         preview[0].issues=["기존 전표 또는 원본 대조 필요"];
                         Object.assign(preview[1],{own:true,saleOnly:true,issues:["기존 전표 또는 원본 대조 필요"]});
@@ -644,6 +651,35 @@ class SlipKeyboardTests(unittest.TestCase):
                 date, party = filters.nth(0), filters.nth(1)
                 summary = page.locator("#batchSummary")
                 approve = page.get_by_label("합포 · 주문 전체 택배비 확인")
+                expect(summary).to_contain_text("선택 1건")
+                page.evaluate("window.bulk=true")
+                page.locator("#batchReview").click()
+                expect(page.locator("#batchAmounts")).to_contain_text("초안 100건")
+                approve.check()
+                expect(page.locator("#batchAmounts")).to_contain_text("초안 106건")
+                expect(page.locator("#batchSave")).to_be_disabled()
+                fit=page.get_by_role("button",name="선택분 100건 이내로")
+                expect(fit).to_be_visible(timeout=1200)
+                fit.click()
+                expect(page.locator("#batchAmounts")).to_contain_text("초안 96건")
+                expect(page.get_by_label("A 검토 대상",exact=True)).not_to_be_checked()
+                expect(approve).to_be_checked()
+                expect(page.get_by_label("B 검토 대상",exact=True)).not_to_be_checked()
+                expect(summary).to_contain_text("한도 초과 주문부터 2건 선택 해제")
+                expect(page.locator("#batchSave")).to_be_enabled()
+                expect(page.get_by_label("C 검토 대상",exact=True)).to_be_checked()
+                page.get_by_label("D0 검토 대상",exact=True).uncheck()
+                page.get_by_label("A 검토 대상",exact=True).check()
+                expect(approve).not_to_be_checked()
+                approve.check()
+                page.get_by_label("B 검토 대상",exact=True).check()
+                fit.click()
+                expect(page.locator("#batchAmounts")).to_contain_text("초안 98건")
+                expect(approve).to_be_checked()
+                expect(page.get_by_label("D0 검토 대상",exact=True)).not_to_be_checked()
+                self.assertFalse(page.evaluate("!!window.submission"))
+                page.evaluate("window.bulk=false;window.confirm=()=>true")
+                page.locator("#batchReview").click()
                 expect(summary).to_contain_text("선택 1건")
                 first = page.locator(".dispatchOrder").first
                 purchase = first.get_by_label("매입단가").first

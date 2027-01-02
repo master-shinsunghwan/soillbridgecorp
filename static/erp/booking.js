@@ -23,7 +23,8 @@ const cell=(parent,tag,value)=>{
   return el;
 };
 
-const draftCount=(chosen,edits)=>chosen.size+edits.reduce((n,[,fee,,,own])=>n+(fee?(own?1:2):0),0);
+const freightDrafts=(fee,own)=>fee?(own?1:2):0;
+const draftCount=(chosen,edits)=>chosen.size+edits.reduce((n,[,fee,,,own])=>n+freightDrafts(fee,own),0);
 
 // An empty filter means all dates only after an explicit choice. A file
 // without today's shipments must never preselect every historical order.
@@ -98,6 +99,11 @@ function dailyReview(db,rows,groups,host,chosen,canWrite,update,scope){
       };
     }
   }
+  const fit=cell(filters,"button","선택분 100건 이내로");
+  fit.type="button";
+  fit.hidden=true;
+  fit.title="선택한 주문을 화면 순서대로 유지하고, 초안 100건을 넘기는 주문부터 선택을 해제합니다.";
+  fit.onclick=()=>recalc(true);
   const cards=[];
   const read=input=>/^\d+$/.test(input.value)&&Number.isSafeInteger(Number(input.value))?Number(input.value):null;
   const field=(parent,label,value)=>{
@@ -108,7 +114,8 @@ function dailyReview(db,rows,groups,host,chosen,canWrite,update,scope){
     return input;
   };
   const edits=[];
-  function recalc(){
+  function recalc(trim=false){
+    let remaining=100,removed=0;
     chosen.clear();
     edits.length=0;
     let purchase=0n,sale=0n,count=0,waiting=0;
@@ -145,6 +152,8 @@ function dailyReview(db,rows,groups,host,chosen,canWrite,update,scope){
         info.textContent=(buyLine?"매입 "+buyLine.text+" · ":"")+"매출 "+saleLine.text;
       }
       if(approve&&!approve.checked)issue=["합포 확인 대기",issue].filter(Boolean).join(" · ");
+      const size=indices.length+freightDrafts(charge,own);
+      if(!issue&&size>100)issue="한 주문의 초안이 배송비 포함 100건을 초과합니다. 주문 전체를 확인하세요.";
       const freight=BigInt(charge??0);
       const key=g.lines[0];
       card.freightDay.textContent=freight>0n&&choice.value?
@@ -156,16 +165,25 @@ function dailyReview(db,rows,groups,host,chosen,canWrite,update,scope){
       result.className=issue?"check":"ready";
       if(issue){waiting++;continue;}
       if(!include.checked||!canWrite)continue;
+      // Keep the selected prefix intact. Never split a parcel or skip ahead.
+      if(trim&&(removed||size>remaining)){
+        include.checked=false;
+        removed++;
+        continue;
+      }
+      remaining-=size;
       for(const index of indices)chosen.add(index);
       purchase+=cost+(own?0n:freight);
       sale+=goods+freight;
       edits.push([g.lines[0],charge,!!approve?.checked,details,own]);
     }
     const total=draftCount(chosen,edits);
+    fit.hidden=!canWrite||total<=100;
     $("batchSummary").textContent="주문 "+count+"건 · 확인 필요 "+waiting+"건 · 선택 "+edits.length+"건"+
       (count<cards.length?" · 필터 제외 "+(cards.length-count)+"건":"")+
       (!count&&cards.length?" · 해당 조건에 주문이 없습니다. 출고일과 업체를 선택하세요.":"")+
-      (total>100?" · 배송비 포함 100건 이내로 줄이세요.":"");
+      (removed?" · 한도 초과 주문부터 "+removed+"건 선택 해제":"")+
+      (total>100?" · 배송비 포함 100건 이내로 줄이세요. 화면 순서대로 주문 전체를 선택할 수 있습니다.":"");
     update();
     $("batchAmounts").textContent="초안 "+total+"건 · 매입 "+won(purchase)+" · 매출 "+won(sale);
     if(total>100)$("batchSave").disabled=true;
