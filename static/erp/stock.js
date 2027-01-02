@@ -710,7 +710,7 @@ function stockRowMatcher(query,pattern){
       tests.push([token[1],String(n)]);
       continue;
     }
-    const dateKey=token[1]==="최근출고일"||token[1]==="전량출고일";
+    const dateKey=["예약등록일","출고요망일","최근출고일","전량출고일"].includes(token[1]);
     tests.push([token[1],dateKey?value.replace(/^(\d{4})(\d{2})(\d{2})$/,"$1-$2-$3"):value]);
   }
   return (values,fields)=>{
@@ -732,9 +732,10 @@ export function transferRowSearch(query){
 // A kit's original order line and the individual reservation rows are distinct.
 export function orderRowSearch(query,parties=[],names=new Map()){
   const partyCodes=new Map(parties.map(p=>[p.id,p.code]));
-  const match=stockRowMatcher(query,/^(거래처코드|품목코드|세트코드|주문번호|주문행|예약행|주문분류|최근출고일|전량출고일|창고|주문수량|출고수량|미출고|취소수량|회수수량|반품잔량)[:：](.*)$/);
+  const match=stockRowMatcher(query,/^(거래처코드|품목코드|세트코드|주문번호|주문행|예약행|주문분류|예약등록일|출고요망일|최근출고일|전량출고일|창고|주문수량|출고수량|미출고|취소수량|회수수량|반품잔량)[:：](.*)$/);
   return (row,stock,parent,fields)=>{
-    const values={최근출고일:row.last_shipped,전량출고일:orderMatches(row,"shipped")?row.last_shipped:null,
+    const values={예약등록일:registeredOrderDay(row.created_at),출고요망일:row.ship_by,
+      최근출고일:row.last_shipped,전량출고일:orderMatches(row,"shipped")?row.last_shipped:null,
       주문분류:names.get(row.order_category),거래처코드:partyCodes.get(row.party_id),품목코드:stock?.code,세트코드:parent?.code,
       주문번호:row.balju_order,주문행:row.component_line||row.line_ref,예약행:row.line_ref,창고:stock?.warehouse};
     const {quantity,shipped,remaining,returned}=row;

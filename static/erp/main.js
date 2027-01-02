@@ -1077,7 +1077,7 @@ function draw(){
   if(active==="orders")$("search").placeholder="주문번호 · 품목 · 거래처 · 주문분류 · 상태 · 날짜";
   const matchOrder=active==="orders"&&q?orderRowSearch(v.query,db.parties,orderNames):null;
   const matchTransfer=active==="moves"&&v.transfers&&q?transferRowSearch(v.query):null;
-  if(active==="orders")$("search").title="수주 비고 검색 가능 · 공백으로 조건 조합 · 정확히 찾기 예시 최근출고일:20261223 또는 전량출고일:2026-12-23 · 주문분류:\"기관 전용\" 거래처코드:S1 품목코드:P1 창고:본창고 주문번호:SO-1 주문행:UID-1 · 예약행별 주문수량:10 출고수량:7 미출고:2 취소수량:1 회수수량:2 반품잔량:5 (출고−회수) · 세트코드:SET1 예약행:UID-1#2 (대소문자 구분)";
+  if(active==="orders")$("search").title="수주 비고 검색 가능 · 공백으로 조건 조합 · 정확히 찾기 예시 예약등록일:20261221 출고요망일:20261223 최근출고일:20261223 또는 전량출고일:2026-12-23 · 주문분류:\"기관 전용\" 거래처코드:S1 품목코드:P1 창고:본창고 주문번호:SO-1 주문행:UID-1 · 예약행별 주문수량:10 출고수량:7 미출고:2 취소수량:1 회수수량:2 반품잔량:5 (출고−회수) · 세트코드:SET1 예약행:UID-1#2 (대소문자 구분)";
   else if(active==="moves"&&v.transfers)$("search").title='조건 조합 예시 기존창고:본창고 이동창고:"제2 창고" 품목코드:PAN';
   else $("search").removeAttribute("title");
   if(active==="orders"&&v.orderCategory&&v.orderCategory!=="none"&&
