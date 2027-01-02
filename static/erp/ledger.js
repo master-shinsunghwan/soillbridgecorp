@@ -14089,8 +14089,15 @@ export function purchaseNet(records){
 }
 
 // Print the complete filtered snapshot, never the page controls or the draft underneath.
+const purchasePrintWarning="금액 불일치 또는 미확인 · 수량 × 단가와 세액을 더한 값이 전표 합계와 일치하는지 확인하세요. 금액을 숨기면 목록을 볼 수 있습니다.";
+function purchaseAmountsMatch(records){
+  return records.every(({entry:e})=>[e.quantity,e.price,e.tax,e.gross].every(Number.isSafeInteger)&&
+    BigInt(e.quantity)*BigInt(e.price)+BigInt(e.tax)===BigInt(e.gross));
+}
+
 export function purchasePrintTable(records,{amounts=false,qty=true,limited=false,focused=false,checked=false}={}){
   if(!records?.length||focused&&records.length!==1)return "<p>인쇄할 내역이 없습니다. 매입 연결 내역에서 조회 결과를 확인하세요.</p>";
+  if(amounts&&!purchaseAmountsMatch(records))return "<p>"+purchasePrintWarning+"</p>";
   const columns=[
     ["전표일 · 일련번호",({entry:e})=>esc(e.trade_date)+"<br>"+purchaseSerialText(e)],
     ["전표번호 · 상태",({entry:e,state})=>esc(e.reference)+" · "+esc(state)],
@@ -14188,6 +14195,13 @@ function previewPurchaseLinks(party,source,filterLabel){
       return;
     }
     const amounts=!get("[name=hideAmount]").checked,qty=!get("[name=hideQty]").checked;
+    if(amounts&&!purchaseAmountsMatch(records)){
+      prev.hidden=next.hidden=true;
+      list.replaceChildren();
+      get("[data-print]").disabled=true;
+      get("[role=status]").textContent=purchasePrintWarning;
+      return;
+    }
     const rows=records.slice(start,start+size);
     prev.disabled=start===0;
     next.disabled=start+size>=records.length;
@@ -14596,6 +14610,10 @@ function purchaseLinks(db,api,fields,snapshot,onRefresh){
     const options=review?{amounts:!review.querySelector("[name=hideAmount]").checked,
       qty:!review.querySelector("[name=hideQty]").checked}:{};
     const {records,label,focused}=purchasePrintRange(review,printSelection.found);
+    if(options.amounts&&!purchaseAmountsMatch(records)){
+      paper.textContent=purchasePrintWarning;
+      return;
+    }
     const checked=!!review?.querySelector("[name=printChecked]").checked;
     const printable=checked?purchaseCheckedRows(records,checkedPurchasePrint.get(review)):records;
     if(!printable.length)return;

@@ -5369,6 +5369,12 @@ import {matchingTradeSource,matchingTradeSources,purchaseLineReview,saleLineRevi
   assert.match(paper,/수량/);
   assert.match(paper,/&lt;BUY&gt;[\s\S]*SO&amp;01[\s\S]*팬 &lt;20&gt;/);
   assert.doesNotMatch(paper,/단가|세액|합계|공급가액|원|내부메모|<BUY>/);
+  const mismatch={...printable[0],entry:{...printable[0].entry,gross:9779}};
+  const invalidPaper=purchasePrintTable([...printable,mismatch],{amounts:true});
+  assert.match(invalidPaper,/금액 불일치/);
+  assert.doesNotMatch(invalidPaper,/table|9,779|9,780/);
+  assert.match(purchasePrintTable([mismatch],{qty:false}),/팬/);
+  console.log("PASS purchase print rejects inconsistent money without exposing the values");
   const prices=purchasePrintTable(printable,{amounts:true,qty:false});
   assert.doesNotMatch(prices,/수량|내부메모/);
   assert.match(prices,/확정 9,780원 · 초안 0원 · 취소 3,257원/);
