@@ -1472,6 +1472,20 @@ export function categoryDialog(db,api,esc,refresh,select,orders=false){
   document.body.append(modal);modal.showModal();draw();
 }
 
+export function warehouseScopeError(warehouse,names,stock){
+  const mismatch="선택한 창고와 조회 결과가 다릅니다. 출력 범위를 확인하고 다시 조회하세요.";
+  if(!Array.isArray(names)||!Array.isArray(stock)||names.some(name=>typeof name!=="string"||!name.trim()))return mismatch;
+  const allowed=new Set(names),seen=new Set();
+  if(allowed.size!==names.length||warehouse&&!allowed.has(warehouse))return mismatch;
+  for(const row of stock){
+    if(!allowed.has(row?.warehouse)||warehouse&&row.warehouse!==warehouse)return mismatch;
+    // The same SKU can be held in several warehouses, each with its own stock ID.
+    if(!row.id||seen.has(row.id))return "재고 행 번호가 없거나 중복됩니다. 자료를 확인하고 다시 조회하세요.";
+    seen.add(row.id);
+  }
+  return "";
+}
+
 export function warehouseReport(db,api,esc,initialWarehouse=""){
   if(document.querySelector("dialog[open]")||!db.permissions.includes("erp_view"))return;
   const modal=document.createElement("dialog"),actor=db.actor;
@@ -1500,8 +1514,9 @@ export function warehouseReport(db,api,esc,initialWarehouse=""){
     try{
       const {stock,names,revision,asOf}=await api({op:"warehouse_report",actor,warehouse});
       if(!modal.open||serial!==turn)return;
-      if(warehouse&&(!names.includes(warehouse)||stock.some(r=>r.warehouse!==warehouse))){
-        clear("선택한 창고와 조회 결과가 다릅니다. 출력 범위를 확인하고 다시 조회하세요.");
+      const issue=warehouseScopeError(warehouse,names,stock);
+      if(issue){
+        clear(issue);
         return;
       }
       select.replaceChildren(new Option("출력 지정 창고 전체",""),...names.map(n=>new Option(n,n)));

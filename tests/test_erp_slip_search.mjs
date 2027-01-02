@@ -1,5 +1,18 @@
 import {componentNeeds,movementScope,movementPrintRows,movementFields,movementField,movementSortFields,movementSort,movementMeasure} from "../static/erp/stock.js";
 import assert from "node:assert/strict";
+import {warehouseScopeError} from "../static/erp/stock.js";
+{
+  const names=["본창고","제2창고"];
+  const rows=names.map((warehouse,i)=>({warehouse,id:"stock"+i,code:"PAN"}));
+  assert.equal(warehouseScopeError("",names,rows),"");
+  assert.equal(warehouseScopeError("",[],[]),"");
+  assert.equal(warehouseScopeError(names[0],names,[rows[0]]),"");
+  assert.match(warehouseScopeError(names[0],names,rows),/다릅니다/);
+  assert.match(warehouseScopeError("",[names[0]],rows),/다릅니다/);
+  assert.match(warehouseScopeError("",names,[...rows,rows[1]]),/중복/);
+  assert.match(warehouseScopeError("",names,[{warehouse:names[0]}]),/번호/);
+  console.log("PASS warehouse report scope and stock identity");
+}
 import {slipFiltersRestored,restoreSlipProduct,slipOpeningStocks,slipOpeningLines} from "../static/erp/desktop.js";
 {
   const query={book:"S2",linkedAccount:"A",memo:""};
