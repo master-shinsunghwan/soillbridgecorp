@@ -744,6 +744,11 @@ import {draftReturnReview,saleLookupAvailable,parentSaleBalance,linkedLedgerRetu
       {finance:{entries,products:[{id:"SKU",unit:"개"}]}},sale,date);
     const first=compare([basis]);
     assert.equal(first.basis,basis);
+    const ambiguous=compare([basis,{...later,trade_date:basis.trade_date,price_order:1}]);
+    assert.match(ambiguous.issue,/확정 순서/);
+    assert.equal(ambiguous.basis,undefined);
+    assert.equal(ambiguous.returns,"");
+    assert.equal(quickPriceChanged(compare([]),ambiguous),true);
     assert.equal(quickPriceChanged(first,compare([basis,later,{...later,id:"z",party_id:"Z",trade_date:basis.trade_date}])),false);
     assert.equal(quickPriceChanged(first,compare([basis,later],later.trade_date)),true);
     assert.equal(quickPriceChanged(first,compare([{...basis,id:"new"}])),true);
