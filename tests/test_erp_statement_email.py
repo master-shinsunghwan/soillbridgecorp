@@ -165,8 +165,10 @@ class StatementEmailTests(unittest.TestCase):
                 lines:[{day:"2026-01-01",ref:"001",label:"반품",item:"컵",qty:-1,
                   price:3200,amount:-3200,tax:0}],total:"-3200",tax:"0"});
             }""")
-            expect(page.locator("td[data-amount]")).to_have_count(4)
-            expect(page.locator("td[data-amount=negative]")).to_have_count(2)
+            expect(page.locator("td[data-amount]")).to_have_count(5)
+            expect(page.locator('td[data-label="수량"][data-amount=negative]')).to_have_text("-1")
+            expect(page.locator('td[data-label="단가"][data-amount=positive]')).to_have_text("3,200")
+            expect(page.locator("td[data-amount=negative]")).to_have_count(3)
             expect(page.locator("td[data-amount=zero]")).to_have_text("0")
             expect(page.locator(".docTotal b[data-amount=negative]")).to_have_text("-3,200원")
 

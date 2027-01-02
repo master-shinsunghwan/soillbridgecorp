@@ -118,7 +118,7 @@ export function sheet(parent,doc,version){
       const numeric=typeof value==="number";
       const cell=add(tr,"td",numeric?value.toLocaleString("ko-KR"):value,numeric?"num":"");
       cell.dataset.label=headers[i];
-      if(numeric&&i>=4)markAmount(cell,value);
+      if(numeric&&i>=(sale?3:4))markAmount(cell,value);
     });
   }
   const summary=add(paper,"p","","docTotal");
