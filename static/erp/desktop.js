@@ -6821,6 +6821,8 @@ export function dayComparison(finance,day){
   const books=new Map(finance.books.filter(b=>b.opening_date<=day).map(b=>[b.id,
     [b.name,b.opening_date<=prior?BigInt(b.opening):0n,BigInt(b.opening)]]));
   const amounts=new Map(dailyTradeKinds.map(kind=>[kind,[kinds[kind]+"합계",0n,0n]]));
+  const taxes=new Map();
+  let taxComplete=true;
   const ar=["미수잔액",0n,0n],ap=["미지급잔액",0n,0n],cash=["장부 합계",0n,0n];
   for(const a of finance.activity){
     const r=entries.get(a.id);
@@ -6829,7 +6831,14 @@ export function dayComparison(finance,day){
     if(a.effective_on>=prior&&dailyTradeKinds.includes(r.kind)){
       const key=statusTradeKind(r,entries,true);
       if(!amounts.has(key))amounts.set(key,[statusKinds[key],0n,0n]);
-      amounts.get(key)[a.effective_on===day?2:1]+=BigInt(a.factor)*BigInt(r.gross);
+      const column=a.effective_on===day?2:1;
+      amounts.get(key)[column]+=BigInt(a.factor)*BigInt(r.gross);
+      // Use posted line tax, including exact freight, on the same day as the gross.
+      if(!Number.isSafeInteger(r.tax)||r.tax<0||r.tax>r.gross)taxComplete=false;
+      else{
+        if(!taxes.has(key))taxes.set(key,[0n,0n,0n]);
+        taxes.get(key)[column]+=BigInt(a.factor)*BigInt(r.tax);
+      }
     }
     for(let i=a.effective_on===day?2:1;i<=2;i++){
       ar[i]+=BigInt(a.ar);
@@ -6849,7 +6858,11 @@ export function dayComparison(finance,day){
     cash[2]+=book[2];
   }
   const bookGroups=[...groups.values()].filter(row=>used.has(row));
-  return {prior,trades:[...amounts.values()],tradeKinds:[...amounts.keys()],balances:[ar,ap],books:[...books.values(),cash],bookGroups};
+  const taxRows=taxComplete?[...amounts].flatMap(([key,[label,a,b]])=>{
+    const [,prev,current]=taxes.get(key)||[0n,0n,0n];
+    return [[label+" · 공급가액",a-prev,b-current],[label+" · 세액",prev,current]];
+  }):null;
+  return {prior,trades:[...amounts.values()],tradeKinds:[...amounts.keys()],taxRows,balances:[ar,ap],books:[...books.values(),cash],bookGroups};
 }
 
 export function dayMessage(report,day,{trades,books,balances,compact,splitBooks}){
@@ -7023,7 +7036,8 @@ const dailyColumns=["구분","전일","당일","증감"];
 export function dailyReportRows(rows,section,tradeKinds=dailyTradeKinds){
   return rows.map(([name,a,b],index)=>{
     // A user-defined book name may coincide with a trade caption or a total.
-    const kind=section==="trades"?tradeKinds[index]?.split(":")[0]:null;
+    const kind=section==="trades"?tradeKinds[index]?.split(":")[0]:
+      section==="taxRows"?tradeKinds[Math.floor(index/2)]?.split(":")[0]:null;
     const total=section!=="books"||index===rows.length-1;
     const cells=[a,b,b-a].map((value,i)=>{
       const text=fmt(value);
@@ -7147,10 +7161,15 @@ function dayReport(db,v){
     updateMessage();
     if(!current){body.textContent=issue?issue+" 새로고침 후 일일 보고를 다시 여세요.":"오늘까지의 보고 기준일을 입력하세요.";return;}
     const report=current;
+    const expanded=body.querySelector("[data-daily-tax]")?.open;
     body.innerHTML=`<h2>일일 거래 보고　${esc(day.value)}</h2>
       <p>전일 ${esc(report.prior)}　·　당일 ${esc(day.value)}　·　전체 확정 전표 기준　·　원</p>
       ${group("매입매출 현황 · 세액 포함","trades")}
       <p>반입·반출과 택배비·수수료 감액은 매출·매입과 별도 집계하고 취소 금액은 취소일에 차감합니다.</p>
+      <details data-daily-tax data-internal-note ${expanded?"open":""}>
+        <summary>공급가액·세액 대조 (내부용)</summary>
+        ${report.taxRows?group("확정 전표 기준 · 취소일 차감","taxRows"):"<p>세액을 확인할 수 없는 전표가 있어 대조표를 표시할 수 없습니다.</p>"}
+      </details>
       ${group("현금 및 예금 잔액 · 입출금 장부별","books")}
       ${group("장부 합계 내역 · 현재 일일 보고 구분","bookGroups")}
       <p>입출금 장부의 장부 정보에서 현금·예금을 지정합니다. 미분류도 장부 합계에 포함됩니다.</p>

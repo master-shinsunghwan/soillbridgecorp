@@ -1449,8 +1449,8 @@ header:has(#moveHeading)>button{flex:none}
 }
 #tradePreview.dailyReport h3{margin:12px 0 4px;border-left:3px solid var(--green);padding-left:8px}
 #tradePreview.dailyReport p{color:var(--muted);margin:6px 0}
-#tradePreview.dailyReport .dayMessage{margin:10px 0;padding:9px 12px;border:1px solid var(--control);background:var(--soft)}
-#tradePreview.dailyReport .dayMessage summary{cursor:pointer;font-weight:700;color:var(--green)}
+#tradePreview.dailyReport :is(.dayMessage,[data-daily-tax]){margin:10px 0;padding:9px 12px;border:1px solid var(--control);background:var(--soft)}
+#tradePreview.dailyReport :is(.dayMessage,[data-daily-tax]) summary{cursor:pointer;font-weight:700;color:var(--green)}
 #tradePreview.dailyReport .dayMessage>div{display:flex;flex-wrap:wrap;gap:6px 16px;align-items:center;margin-top:8px}
 #tradePreview.dailyReport .dayMessage label{display:flex;align-items:center;gap:5px;min-height:31px}
 #tradePreview.dailyReport .dayMessage input{width:17px;height:17px;min-height:0}
@@ -1465,7 +1465,7 @@ header:has(#moveHeading)>button{flex:none}
 }
 @media print{
  #tradePreview.dailyReport h2{background:white;color:black;padding:0}
- #tradePreview.dailyReport .dayMessage{display:none}
+ #tradePreview.dailyReport :is(.dayMessage,[data-daily-tax]){display:none}
  #tradePreview.dailyReport h3{break-after:avoid}
  #tradePreview.dailyReport p{color:black;font-size:9pt}
 }

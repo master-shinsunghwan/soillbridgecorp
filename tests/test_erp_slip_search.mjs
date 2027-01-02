@@ -12170,6 +12170,7 @@ import {openingHistoryRows,openingBatchMatches,openingPrintRows} from "../static
   const activity=[row("a","2024-02-29",1005),row("a","2024-03-01",-1005,0,0,-1),row("b","2024-03-01",0,0,-1500),
     row("c","2024-02-29",0,3000),row("d","2024-03-01",0,-500),row("a","2024-03-02",1005)];
   const r=dayComparison({entries,books,activity},"2024-03-01");
+  assert.equal(r.taxRows,null);
   assert.deepEqual(r.bookGroups,[["미분류",5000n,8500n]]);
   const classified=books.map((b,i)=>({...b,profile:{report_class:i?"deposit":"cash"}}));
   const daily=dayComparison({entries,books:classified,activity},"2024-03-01");
@@ -12272,6 +12273,11 @@ import {openingHistoryRows,openingBatchMatches,openingPrintRows} from "../static
     assert.ok(message.includes(credit+" -3,257　증감 -6,514"));
     assert.ok(message.includes(side+" 수수료 감액 0　증감 -3,257"));
     assert.equal(dayMessage(daily,opts.to,{balances:true}).includes("감액"),false);
+    const breakdown=label=>daily.taxRows.find(r=>r[0]===label).slice(1);
+    assert.deepEqual(breakdown(credit+" · 공급가액"),[2961n,-2961n]);
+    assert.deepEqual(breakdown(credit+" · 세액"),[296n,-296n]);
+    assert.deepEqual(breakdown((kind==="sale"?"반입":"반출")+"합계 · 세액"),[50n,0n]);
+    assert.doesNotMatch(message,/공급가액|· 세액/);
     for(const wrong of [{party_id:"other"},{state:"draft"},{sku_id:"sku"},{quantity:2},{gross:3258},{cost_type:null}]){
       const other=inOutRows([back],{...opts,entries:new Map([["a",{...charge,...wrong}]])});
       assert.equal(other.displayTrades.has(key+":shipping"),false);
