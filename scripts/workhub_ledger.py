@@ -1449,7 +1449,7 @@ def discarded_list(db, data):
         raise Invalid("자료일자 조회 기간을 확인하세요." if basis == "trade" else "폐기일 조회 기간을 확인하세요.")
     term = text(data, "query", 80, optional=True)
     field = text(data, "field", 12, optional=True) or "all"
-    if field not in ("all", "serial", "book", "party", "sku", "reference"):
+    if field not in ("all", "serial", "book", "party", "sku", "reference", "voucher"):
         raise Invalid("검색 항목을 확인하세요.")
     if field != "all" and not term:
         raise Invalid("검색할 번호나 코드를 입력하세요.")
@@ -1463,6 +1463,7 @@ def discarded_list(db, data):
             ORDER BY book, (payload->>'revision')::int DESC
         )
         SELECT e.id,e.serial,e.trade_date,e.reference,e.kind,e.tax,e.gross,e.memo,
+            coalesce(head.reference,e.reference) AS voucher_ref,
             s.code AS sku_code,s.name AS sku_name,s.unit,
             CASE WHEN s.id IS NOT NULL THEN e.quantity END AS quantity,
             CASE WHEN s.id IS NOT NULL THEN e.price END AS price,
@@ -1481,6 +1482,13 @@ def discarded_list(db, data):
             (a.operation = 'copy_slips' OR (a.operation='draft' AND
              (a.payload ? 'copyOrigin' OR a.payload ? 'favoriteOrigin'))) AS copied
         FROM erp.ledger_entry e JOIN erp.action a ON a.id=e.id JOIN erp.action d ON d.id=e.decision_id
+        -- Resolve only server-created children, never infer a voucher from a numbered suffix.
+        LEFT JOIN erp.action parent ON parent.id=CASE WHEN a.operation='draft'
+            AND NOT (a.payload ? 'op') AND a.payload ? 'manualItem' AND a.payload->'oneVoucher'='true'::jsonb
+            THEN (a.payload->>'groupRequest')::uuid END
+            AND parent.actor=a.actor AND parent.operation='draft'
+            AND parent.payload->'oneVoucher'='true'::jsonb AND jsonb_typeof(parent.payload->'extraItems')='array'
+        LEFT JOIN erp.ledger_entry head ON head.id=parent.id AND head.party_id=e.party_id AND head.kind=e.kind
         LEFT JOIN erp.party p ON p.id=e.party_id LEFT JOIN erp.cash_book b ON b.id=e.book_id
         LEFT JOIN erp.sku s ON s.id=e.sku_id AND e.kind IN ('sale','purchase','sale_return','purchase_return')
         LEFT JOIN current_books c ON c.book=e.book_id
@@ -1493,13 +1501,14 @@ def discarded_list(db, data):
             AND CASE %s
                 WHEN 'serial' THEN e.serial::text=%s
                 WHEN 'reference' THEN lower(e.reference)=lower(%s)
+                WHEN 'voucher' THEN lower(coalesce(head.reference,e.reference))=lower(%s)
                 WHEN 'book' THEN c.book_no::text=%s
                 WHEN 'party' THEN lower(p.code)=lower(%s)
                 WHEN 'sku' THEN lower(s.code)=lower(%s)
                 ELSE strpos(lower(concat_ws(' ',e.reference,p.name,p.code,b.name,e.memo,e.serial,c.book_no,s.code,s.name)),lower(%s))>0
             END
         ORDER BY d.created_at DESC,e.serial DESC LIMIT 201""",
-        (request, request, str(request), basis, first, last, field, term, term, term, term, term, term)).fetchall()
+        (request, request, str(request), basis, first, last, field, term, term, term, term, term, term, term)).fetchall()
     result = {"items": rows[:200], "more": len(rows)>200, "dateBasis": basis}
     if request:
         result["manualDiscard"] = str(request)

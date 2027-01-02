@@ -14794,6 +14794,14 @@ import {copyBlockReason,copiedChargeSummary,copySourceError,copiedCashLabel,jour
   assert.ok(discardedLookupMatches(exact,{field:"all",query:"유리"}));
   const refMatch=query=>discardedLookupMatches({...exact,reference:"DIS-001",memo:"DIS-01"},{field:"reference",query});
   assert.ok(refMatch(" dis-001 "));
+  const child={reference:"DIS-001-02",voucher_ref:"DIS-001"};
+  assert.ok(discardedLookupMatches(child,{field:"voucher",query:"dis-001"}));
+  assert.ok(!discardedLookupMatches(child,{field:"reference",query:"DIS-001"}));
+  assert.ok(!discardedLookupMatches({reference:"DIS-001-02"},{field:"voucher",query:"DIS-001"}));
+  const big={...exact,serial:"9007199254740993"};
+  assert.ok(discardedLookupMatches(big,{field:"serial",query:big.serial}));
+  assert.ok(!discardedLookupMatches(big,{field:"serial",query:"9007199254740992"}));
+  assert.equal(discardedValues({...big,serial:Number(big.serial)})[3],"미확인");
   for(const q of ["DIS-01","DIS-00","DIS-0010","%",""])assert.ok(!refMatch(q));
   console.log("PASS discarded draft lookup confirms exact serial, book, party and SKU before displaying any row");
   assert.equal(values[12],"미확인");

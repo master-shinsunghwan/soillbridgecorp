@@ -3088,6 +3088,32 @@ class Inventory(unittest.TestCase):
         self.assertNotIn("reviewerName", limited)
         self.assertNotIn("authorName", query(rights,staff+[{"id":1,"name":"중복"}]))
 
+    def test_discarded_voucher_matches_only_verified_group(self):
+        from workhub_ledger import discarded_list
+        self.write("sku", code=self.code+"C", name="컵", unit="개", warehouse="본창고", safety=0)
+        skus = {p["code"]: str(p["id"]) for p in self.ledger_state()["products"]}
+        item = dict(sku=skus[self.code.upper()+"C"], qty=2, price=500, tax=100, memo="컵")
+        ref = "QA-"+self.code
+        group = self.entry("sale", False, sku=skus[self.code.upper()], oneVoucher=True,
+                           reference=ref, extraItems=[item])
+        ids = [str(e["id"]) for e in sorted(self.ledger_state()["entries"], key=lambda e:e["serial"])
+               if e["manual_group"] == group]
+        self.write("discard", manualGroup=group, manualLines=[dict(id=i) for i in ids], manualTotal=133100)
+        other = self.entry("sale", False, reference=ref+"-03", memo=ref)
+        self.write("discard", entry=other)
+        day = datetime.now(erp.KST).date().isoformat()
+        with erp.connect() as db:
+            db.execute("SET TRANSACTION READ ONLY")
+            def find(term, field="voucher"):
+                return discarded_list(db, {"from":day,"to":day,"field":field,"query":term})["items"]
+            rows = find(ref.lower())
+            self.assertEqual({str(r["id"]) for r in rows}, set(ids))
+            self.assertTrue(all(r["voucher_ref"] == ref for r in rows))
+            self.assertEqual(len(find(ref, "reference")), 1)
+            self.assertEqual(len(find(ref+"-02", "reference")), 1)
+            self.assertFalse(find(ref+"-02"))
+            self.assertEqual(str(find(ref+"-03")[0]["id"]), other)
+
     def test_discarded_reference_is_exact_and_ignores_memo(self):
         from workhub_ledger import discarded_list
         ref = "SB-01-" + self.code

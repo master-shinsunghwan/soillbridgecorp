@@ -16076,7 +16076,8 @@ export function discardedHistoryContext(row,id,result,finance){
   const decisions=Array.isArray(result?.events)?
     result.events.filter(e=>["초안 폐기","초안 수정 대체"].includes(e?.label)):[];
   const decision=decisions[0];
-  if(!row||row.id!==id||!result||row.reference!==result.reference||row.serial!==result.serial||
+  if(!row||row.id!==id||!result||row.reference!==result.reference||
+      purchaseSerial(row)===null||purchaseSerial(row)!==purchaseSerial(result)||
       row.trade_date!==result.date||decisions.length!==1||
       row.discard_method&&((row.discard_method==="revision")!==(decision.label==="초안 수정 대체")||
         decision.actor!==row.reviewer||Date.parse(decision.time)!==Date.parse(row.discarded_at)))
@@ -16111,7 +16112,7 @@ function discardedActor(db,id,displayName){
 export function discardedValues(r,db={}){
   const amounts=discardedAmounts(r);
   const label=[r.party,r.party_code,r.book].filter(Boolean).join(" · ");
-  return [historyTime(r.discarded_at),r.trade_date,r.reference,r.serial,label,r.book_no??"—",
+  return [historyTime(r.discarded_at),r.trade_date,r.reference,purchaseSerial(r)===null?"미확인":r.serial,label,r.book_no??"—",
     Object.hasOwn(kinds,r.kind)?caption(r):"미확인",r.memo,amounts?money(amounts.gross):"확인 필요",amounts?money(amounts.tax):"확인 필요",
     discardedActor(db,r.author,r.authorName),discardedActor(db,r.reviewer,r.reviewerName),
     discardMethodLabel(r),discardedProduct(r)];
@@ -16145,7 +16146,7 @@ export function matchDiscarded(values,filters){
   });
 }
 
-const discardSearchFields={serial:"일련번호",reference:"전표번호",book:"장부번호",party:"거래처 코드",sku:"품목코드"};
+const discardSearchFields={serial:"일련번호",reference:"전표번호",voucher:"대표 전표번호",book:"장부번호",party:"거래처 코드",sku:"품목코드"};
 
 // Compare the stored keys, not the displayed columns. A name or memo can
 // contain the same code, and a leading zero changes the search.
@@ -16153,11 +16154,10 @@ export function discardedLookupMatches(row,{field,query}){
   if(field==="all")return true;
   const term=query?.trim();
   if(!row||!term)return false;
-  if(field==="serial"||field==="book"){
-    const number=field==="serial"?row.serial:row.book_no;
-    return Number.isSafeInteger(number)&&String(number)===term;
-  }
-  const code=field==="reference"?row.reference:field==="party"?row.party_code:field==="sku"&&discardedProduct(row)?row.sku_code:null;
+  if(field==="serial")return purchaseSerial(row)?.toString()===term;
+  if(field==="book")return Number.isSafeInteger(row.book_no)&&String(row.book_no)===term;
+  const code=field==="voucher"?(row.voucher_ref??row.reference):field==="reference"?row.reference:
+    field==="party"?row.party_code:field==="sku"&&discardedProduct(row)?row.sku_code:null;
   return typeof code==="string"&&code.toLowerCase()===term.toLowerCase();
 }
 
@@ -16268,6 +16268,12 @@ function discardedResults(db,body,items,more,openHistory,selectedId,onSelect){
       button.textContent=visible[i].entry.reference;
       button.setAttribute("aria-haspopup","dialog");
       tr.cells[2].replaceChildren(button);
+      const {voucher_ref,reference}=visible[i].entry;
+      if(voucher_ref&&voucher_ref!==reference){
+        const head=document.createElement("small");
+        head.textContent="대표 "+voucher_ref;
+        tr.cells[2].append(document.createElement("br"),head);
+      }
     }
     // The API returns the most recently discarded rows first, regardless of trade day.
     const index=visible.findIndex(r=>r.entry.id===selectedId);
@@ -16380,7 +16386,8 @@ export function discardedPreview(db,api){
   modal.innerHTML=`<h2>폐기 초안 조회</h2><form class="buttons">
     <label>검색 항목<select name="field">
       <option value="all">전체 · 부분 일치</option><option value="serial">일련번호 · 일치</option>
-      <option value="reference">전표번호 · 일치</option>
+      <option value="reference">전표번호 · 행별 일치</option>
+      <option value="voucher">대표 전표번호 · 다품목 포함</option>
       <option value="book">장부번호 · 일치</option><option value="party">거래처 코드 · 일치</option>
       <option value="sku">품목코드 · 일치</option>
     </select></label>
