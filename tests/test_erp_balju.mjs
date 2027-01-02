@@ -1,6 +1,6 @@
 import {audit,fileHistoryRows,existingPriceIssue,linkLineReview,linkComparison,linkSelectionError,fileLedgerReady,pricePartyMatch} from "../static/erp/balju.js";
 import assert from "node:assert/strict";
-import {orderRowSearch,transferRowSearch} from "../static/erp/stock.js";
+import {orderRowSearch,holdRowSearch,transferRowSearch} from "../static/erp/stock.js";
 {
   const match=(q,missing=false)=>transferRowSearch(q)({unlinked_transfer_in:missing},
     {warehouse:"본 창고",code:"PAN"},{warehouse:"지점"},["팬"]);
@@ -14,6 +14,12 @@ import {orderRowSearch,transferRowSearch} from "../static/erp/stock.js";
 {
   const order={party_id:"s",component_line:"UID-1",line_ref:"UID-1#2",balju_order:"SO-1"};
   const item={code:"PAN",warehouse:"본 창고"};
+  const held=(q,patch={})=>holdRowSearch(q)({status:"approved",quantity:1000,remaining:3,...patch},item,"S10",["테스트"]);
+  assert.ok(held('거래처코드:S10 품목코드:PAN 창고:"본 창고" 요청수량:1,000 확정잔량:3 테스트'));
+  for(const q of ["거래처코드:S1","확정잔량:1000","품목코드:PA","요청수량:1,00","확정잔량:-3"])
+    assert.ok(!held(q),q);
+  assert.ok(held("확정잔량:0",{status:"pending"}));
+  assert.ok(!held("확정잔량:0",{remaining:null}));
   const match=q=>orderRowSearch(q,[{id:"s",code:"S1"},{id:"p",code:"P1"}])(order,item,{code:"KIT"},["예시 유통","프라이팬","SO-1"]);
   assert.ok(match('창고:"본 창고" 거래처코드:S1 주문행:UID-1 주문번호:SO-1 세트코드:KIT 예약행:UID-1#2 품목코드：PAN 유통 팬'));
   for(const q of ["주문번호:SO","거래처코드:s1","품목코드:KIT","세트코드:PAN","주문행:UID-1#2","예약행:UID-1","주문번호:","창고:본","예시 뚜껑"])

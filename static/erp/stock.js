@@ -696,7 +696,7 @@ export function shippingState(row,today){
   return row.ship_by<today?"late":row.ship_by===today?"today":"upcoming";
 }
 
-const orderCountKeys=new Set(["주문수량","출고수량","미출고","취소수량","회수수량","반품잔량"]);
+const stockCountKeys=new Set(["요청수량","확정잔량","주문수량","출고수량","미출고","취소수량","회수수량","반품잔량"]);
 function stockRowMatcher(query,pattern){
   const tests=[],terms=[];
   for(const part of query.match(/(?:[^\s"]|"[^"]*"|")+/g)||[]){
@@ -704,7 +704,7 @@ function stockRowMatcher(query,pattern){
     if(!token){terms.push(part.replace(/^"(.*)"$/,"$1").toLowerCase());continue;}
     const value=token[2].replace(/^"(.*)"$/,"$1");
     if(!value)return ()=>false;
-    if(orderCountKeys.has(token[1])){
+    if(stockCountKeys.has(token[1])){
       const n=Number(value.replaceAll(",",""));
       if(!/^(?:\d+|\d{1,3}(?:,\d{3})+)$/.test(value)||!Number.isSafeInteger(n))return ()=>false;
       tests.push([token[1],String(n)]);
@@ -717,6 +717,18 @@ function stockRowMatcher(query,pattern){
     if(!tests.every(([key,value])=>values[key]===value))return false;
     const text=fields.map(x=>String(x??"").toLowerCase());
     return terms.every(term=>text.some(value=>value.includes(term)));
+  };
+}
+
+export function holdRowSearch(query){
+  const match=stockRowMatcher(query,/^(거래처코드|품목코드|창고|요청수량|확정잔량)[:：](.*)$/);
+  return (row,stock,code,fields)=>{
+    const values={거래처코드:code,품목코드:stock?.code,창고:stock?.warehouse};
+    if(Number.isSafeInteger(row.quantity)&&row.quantity>0)values.요청수량=String(row.quantity);
+    const balance=row.status==="approved"?row.remaining:0;
+    if(values.요청수량&&Number.isSafeInteger(balance)&&balance>=0&&balance<=row.quantity)
+      values.확정잔량=String(balance);
+    return match(values,[...fields,code,stock?.warehouse,row.reason]);
   };
 }
 

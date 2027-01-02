@@ -2,7 +2,7 @@ import {planEditor} from "./receivables.js";
 import * as lucide from "/lucide/dist/esm/lucide.js";
 import {orderInputLimit,checkedInventoryHolds,ledgerUI,setParentVouchers,ledgerEntryShortcut,copySelectedSlips,journalCopyBook,recordedPriceBasis,balanceCheck,partyInfo,showEntryHistory,discardedPreview,movementTradeDefaults,movementStatementLookup,movementCopySource,movementCopyError,slipMemos,privateSlipAction,warehouseKitCapacity,voucherStockLabels} from "./ledger.js";
 import {alignLedgerSelection,menus,tree,daybook,journalActionKey,focusJournalTree,setPeriod,bindSearchInput,bindColumns,columnRow,matchesColumns,slipSearch,sameProductHistoryScope,productPrint,productTypeMatch,itemReport,checkedPartyBalances,productAliasIndex,productAliases,productBrandMatch,productCatalogMatch,compareCatalogCodes,openBookFavorites,ledgerMatcher,bindLookupSteps} from "./desktop.js";
-import {bindShippingDay,readInitialCategory,componentPreview,componentFulfilment,orderVouchers,voucherReview,journalVoucherReview,sortVoucherReview,voucherAmounts,shippingState,orderMatches,orderCategoryNames,orderRowSearch,transferRowSearch,orderStatus,orderStateMarkup,orderReturnLimit,reviewedOrderReturn,sortOrderRows,copyOrder,
+import {bindShippingDay,readInitialCategory,componentPreview,componentFulfilment,orderVouchers,voucherReview,journalVoucherReview,sortVoucherReview,voucherAmounts,shippingState,orderMatches,orderCategoryNames,orderRowSearch,holdRowSearch,transferRowSearch,orderStatus,orderStateMarkup,orderReturnLimit,reviewedOrderReturn,sortOrderRows,copyOrder,
   movementPostingTone,movementPreferences,movementScope,reportMovement,movementPrintRows,movementFields,movementField,movementSortFields,movementSort,isMovementPrice,movementMeasure} from "./stock.js";
 import {rankPreview,gradeSettingsDialog,suggestedGrades,productLeadFields,productColumnOrder,movementItemsDialog,findMovementDate,movementColumnOrder,bindMovementColumns} from "./desktop.js";
 import {stockReport,journalReceipt,journalStatements,statement,statementStatusLookup,compareStatements} from "./reports.js";
@@ -47,6 +47,8 @@ const dueLabels={late:"기한 경과",today:"오늘 출고",upcoming:"출고 예
 const shippingLabel=r=>dueLabels[shippingState(r,kst(db.asOf).slice(0,10))];
 const states = {pending:"승인 대기",approved:"확정",expired:"만료",released:"해제",used:"전환 완료"};
 const mobile = matchMedia("(max-width: 760px)");
+let holdCodes=new Map();
+const holdPartyLabel=row=>[row.party,holdCodes.get(row.party_id)].filter(Boolean).join(" · ");
 let approvedHoldCounts=new Map();
 let db, stockById, movementStatement, records, selected, active = "stock", version = 0, request;
 let balances=new Map();
@@ -622,7 +624,7 @@ function grid(measure) {
       r.code,r.name,tradeLabel(r),...(db.finance?(balances?partyAmounts(r).map(fmt):["확인 필요","확인 필요"]):[]),approvedHoldCounts?(approvedHoldCounts.get(r.id)||0):"확인 필요",
       db.orders.filter(o=>o.party_id===r.id&&o.remaining).length])];
     case "holds": return [["거래처","품목명","창고",">요청",">확정 잔량",">자동 해제","만료 (한국)","상태"],rows.map(r=>[
-      r.party,nameOf(r),item(r).warehouse,r.quantity,r.status==="approved"?r.remaining:0,r.autoReleased?r.remaining:0,stamp(r.expires_at),holdLabel(r,states)])];
+      holdPartyLabel(r),nameOf(r),item(r).warehouse,r.quantity,r.status==="approved"?r.remaining:0,r.autoReleased?r.remaining:0,stamp(r.expires_at),holdLabel(r,states)])];
     case "orders": return [["주문행 번호","거래처","품목명","창고","출고요망일","출고 일정",">주문",">출고",">예약",">취소",">반품","처리 상태","예약 등록일","주문번호","최근 출고일",...(orderNames.size?["주문분류"]:[])],rows.map(r=>[
       r.line_ref,r.party,nameOf(r),item(r).warehouse,r.ship_by||"—",shippingLabel(r),
       r.quantity,r.shipped,r.remaining,r.quantity-r.shipped-r.remaining,r.returned,orderStatus(r),kst(r.created_at).slice(0,10),r.balju_order||"",r.last_shipped||"—",...(orderNames.size?[orderNames.get(r.order_category)||"—"]:[])])];
@@ -715,7 +717,7 @@ function card(r,i,fields,measure,lead) {
       if(purchase?ar!=="0":ap!=="0")sub+=" · "+(purchase?"미수 "+ar:"미지급 "+ap)+"원";
     }
   } else if (active==="holds") {
-    sub=`${r.party} · ${s.warehouse} · 요청 ${fmt(r.quantity)}${s.unit}${remainingHoldText(r,s.unit)} · ${stamp(r.expires_at)}`;
+    sub=`${holdPartyLabel(r)} · ${s.warehouse} · 요청 ${fmt(r.quantity)}${s.unit}${remainingHoldText(r,s.unit)} · ${stamp(r.expires_at)}`;
     value=holdLabel(r,states);
     if(r.autoReleased)sub+=" · 해제 "+fmt(r.remaining)+s.unit;
   } else if (active==="orders") {
@@ -756,7 +758,7 @@ function detail(r) {
   if(stockView()){
     const holds=db.holds?.filter(h=>h.stock_id===s.id && ["pending","approved"].includes(h.status));
     desc=!holds?holdRetry:holds.length ? table(["업체별 홀딩",">요청",">확정 잔량","만료","상태"],holds.map(h=>
-      [h.party,h.quantity,h.status==="approved"?h.remaining:0,stamp(h.expires_at),holdLabel(h,states)])) :
+      [holdPartyLabel(h),h.quantity,h.status==="approved"?h.remaining:0,stamp(h.expires_at),holdLabel(h,states)])) :
       info("이 창고에 유효한 홀딩 요청이 없습니다.");
     const balanced=stockBalanced(s);
     desc=`<div class="stockPolicy" data-level="${balanced?s.level:"empty"}"><strong>${balanced?levelLabel[s.level]:"재조회 필요"}</strong>
@@ -801,7 +803,7 @@ function detail(r) {
       (db.finance&&balances?button("거래내역 인쇄",`data-party-book="print" data-id="${r.id}"`):"")+
       (r.trade_side==="purchase"?"":button("홀딩 조회",'data-jump="holds"')+button("주문 조회",'data-jump="orders"'));
   } else if(active==="holds"){
-    desc=info(`${r.party}　·　${holdLabel(r,states)}　·　요청량 ${fmt(r.quantity)}${s.unit}${remainingHoldText(r,s.unit)}　·　${kst(r.expires_at).replace("T"," ")} 만료　·　${r.reason}`);
+    desc=info(`${holdPartyLabel(r)}　·　${holdLabel(r,states)}　·　요청량 ${fmt(r.quantity)}${s.unit}${remainingHoldText(r,s.unit)}　·　${kst(r.expires_at).replace("T"," ")} 만료　·　${r.reason}`);
     if(r.autoReleased)desc+=info("미사용 잔량 "+fmt(r.remaining)+s.unit+" 자동 해제 · 전환된 주문예약은 유지됩니다.");
     if(["pending","approved"].includes(r.status)) actions+=command("release");
     if(r.status==="pending") {
@@ -1076,8 +1078,10 @@ function draw(){
   if(active==="moves"&&v.losses)$("search").placeholder="품목명 · 코드 · 분실 · 폐기 · 참고사항";
   if(active==="orders")$("search").placeholder="주문번호 · 품목 · 거래처 · 주문분류 · 상태 · 날짜";
   const matchOrder=active==="orders"&&q?orderRowSearch(v.query,db.parties,orderNames):null;
+  const matchHold=active==="holds"&&q?holdRowSearch(v.query):null;
   const matchTransfer=active==="moves"&&v.transfers&&q?transferRowSearch(v.query):null;
   if(active==="orders")$("search").title="수주 비고 검색 가능 · 공백으로 조건 조합 · 정확히 찾기 예시 예약등록일:20261221 출고요망일:20261223 최근출고일:20261223 또는 전량출고일:2026-12-23 · 주문분류:\"기관 전용\" 거래처코드:S1 품목코드:P1 창고:본창고 주문번호:SO-1 주문행:UID-1 · 예약행별 주문수량:10 출고수량:7 미출고:2 취소수량:1 회수수량:2 반품잔량:5 (출고−회수) · 세트코드:SET1 예약행:UID-1#2 (대소문자 구분)";
+  else if(active==="holds")$("search").title='조건 조합 예시 거래처코드:S1 품목코드:PAN 창고:"제2 창고" 요청수량:10 확정잔량:8';
   else if(active==="moves"&&v.transfers)$("search").title='조건 조합 예시 기존창고:본창고 이동창고:"제2 창고" 품목코드:PAN';
   else $("search").removeAttribute("title");
   if(active==="orders"&&v.orderCategory&&v.orderCategory!=="none"&&
@@ -1134,6 +1138,7 @@ function draw(){
         active==="orders"?orderStatus(r):"",active==="orders"?kst(r.created_at).slice(0,10):"",
         stockById.get(r.component_parent)?.name,stockById.get(r.component_parent)?.code,
         s?.code,s?.name,operations[r.operation],active==="parties"?tradeLabel(r):""];
+    if(matchHold)return matchHold(r,s,holdCodes.get(r.party_id),[...fields,holdLabel(r,states)]);
     if(matchTransfer)return matchTransfer(r,s,transferDestination(r),fields);
     return matchOrder?matchOrder(r,s,stockById.get(r.component_parent),fields):fields.some(x=>x?.toLowerCase().includes(q));
   });
@@ -3241,6 +3246,7 @@ async function refresh(message="",resultMode,acceptSnapshot){
     }
     const initial=!db;
     db=result;
+    holdCodes=new Map(db.parties.map(p=>[p.id,p.code]));
     approvedHoldCounts=db.holds?new Map():null;
     for(const h of db.holds||[])if(h.status==="approved")
       approvedHoldCounts.set(h.party_id,(approvedHoldCounts.get(h.party_id)||0)+1);
