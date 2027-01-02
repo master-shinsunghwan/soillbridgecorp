@@ -14400,7 +14400,13 @@ function purchaseLinks(db,api,fields,snapshot,onRefresh){
       return {entry,state,item,unit:sku?.unit,returns,productLabel:sku?item:"품목 미확인",text,timing,duplicate,review:purchaseLineReview(entry,draft)};
     }).sort((a,b)=>b.entry.trade_date.localeCompare(a.entry.trade_date));
   }
-  let data=snapshot,records=data?links(data):[];
+  // A blank SKU filter still joins every item in the supplier's register.
+  // Validate both the opening snapshot and subsequent reads before building maps.
+  function lookupIssue(source){
+    return priceAccessError(db,source)||linkReviewError(source.finance)||sourceCatalogIssue(source)||
+      (!purchaseSnapshotMatches(db,source,party.id,skuId)?"조회 권한 또는 거래처·품목이 변경되었습니다. 입력 창을 닫고 다시 조회하세요.":"");
+  }
+  let data=snapshot&&!lookupIssue(snapshot)?snapshot:null,records=data?links(data):[];
   const modal=document.createElement("dialog");
   modal.id="purchaseLinks";
   modal.className="ledgerPicker";
@@ -14472,9 +14478,7 @@ function purchaseLinks(db,api,fields,snapshot,onRefresh){
     try{
       const fresh=await api();
       if(!modal.open)return;
-      if(!purchaseSnapshotMatches(db,fresh,party.id,skuId))
-        throw Error("조회 권한 또는 거래처·품목이 변경되었습니다. 입력 창을 닫고 다시 조회하세요.");
-      const issue=linkReviewError(fresh.finance);
+      const issue=lookupIssue(fresh);
       if(issue)throw Error(issue);
       records=links(fresh);
       data=fresh;
