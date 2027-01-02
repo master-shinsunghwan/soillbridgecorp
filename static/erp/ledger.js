@@ -21521,7 +21521,7 @@ export function ledgerUI({refresh,api,navigate,openPickerItem,openParty,showJour
     return view.scope||view.query||view.from||view.to||view.drafts||
       Object.values(view.filters||{}).some(Boolean)?ledgerSnapshot(selected):null;
   }
-  function focusEntry(id,factor=1,{fromSearch=false}={}){
+  function focusEntry(id,factor=1,{fromSearch=false,focusDetail=false}={}){
     if($("finRetry"))return;
     const r=entries.get(id);
     if(!r)return;
@@ -21529,7 +21529,7 @@ export function ledgerUI({refresh,api,navigate,openPickerItem,openParty,showJour
     const drafts=r.state==="draft";
     Object.assign(view,{id,drafts,factor:drafts?undefined:factor,scope:(isCash()?r.book_id:r.party_id)||"",query:"",from:"",to:"",scroll:0,filters:{}});
     start(db,mode,view);
-    if(fromSearch&&selected?.id===id){
+    if((fromSearch||focusDetail)&&selected?.id===id){
       if(previous)offerLedgerReturn(previous);
       const detail=$("finDetail");
       const target=detail.querySelector("tr.voucherCurrent[data-line-id],select[data-allocation]");
@@ -21548,7 +21548,7 @@ export function ledgerUI({refresh,api,navigate,openPickerItem,openParty,showJour
     if(isCash())return navigate("ledger","entry",target.id,1);
     const previous=ledgerSnapshot(r);
     const trail=linkedViews.get(area.querySelector("[data-ledger-return]"))||[];
-    focusEntry(target.id,1);
+    focusEntry(target.id,1,{focusDetail:true});
     if(selected?.id!==target.id)return;
     offerLedgerReturn(previous,selector,voucherNumber(r),trail);
   }
