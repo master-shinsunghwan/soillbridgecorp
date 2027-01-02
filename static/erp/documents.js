@@ -269,6 +269,22 @@ export function documents(db,view,api){
       if(!found)throw Error(message);
     }
   }
+  async function reloadConflict(message,read){
+    // A rejected revision invalidates the cached picker as well as the
+    // visible copy. Retry only the read, never the original write.
+    bar.hidden=true;
+    out.replaceChildren();
+    status.textContent="최신 내역 확인 중";
+    try{await read();}
+    catch(error){
+      const warning=add(out,"p",message+" 최신 내역을 불러오지 못했습니다.","baljuWarning");
+      warning.setAttribute("role","alert");
+      const retry=add(out,"button","최신 내역 다시 조회");
+      retry.onclick=()=>run(read);
+      retry.focus();
+      throw error;
+    }
+  }
   async function reloadSaved(edit,message,read){
     try{await read();}
     catch(error){
@@ -348,7 +364,8 @@ export function documents(db,view,api){
         try{await saveWithReceipt({...base,op:"save_document",request,...draft});}
         catch(error){
           if(error.message!=="원장이나 보관본이 변경되었습니다. 다시 조회하세요.")throw error;
-          return load(doc.party,"",null,{...draft,original:last?.document.note||""});
+          return reloadConflict("원장이나 보관본이 변경되어 저장하지 않았습니다.",
+            ()=>load(doc.party,"",null,{...draft,original:last?.document.note||""}));
         }
         await reloadSaved(edit,"보관이 완료되었습니다.",()=>load(doc.party,request));
       });
@@ -426,13 +443,16 @@ export function documents(db,view,api){
             return next;
           };
           if(!conflict)return reloadSaved(edit,"미리보기가 기록되었습니다. 실제 발송은 없습니다.",read);
-          const next=await read();
-          if(!next||versions.value!==revision.id)return;
-          const warning=add(next.parentElement,"p",conflict+" 이번 요청은 기록하지 않았습니다. 최신 이력을 확인하세요.","baljuWarning");
-          warning.setAttribute("role","alert");
-          warning.tabIndex=-1;
-          warning.focus();
-          next.addEventListener("change",()=>warning.remove(),{once:true});
+          const message=conflict+" 이번 요청은 기록하지 않았습니다.";
+          return reloadConflict(message,async()=>{
+            const next=await read();
+            if(!next||versions.value!==revision.id)return;
+            const warning=add(next.parentElement,"p",message+" 최신 이력을 확인하세요.","baljuWarning");
+            warning.setAttribute("role","alert");
+            warning.tabIndex=-1;
+            warning.focus();
+            next.addEventListener("change",()=>warning.remove(),{once:true});
+          });
         });
       }
       add(events,"small",revision?"선택 채널 미리보기 "+log.length+"회 · 실제 발송 없음":"보관 후 미리보기 이력을 기록할 수 있습니다.");

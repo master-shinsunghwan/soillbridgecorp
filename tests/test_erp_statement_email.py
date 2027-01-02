@@ -47,8 +47,16 @@ class StatementEmailTests(unittest.TestCase):
                 total:"550",tax:"50"};
               const version=(revision,doc,note)=>({id:"v"+revision,party_id:"p",revision,document:{...doc,note},
                 created_at:day,actor:1,reason:"내부",previews:[{at:day,channel:"email",actor:1,reason:"이력"}]});
+              window.reviewWrites=0;
+              let failRead=false;
               documents({asOf:day,permissions:["erp_finance_write"],parties:[],actor:1},{},async data=>{
+                if(data.op==="save_preview"){
+                  window.reviewWrites++;
+                  failRead=true;
+                  throw Error("미리보기 이력이 변경되었습니다. 다시 조회하세요.");
+                }
                 if(data.op!=="document_list")throw Error("read only");
+                if(failRead){failRead=false;throw Error("일시적인 조회 실패");}
                 return {documents:[current,{...current,party:"q",code:"Q",name:"두번째"}],history:[version(2,current,"새 안내"),version(1,first,"옛 안내")]};
               });
             }""")
@@ -100,6 +108,15 @@ class StatementEmailTests(unittest.TestCase):
             expect(reason).to_have_value("반품 반영")
             page.locator("#docsClose").click()
             expect(page.locator("#docsDialog")).to_be_visible()
+            record.click()
+            expect(page.locator(".docCopy")).to_have_count(0)
+            expect(page.locator("#docsBar")).to_be_hidden()
+            expect(record).to_have_count(0)
+            page.get_by_text("최신 내역 다시 조회",exact=True).click()
+            expect(versions).to_have_value("v2")
+            expect(reason).to_have_value("반품 반영")
+            expect(page.locator(".docEdit")).to_contain_text("이번 요청은 기록하지 않았습니다.")
+            self.assertEqual(page.evaluate("window.reviewWrites"), 1)
             reason.fill("")
             page.locator("#docsClose").click()
             expect(page.locator("#docsDialog")).to_be_hidden()
