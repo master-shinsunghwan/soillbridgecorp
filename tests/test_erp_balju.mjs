@@ -23,6 +23,12 @@ import {orderRowSearch,transferRowSearch} from "../static/erp/stock.js";
   assert.ok(!match("품목코드:포장"));
   const shipped={...order,last_shipped:"2026-12-23",quantity:5,shipped:5,returned:2};
   const onDay=(q,row)=>orderRowSearch(q)(row,item,null,[]);
+  const partialRow={...shipped,quantity:1010,shipped:7,remaining:2};
+  assert.ok(onDay("주문행:UID-1 주문수량:1,010 출고수량：07 미출고:2 취소수량:1001 회수수량:2 반품잔량:5",partialRow));
+  for(const q of ["미출고:-2","출고수량:7.0","반품잔량:7","주문수량:10,10","취소수량:1","주문수량:9007199254740992"])
+    assert.ok(!onDay(q,partialRow),q);
+  for(const bad of [shipped,{...partialRow,returned:8},{...partialRow,remaining:1010},{...partialRow,returned:null}])
+    assert.ok(!onDay("회수수량:"+bad.returned,bad));
   assert.ok(onDay("최근출고일:20261223 전량출고일:2026-12-23",shipped));
   assert.ok(!onDay("전량출고일:20261223",{...shipped,shipped:4,remaining:0}));
   assert.ok(!onDay("최근출고일:202612",shipped));
