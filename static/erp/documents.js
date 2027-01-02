@@ -437,6 +437,7 @@ export function documents(db,view,api){
       "현재 내역이 없어 발송 미리보기를 기록할 수 없습니다.","baljuWarning");
     if(revision&&revision!==last){
       add(edit,"button","최근 보관본 확인").onclick=()=>{
+        if(!mayLeave())return;
         versions.value=last.id;
         display(current,history);
         versions.focus();
@@ -461,7 +462,25 @@ export function documents(db,view,api){
     channel.add(new Option("이메일","email"));channel.add(new Option("카카오톡","kakao"));
     const copy=add(edit,"div","","docCopy"),events=add(edit,"div");
     const reviewReasons=new Map(pendingReview);
-    if(recent&&write)hasDraft=()=>Array.from(reviewReasons.values()).some(Boolean);
+    if(revision&&write)hasDraft=()=>Array.from(reviewReasons.values()).some(Boolean);
+    // A stale revision cannot accept another preview. Keep unsaved reasons
+    // with the original revision only, outside the customer-facing document.
+    if(stale&&write&&hasDraft()){
+      const pending=add(edit,"div","","baljuWarning");
+      pending.dataset.internalNote="";
+      add(pending,"strong","미저장 재발송 검토 사유 · "+revision.revision+"차");
+      for(const [key,value] of reviewReasons){
+        if(value)add(pending,"p",(key==="email"?"이메일":"카카오톡")+" · "+value);
+      }
+      add(pending,"small","필요한 문구를 복사하세요. 다른 보관본으로 자동 이전되지 않습니다.");
+      const discard=add(pending,"button","미저장 사유 지우기");
+      discard.type="button";
+      discard.onclick=()=>{
+        reviewReasons.clear();
+        pending.remove();
+        channel.focus();
+      };
+    }
     channel.onchange=()=>{
       events.replaceChildren();
       copy.hidden=!!stale;
