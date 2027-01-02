@@ -1,7 +1,7 @@
 import {planEditor} from "./receivables.js";
 import * as lucide from "/lucide/dist/esm/lucide.js";
 import {orderInputLimit,checkedInventoryHolds,ledgerUI,setParentVouchers,ledgerEntryShortcut,copySelectedSlips,journalCopyBook,balanceCheck,partyInfo,showEntryHistory,discardedPreview,movementTradeDefaults,movementStatementLookup,movementCopySource,movementCopyError,slipMemos,privateSlipAction,warehouseKitCapacity,voucherStockLabels} from "./ledger.js";
-import {alignLedgerSelection,menus,tree,daybook,journalActionKey,focusJournalTree,setPeriod,bindSearchInput,bindColumns,columnRow,matchesColumns,slipSearch,productPrint,productTypeMatch,itemReport,checkedPartyBalances,productAliasIndex,productAliases,productBrandMatch,productCatalogMatch,openBookFavorites,ledgerMatcher,bindLookupSteps} from "./desktop.js";
+import {alignLedgerSelection,menus,tree,daybook,journalActionKey,focusJournalTree,setPeriod,bindSearchInput,bindColumns,columnRow,matchesColumns,slipSearch,sameProductHistoryScope,productPrint,productTypeMatch,itemReport,checkedPartyBalances,productAliasIndex,productAliases,productBrandMatch,productCatalogMatch,openBookFavorites,ledgerMatcher,bindLookupSteps} from "./desktop.js";
 import {bindShippingDay,readInitialCategory,componentPreview,componentFulfilment,orderVouchers,voucherReview,journalVoucherReview,sortVoucherReview,voucherAmounts,shippingState,orderMatches,orderCategoryNames,orderRowSearch,transferRowSearch,orderStatus,orderStateMarkup,orderReturnLimit,reviewedOrderReturn,sortOrderRows,copyOrder,
   movementPostingTone,movementPreferences,movementScope,reportMovement,movementPrintRows,movementFields,movementField,movementSortFields,movementSort,isMovementPrice,movementMeasure} from "./stock.js";
 import {rankPreview,gradeSettingsDialog,suggestedGrades,productLeadFields,productColumnOrder,movementItemsDialog,findMovementDate,movementColumnOrder,bindMovementColumns} from "./desktop.js";
@@ -198,7 +198,17 @@ function openSlipLookup(resume=null){
   const [side,partyId]=(origin==="products"&&view().searchBy==="alias"?view().aliasScope||"":"").split("/");
   const party=partyId&&db.parties.find(p=>p.id===partyId);
   const source=view(),actor=db.actor;
-  slipSearch(db,(r,target,search)=>{
+  const product=origin==="products"&&selected?item(selected):null;
+  const productScope=product&&{stockId:product.id,code:product.code,side,partyId,partyCode:party?.code};
+  if(origin==="products"&&resume){
+    if(!sameProductHistoryScope(productScope,resume,db.finance)){
+      $("notice").classList.remove("success");
+      $("notice").textContent="품목·창고 또는 거래처 조건이 변경되었습니다. 품목대장에서 다시 조회하세요.";
+      return;
+    }
+  }
+  const restored=slipSearch(db,(r,target,search)=>{
+    if(productScope&&search)search.productScope=productScope;
     go(target??(r.book_id&&(origin==="cash"||!r.party_id)?"cash":"ledger"));
     ledger.focusEntry(r.id,r.factor,{fromSearch:true});
     if(origin==="journal")offerJournalReturn();
@@ -206,7 +216,11 @@ function openSlipLookup(resume=null){
       lookupReturn={origin,source,actor,search,destination:view()};
       offerLookupReturn();
     }
-    },origin==="products"?item(selected).code:"",null,party?{side,party}:null,view(),null,origin,api,resume);
+    },product?.code||"",null,party?{side,party}:null,view(),null,origin,api,resume);
+  if(restored===false&&origin==="products"){
+    $("notice").classList.remove("success");
+    $("notice").textContent="기존 품목 거래내역 검색 조건을 복원할 수 없습니다. 다시 조회하세요.";
+  }
 }
 function offerLookupReturn(){
   const context=lookupReturn;
@@ -235,11 +249,12 @@ function offerLookupReturn(){
     const results=document.createElement("button");
     results.type="button";
     results.id="ledgerSearchBack";
-    results.textContent="전표 검색 결과로";
+    results.textContent=products?"품목 거래내역으로":"전표 검색 결과로";
     results.onclick=()=>{
       if(context!==lookupReturn||tabs.get(origin)!==context.source||context.actor!==db.actor||
-        !db.finance||document.querySelector("dialog[open]"))return;
+        !db.finance||products&&!db.permissions.includes("erp_view")||document.querySelector("dialog[open]"))return;
       go(origin);
+      if(products)$("detail")?.querySelector("[data-slip-find]")?.focus({preventScroll:true});
       openSlipLookup(context.search);
     };
     back.after(results);

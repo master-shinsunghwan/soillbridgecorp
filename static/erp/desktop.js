@@ -2572,6 +2572,19 @@ export function emptySelectedHistory(item,index,party){
   return "조건에 맞는 확정 전표가 없습니다. 이 품목의 거래내역은 있습니다. 기간과 검색 조건을 확인하세요.";
 }
 
+export function sameProductHistoryScope(scope,resume,finance){
+  if(!scope||!resume.productScope||!scope.stockId||!scope.code)return false;
+  if(["stockId","code","side","partyId","partyCode"].some(k=>scope[k]!==resume.productScope[k]))return false;
+  const term=resume.query.code?.trim().toLowerCase();
+  if(term){
+    const matches=finance.products.filter(p=>p.code?.trim().toLowerCase()===term);
+    if(matches.length!==1||!resume.skuId||matches[0].id!==resume.skuId)return false;
+  }
+  // A missing signed posting is handled by resumeSlip. A reassigned item
+  // cannot be used to resume a search for the former item.
+  return !finance.entries.some(row=>row.id===resume.id&&row.sku_id!==resume.skuId);
+}
+
 export function emptyProductHistory(db,index,code){
   const key=code?.trim().toLowerCase();
   if(!key)return "";
@@ -3464,7 +3477,9 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
     if(!r||alternate&&(!r.party_id||!r.book_id))return;
     modal.close();
     const ledgerJump=alternate&&tabbed&&["ledger","cash"].includes(origin);
-    const resume=moves||ledgerJump?{query:Object.fromEntries(new FormData(form)),id:r.id,factor:r.factor,open:stats.open}:null;
+    const productJump=productHistory&&origin==="products";
+    const resume=moves||ledgerJump||productJump?{query:Object.fromEntries(new FormData(form)),id:r.id,factor:r.factor,open:stats.open}:null;
+    if(productJump)resume.skuId=r.sku_id;
     if(ledgerJump)Object.assign(resume,{mode,sort:displayOrders.get(mode),sku:pickedProduct?.id});
     pick(r,alternate?otherTab:undefined,resume);
   }
@@ -3527,7 +3542,7 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
     if(target!==hit)focusHit(target);
   };
   modal.onclose=()=>modal.remove();
-  const resume=moves?.resume??(tabbed?ledgerResume:null);
+  const resume=moves?.resume??(tabbed||productHistory?ledgerResume:null);
   if(tabbed){
     for(const button of form.querySelectorAll("[data-slip-mode]"))button.onclick=()=>setMode(button.dataset.slipMode);
     const find=form.querySelector("[data-find-sku]");
@@ -3556,6 +3571,13 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
       else if(Object.hasOwn(query,field.name))field.value=query[field.name];
     }
     limitMode();
+    // A refresh can remove a unit, order filter or other option. Never
+    // silently broaden an item history search when restoring its results.
+    const restored=productHistory&&new FormData(form);
+    if(restored&&Object.entries(query).some(([key,value])=>value&&restored.get(key)!==value)){
+      modal.remove();
+      return false;
+    }
     resumedMatches=draw();
     stats.open=open;
   }else if(!tabbed)draw();

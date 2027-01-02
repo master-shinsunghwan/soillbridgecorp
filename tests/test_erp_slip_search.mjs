@@ -1060,7 +1060,18 @@ import {slipResultWindow} from "../static/erp/desktop.js";
   assert.deepEqual(found,[recent,returned,sameDay,old]);
   console.log("PASS F8 orders only recent eligible rows and ignores order IDs in the internal note column");
 }
-import {emptyProductHistory,emptySelectedHistory,selectedKitHint} from "../static/erp/desktop.js";
+import {sameProductHistoryScope,emptyProductHistory,emptySelectedHistory,selectedKitHint} from "../static/erp/desktop.js";
+{
+  const scope={stockId:"wh1",code:"LID",partyId:"a",partyCode:"A1",side:"sale"};
+  const resume={productScope:scope,id:"s",skuId:"p",query:{code:" lid "}};
+  const product={id:"p",code:"LID"};
+  const finance={products:[product,{id:"p2",code:"LID2"}],entries:[{id:"s",sku_id:"p"}]};
+  assert.equal(sameProductHistoryScope(scope,resume,finance),true);
+  for(const key of Object.keys(scope))assert.equal(sameProductHistoryScope({...scope,[key]:"other"},resume,finance),false);
+  assert.equal(sameProductHistoryScope(scope,resume,{...finance,products:[product,{id:"q",code:"lid"}]}),false);
+  assert.equal(sameProductHistoryScope(scope,resume,{...finance,entries:[{id:"s",sku_id:"q"}]}),false);
+  assert.equal(sameProductHistoryScope(scope,resume,{...finance,entries:[]}),true);
+}
 {
   const kit={id:"k",code:"KIT",name:"주방 세트"},other={id:"other",code:"kit",name:"단품"};
   const db={permissions:["erp_view"],finance:{products:[kit,other]},
