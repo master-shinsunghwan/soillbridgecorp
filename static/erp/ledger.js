@@ -18506,7 +18506,7 @@ export function tradeBasisNotice(entries,linked,scope){
   return tradeBasisDetails(entries,linked,scope).notice;
 }
 
-function showVoucherHistory(db,partyId,side,product,{fromLedger=false,fromShipment=false,fromFile=false,recordedBasis,returnEntry,selectedRecovery,through,linked=db,lineContext,priceRoom}={}){
+function showVoucherHistory(db,partyId,side,product,{fromLedger=false,fromShipment=false,fromFile=false,recordedBasis,returnEntry,focusReturn=false,selectedRecovery,through,linked=db,lineContext,priceRoom}={}){
   const voucherParty=db.parties.find(p=>p.id===partyId);
   // The prior price on an unsaved trade is selected by transaction day and ledger, not row order.
   const tradeBasis=through&&voucherParty&&trades.includes(side)?{
@@ -18516,7 +18516,7 @@ function showVoucherHistory(db,partyId,side,product,{fromLedger=false,fromShipme
   }:null;
   const recoveryInfo=row=>returnHistoryRecovery(db,row,selectedRecovery);
   slipSearch(db,null,product.code,null,null,{fromVoucher:true,fromShipment,fromFile,fromLedger,fromReturn:!!returnEntry,
-    recordedBasis,returnEntry,recoveryInfo,voucherParty,side,tradeBasis,lineContext},product);
+    recordedBasis,returnEntry,focusReturn,recoveryInfo,voucherParty,side,tradeBasis,lineContext},product);
 }
 
 // Display the first item in the current voucher order. Never replace the entered memos.
@@ -25585,7 +25585,8 @@ export function ledgerUI({refresh,api,navigate,openPickerItem,openParty,showJour
         const movement=form.elements.movement;
         const selectedRecovery=movement&&!movement.disabled?recoveries.find(m=>m.action_id===movement.value):null;
         if(originalProduct)showVoucherHistory(returnHistoryData,r.party_id,r.kind,originalProduct,
-          {returnEntry:r.id,selectedRecovery:selectedRecovery??null});
+          {returnEntry:r.id,focusReturn:!!excessReturnLimit(form.elements.qty.value,form.elements.qty.max),
+           selectedRecovery:selectedRecovery??null});
         return;
       }
       const sku=form.elements.sku;

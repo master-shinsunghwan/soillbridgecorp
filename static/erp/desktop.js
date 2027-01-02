@@ -2891,6 +2891,8 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
     form.before(note);
   }
   const fields=form.elements;
+  // Start an over-limit investigation on the exact source, not every order for the SKU.
+  if(returnOrigin&&view.focusReturn)fields.partyScope.value="original";
   // Keep an explicitly typed end date when changing scope. Only the suggested cutoff follows the selector.
   let followCutoff=true;
   if(priceBasis||tradeBasis){
