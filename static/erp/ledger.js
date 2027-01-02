@@ -21591,6 +21591,7 @@ export function ledgerUI({refresh,api,navigate,openPickerItem,openParty,showJour
         return `<button type="button" data-manual-sibling="${esc(e.id)}" ${e.id===selected.id?"disabled":""}>
         <span>${esc(voucherNumber(e))} · ${esc(name)}${unit}<br>${money(e.quantity)} × ${amountHTML(e.price,true)} + 세액 ${amountHTML(e.tax,true)}
           ${stock?`<small data-slip-row-detail data-internal-note>${esc(stock)}</small>`:""}
+          ${e.id===selected.id?"":returnProgress(e,returned.get(e.id),product?.unit,null,true)}
           ${changes.has(e.id)?'<strong data-private-flag> · 전용조건 변경</strong>':""}
           ${posted.has(e.id)?'<strong data-private-flag data-posted-flag> · '+esc(posted.get(e.id).label)+'</strong>':""}
           ${e.memo?`<br><span data-item-memo>품목 적요 · ${esc(e.memo)}</span>`:""}</span>

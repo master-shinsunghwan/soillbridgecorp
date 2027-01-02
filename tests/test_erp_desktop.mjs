@@ -165,6 +165,15 @@ import {checkedJournalTotals} from "../static/erp/desktop.js";
   }
   const taxed={...row,quantity:6,tax:588};
   assert.match(returnProgress(taxed,used),/원전표 잔여 2 · 잔여 세액 188원/);
+  const sibling=(r,u)=>returnProgress(r,u,"<개>",null,true);
+  assert.match(sibling(taxed,used),/data-sibling-return.*반입 확정 2&lt;개&gt; · 초안 2&lt;개&gt; 제외 · 원전표 잔여 2&lt;개&gt; · 잔여 세액 188원/);
+  assert.doesNotMatch(sibling(taxed,used),/선택 행|<div/);
+  assert.match(sibling({...taxed,kind:"purchase"},used),/반출 확정/);
+  assert.equal(sibling({...taxed,reversal_id:"void"},used),"");
+  assert.equal(sibling(taxed,undefined),"");
+  assert.doesNotMatch(sibling(taxed,{...used,orderWarning:"원주문 확인"}),/잔여/);
+  assert.match(sibling({...taxed,tax:399},used),/세액 확인 필요/);
+  console.log("PASS sibling item return status distinguishes allocations without implying selection");
   assert.match(returnProgress({...taxed,kind:"purchase",tax:400},used),/잔여 세액 0원/);
   for(const tax of [399,400.2,-1])assert.match(returnProgress({...taxed,tax},used),/세액 확인 필요/);
   assert.match(returnProgress({...row,tax:401},used),/세액 확인 필요/);
