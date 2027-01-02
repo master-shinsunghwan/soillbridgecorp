@@ -1,6 +1,15 @@
 import {componentNeeds,movementScope,movementPrintRows,movementFields,movementField,movementSortFields,movementSort,movementMeasure} from "../static/erp/stock.js";
 import assert from "node:assert/strict";
-import {warehouseScopeError} from "../static/erp/stock.js";
+import {warehouseScopeError,stockBalanced} from "../static/erp/stock.js";
+{
+  const stock={actual:10,held:3,reserved:2,blocked:1,safety:5,available:-1};
+  assert.ok(stockBalanced(stock));
+  assert.ok(stockBalanced({...stock,actual:9,reserved:1}));
+  assert.ok(stockBalanced({...stock,held:2,reserved:3}));
+  for(const change of [{available:0},{reserved:1},{blocked:-1,available:1},{held:null},{safety:undefined}])
+    assert.equal(stockBalanced({...stock,...change}),false);
+  console.log("PASS warehouse availability through hold conversion and partial shipment");
+}
 {
   const names=["본창고","제2창고"];
   const rows=names.map((warehouse,i)=>({warehouse,id:"stock"+i,code:"PAN"}));

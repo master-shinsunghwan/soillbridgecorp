@@ -7,7 +7,7 @@ import {bindShippingDay,readInitialCategory,componentPreview,componentFulfilment
 import {rankPreview,gradeSettingsDialog,suggestedGrades,productLeadFields,productColumnOrder,movementItemsDialog,findMovementDate,movementColumnOrder,bindMovementColumns} from "./desktop.js";
 import {stockReport,journalReceipt,journalStatements,statement,statementStatusLookup,compareStatements} from "./reports.js";
 import {orderImport} from "./order-import.js";
-import {holdRetry, openReports, signals, signalMatch, holdLabel, levelLabel, updateTime, downloadStockSheet, openingDialog, openingBatch, warehouseDialog, warehouseReport, categoryDialog, forecastDialog, productDisplayFields} from "./stock.js";
+import {stockBalanced,holdRetry, openReports, signals, signalMatch, holdLabel, levelLabel, updateTime, downloadStockSheet, openingDialog, openingBatch, warehouseDialog, warehouseReport, categoryDialog, forecastDialog, productDisplayFields} from "./stock.js";
 
 const $ = id => document.getElementById(id);
 const escapeHTML = value => String(value ?? "").replaceAll("&", "&amp;").replaceAll("<", "&lt;")
@@ -870,7 +870,7 @@ function detail(r) {
   const kit=s&&stockView()?kitCapacityText(s,true):"";
   const summary = s ? `<div class="summary"><strong>${active==="products"?escapeHTML(s.code)+" · ":""}${escapeHTML(s.name)} · ${escapeHTML(s.warehouse)}</strong>
     <span>실물 ${fmt(s.actual)} − 홀딩 ${fmt(s.held)} − 예약 ${fmt(s.reserved)} − 검수 ${fmt(s.blocked)} − 안전 ${fmt(s.safety)}</span>
-    <b class="${s.available<=0?"shortage":""}">${kit?"본품 ":""}판매가능 ${fmt(s.available)}${escapeHTML(s.unit)}</b>
+    ${stockBalanced(s)?`<b class="${s.available<=0?"shortage":""}">${kit?"본품 ":""}판매가능 ${fmt(s.available)}${escapeHTML(s.unit)}</b>`:'<b class="shortage">판매가능 수량 확인 필요 · 다시 조회하세요.</b>'}
     ${kit?`<span data-kit-capacity>${escapeHTML(kit)}</span>`:""}</div>` : "";
   return summary+desc+(actions?'<div class="buttons">'+actions+"</div>":"");
 }

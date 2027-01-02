@@ -6,7 +6,7 @@ export {bookingAdjustment,ledgerVoucherCount,ledgerSearchStep,ledgerReferenceInd
 import {normalizePriceRate,returnAllocations,returnProgress,slipSearch,currentProductSpecs,journalAccount,baljuIdentityMatcher,bookSlotOptions,slipStockDetail} from "./desktop.js";
 import {columns,compare,renderComparison} from "./reconcile.js";
 import {batchLimitAlert,bindSearchInput,bindLookupSteps,journalRowStep,journalMenuKey,lookupOrder,bindLineVisibility,mirrorSlipDisplay,tradeTarget,returnSource,returnReferenceLookup,allocationLabel} from "./desktop.js";
-import {downloadStockSheet as downloadSheet,orderMatches,orderStatus,orderStateMarkup,orderReturnLimit,saleOrderRows,saleOrderSearchFields,movementMeasure} from "./stock.js";
+import {stockQuantities,stockBalanced as draftStockBalanced,downloadStockSheet as downloadSheet,orderMatches,orderStatus,orderStateMarkup,orderReturnLimit,saleOrderRows,saleOrderSearchFields,movementMeasure} from "./stock.js";
 import {internalSearchValues,journalEntryIndex,activityDateIssue,ledgerReportIssue,showJournalRetry,tradeDirection,bindTradeNumbers,tradeNumber,tradeNumberKey,bindColumns,columnRow,matchesColumns,itemReport,journalPrint,compareEntrySerial,manualPrintRows,statementVoucherRows,periodCashReport,findJournalDate,findLedgerRow,ledgerMatcher,searchMode,inOutStatus,bookLabel,categoryKind,categoryLabel,voucherCategories,voucherLabels,chooseCategories,reportCategoryFilter,slipLineTable,slipQuantities,bindSlipDisplay,markOutsideLine,appliedPrivateName,priorityText,proofText,internalMarks,slipMemoCell,showSlipMemo,voucherDetails,selectedReturn,voucherNumber,printedVoucherNumber,plannedTrade,voucherListRows,rowLines,matchingSlipLine,rowContains,listMemo} from "./desktop.js";
 import {activeClosingPeriods,validClosingPeriods,openClosing} from "./closing.js";
 import {statement,statementStatusLookup,statementRegister,statementReturnBlock,journalStatementRows,journalStatements,journalArchive,showTradePeriod} from "./reports.js";
@@ -17715,20 +17715,7 @@ export function warehouseOption(stock,kind){
   return stock.warehouse+" · 판매가능 "+money(stock.available)+stock.unit;
 }
 
-function stockQuantities(stock){
-  const values=[stock.actual,stock.available,stock.blocked,stock.held,stock.reserved,stock.safety];
-  if(!values.every(n=>Number.isSafeInteger(n)||typeof n==="string"&&/^-?\d+$/.test(n)))return null;
-  return values.map(n=>BigInt(n));
-}
 
-function draftStockBalanced(stock){
-  const values=stockQuantities(stock);
-  if(!values)return false;
-  const [actual,available,blocked,held,reserved,safety]=values;
-  // Safety stock can make availability negative without invalidating the snapshot.
-  return blocked>=0n&&held>=0n&&reserved>=0n&&safety>=0n&&
-    available===actual-blocked-held-reserved-safety;
-}
 
 // Each action consumes a different balance. An existing reservation can be
 // shipped or cancelled even when nothing is available for a new order.

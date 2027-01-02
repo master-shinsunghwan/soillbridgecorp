@@ -1472,6 +1472,21 @@ export function categoryDialog(db,api,esc,refresh,select,orders=false){
   document.body.append(modal);modal.showModal();draw();
 }
 
+export function stockQuantities(stock){
+  const values=[stock.actual,stock.available,stock.blocked,stock.held,stock.reserved,stock.safety];
+  if(!values.every(n=>Number.isSafeInteger(n)||typeof n==="string"&&/^-?\d+$/.test(n)))return null;
+  return values.map(n=>BigInt(n));
+}
+
+export function stockBalanced(stock){
+  const values=stockQuantities(stock);
+  if(!values)return false;
+  const [actual,available,blocked,held,reserved,safety]=values;
+  // Safety stock can make availability negative without invalidating the snapshot.
+  return blocked>=0n&&held>=0n&&reserved>=0n&&safety>=0n&&
+    available===actual-blocked-held-reserved-safety;
+}
+
 export function warehouseScopeError(warehouse,names,stock){
   const mismatch="선택한 창고와 조회 결과가 다릅니다. 출력 범위를 확인하고 다시 조회하세요.";
   if(!Array.isArray(names)||!Array.isArray(stock)||names.some(name=>typeof name!=="string"||!name.trim()))return mismatch;
@@ -1514,7 +1529,8 @@ export function warehouseReport(db,api,esc,initialWarehouse=""){
     try{
       const {stock,names,revision,asOf}=await api({op:"warehouse_report",actor,warehouse});
       if(!modal.open||serial!==turn)return;
-      const issue=warehouseScopeError(warehouse,names,stock);
+      const issue=warehouseScopeError(warehouse,names,stock)||
+        (stock.some(row=>!stockBalanced(row))?"판매가능 수량과 실물·홀딩·예약·검수·안전재고가 일치하지 않습니다. 다시 조회하세요.":"");
       if(issue){
         clear(issue);
         return;
