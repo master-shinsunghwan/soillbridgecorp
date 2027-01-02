@@ -10568,6 +10568,18 @@ export function quickQuantityAmounts(f,basis){
   return roundedManualAmounts(manualAmounts(f.qty.value,f.price.value,"",basis.calcMode));
 }
 
+// A temporary product selection may adjust the displayed VAT. Keep the
+// entered charge VAT on its own basis until the user edits or accepts tax.
+export function adjustedTaxBasis(basis,tax){
+  if(basis.scope&&JSON.parse(basis.scope)[3])
+    return {...basis,chargeTax:basis.chargeTax??basis.tax,tax};
+  return {...basis,tax};
+}
+
+export function chargeTaxValue(basis,tax){
+  return basis?.tax===tax?basis?.chargeTax??tax:tax;
+}
+
 export function changedTaxBasis({taxBasis,qty,price,tax}){
   return !!taxBasis&&taxBasis.tax===tax&&(taxBasis.later===true||taxBasis.scopeChanged===true||
     taxBasis.qty!==qty||taxBasis.price!==price);
@@ -26057,6 +26069,13 @@ export function ledgerUI({refresh,api,navigate,openPickerItem,openParty,showJour
     const roundTrade=op==="add"&&!needsBook&&!source;
     function alignTradeTax(editing){
       const f=form.elements;
+      if(roundTrade&&f.tax&&!f.tax.readOnly&&f.costType?.value){
+        const original=chargeTaxValue(terms.taxBasis,f.tax.value);
+        if(original!==f.tax.value){
+          f.tax.value=original;
+          terms.taxBasis={...terms.taxBasis,tax:original};
+        }
+      }
       if(!roundTrade||!f.tax||f.tax.readOnly||f.costType?.value||!trades.includes(f.kind.value)){
         terms.roundingBasis=null;
         return null;
@@ -26079,7 +26098,7 @@ export function ledgerUI({refresh,api,navigate,openPickerItem,openParty,showJour
       if(result.error||editing)return result;
       const old=f.tax.value;
       f.tax.value=String(result.tax);
-      if(terms.taxBasis?.tax===old)terms.taxBasis={...terms.taxBasis,tax:f.tax.value};
+      if(terms.taxBasis?.tax===old)terms.taxBasis=adjustedTaxBasis(terms.taxBasis,f.tax.value);
       terms.roundingBasis=lineRoundingBasis({...row,tax:f.tax.value},null,result);
       return result;
     }

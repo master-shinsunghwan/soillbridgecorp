@@ -15575,7 +15575,21 @@ import {hasReturnSource,sameRecoverySource} from "../static/erp/ledger.js";
   }
   console.log("PASS a reversed original cannot be restored even when another return source remains");
 }
-import {previousScopeLabel,changedScopeLabel,retainedPriceReminder} from "../static/erp/ledger.js";
+import {previousScopeLabel,changedScopeLabel,retainedPriceReminder,adjustedTaxBasis,chargeTaxValue} from "../static/erp/ledger.js";
+{
+  for(const kind of ["purchase","sale"])for(const cost of ["shipping","fee"]){
+    const original={scope:JSON.stringify(["a",kind,"",cost]),tax:"296",qty:"1",price:"2961"};
+    const adjusted=adjustedTaxBasis(original,"299");
+    assert.equal(adjusted.tax,"299");
+    assert.equal(chargeTaxValue(adjusted,"299"),"296");
+    assert.equal(chargeTaxValue(adjusted,"298"),"298");
+    assert.equal(chargeTaxValue(adjustedTaxBasis(adjusted,"295"),"295"),"296");
+    assert.equal(chargeTaxValue(adjustedTaxBasis({...original,scope:JSON.stringify(["a",kind,"pan",""])},"299"),"299"),"299");
+    assert.equal(chargeTaxValue(null,"0"),"0");
+    assert.equal(original.tax,"296");
+  }
+  console.log("PASS charge tax survives temporary product adjustments without replacing a new manual entry");
+}
 {
   const db={parties:[{id:"p",name:"동명",code:"P1"},{id:"s",name:"동명",code:"S1"}],
     finance:{products:[{id:"a",name:"팬",code:"PAN"},{id:"b",name:"뚜껑",code:"LID"}]}};
