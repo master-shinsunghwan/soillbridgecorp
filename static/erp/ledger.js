@@ -13895,11 +13895,12 @@ function purchaseSerial(entry){
 
 const purchaseSerialText=e=>"일련번호 "+(purchaseSerial(e)??"미확인");
 export function purchaseLinkMatcher(query){
-  const match=originalLookup(query,/^(일련번호|수량|단가|반출확정|반출초안|반출가능)[:：](\d+|\d{1,3}(?:,\d{3})+)$/,row=>{
+  const match=originalLookup(query,/^(?!(?:일련번호|수량|반출확정|반출초안|반출가능).*원$)(일련번호|수량|단가|공급가|세액|합계|반출확정|반출초안|반출가능)[:：](\d+|\d{1,3}(?:,\d{3})+)원?$/,row=>{
     const {entry,returns}=row;
     if(!row.values){
       const room=Array.isArray(returns)&&linkedReturnEligible(entry)?linkedReturnCounts(entry,returns):null;
-      row.values={일련번호:purchaseSerial(entry),수량:entry.quantity,단가:entry.price,
+      row.values={일련번호:purchaseSerial(entry),수량:entry.quantity,단가:entry.price,세액:entry.tax,합계:entry.gross,
+        공급가:entry.gross!=null&&entry.tax!=null?BigInt(entry.gross)-BigInt(entry.tax):undefined,
         반출확정:room?.posted,반출초안:room?.draft,반출가능:room?.left};
     }
     return row.values;
@@ -14418,7 +14419,7 @@ function purchaseLinks(db,api,fields,snapshot,onRefresh){
   modal.setAttribute("aria-label","발주모아 매입 연결 내역");
   modal.innerHTML=`<h2>발주모아 매입 연결 내역</h2>
     <p>${esc(partyLabel(party))} · 입력 중인 거래일 ${esc(day||"미입력")}</p>
-    <div class="pickerFields"><label>주문번호 · 주문행 · 전표 · 전표일 · 품목 · 단위 · 적요<input type="search" autofocus placeholder="일련번호:123 · 단가:2500 · 반출가능:7" title="장부 기준 검색 예시 수량:10 단가:2500 반출확정:2 반출초안:1 반출가능:7 일련번호:123 전표번호:BUY-1 주문번호:SO-01 주문행:ROW-2"></label>
+    <div class="pickerFields"><label>주문번호 · 주문행 · 전표 · 전표일 · 품목 · 단위 · 적요<input type="search" autofocus placeholder="일련번호:123 · 단가:2500 · 반출가능:7" title="장부 기준 검색 예시 수량:10 단가:2500 공급가:25000 세액:2500 합계:27500 반출확정:2 반출초안:1 반출가능:7 일련번호:123 전표번호:BUY-1 주문번호:SO-01 주문행:ROW-2"></label>
       <label>조회 조건<select><option value="">전체</option>
         ${skuId?'<option value="sku">동일 품목</option>':""}
         ${skuId&&day?'<option value="duplicate">중복 저장 차단 대상</option>':""}

@@ -5491,6 +5491,11 @@ import {matchingTradeSource,matchingTradeSources,purchaseLineReview,saleLineRevi
   const credits=[{state:"posted",quantity:2},{state:"draft",quantity:1}];
   const lookupQty=(query,patch={},rows=credits)=>purchaseLinkMatcher(query)({...buy,...patch},["원본"],rows);
   assert.ok(lookupQty("주문행:ROW-02 수량:10 단가:2,500 반출확정:2 반출초안:1 반출가능:7"));
+  const adjusted={quantity:1,price:2961,tax:299,gross:3260,balju_amount:3257};
+  assert.ok(lookupQty("주문행:ROW-02 공급가:2,961원 세액：299 합계:3260원",adjusted));
+  for(const q of ["합계:3257","세액:296","공급가:3260","수량:1원","반출초안:1원"])
+    assert.ok(!lookupQty(q,adjusted),q);
+  assert.ok(!lookupQty("공급가:3260",{...adjusted,tax:null}));
   assert.ok(lookupQty("반출가능:10",{},[]));
   assert.ok(lookupQty("반출가능:0",{},[{state:"posted",quantity:10}]));
   assert.ok(!lookupQty("반출가능:8"));
