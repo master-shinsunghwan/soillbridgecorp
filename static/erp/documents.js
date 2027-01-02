@@ -167,6 +167,15 @@ export function revisionSummary(previous,doc){
   if(doc.kind==="sales"&&old.kind==="sales"&&old.tax!=null&&doc.tax!=null){
     const tax=BigInt(doc.tax)-BigInt(old.tax);
     if(change||tax)total+=" · "+delta("공급가액",change-tax)+" · "+delta("세액",tax);
+  }else if(doc.kind==="notice"&&old.kind==="notice"){
+    if(doc.late!=null&&old.late!=null){
+      const late=BigInt(doc.late)-BigInt(old.late);
+      if(late)total+=" · "+delta("기한 경과",late);
+    }
+    if(Array.isArray(doc.lines)&&Array.isArray(old.lines)){
+      const rows=doc.lines.length-old.lines.length;
+      if(rows)total+=" · 미수 전표 "+(rows>0?"+":"")+rows+"행";
+    }
   }
   const detail=old.stamp===doc.stamp?(note?"표시 문구만 변경":"동일한 내용"):
     "내역 변경 · "+total+changedSalesLines(old,doc)+(note?" · 표시 문구 변경":"");

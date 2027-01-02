@@ -8428,6 +8428,13 @@ import {statementEmailCheck,revisionSummary,revisionBlock} from "../static/erp/d
   assert.match(revisionSummary(archived,{...corrected,total:"9007199254739893",tax:"1800"}),/합계 -1,100원 · 공급가액 -1,000원 · 세액 -100원/);
   assert.match(revisionSummary(archived,{...corrected,tax:"1903"}),/공급가액 -3원 · 세액 \+3원/);
   assert.doesNotMatch(revisionSummary(archived,{...corrected,kind:"notice"}),/공급가액|세액/);
+  const overdue={revision:1,document:{kind:"notice",stamp:"a",total:"9783",late:"3263",lines:[{},{}]}};
+  const after={kind:"notice",stamp:"b",total:"6520",late:"0",lines:[{}]};
+  assert.equal(revisionSummary(overdue,after),"1차 대비 내역 변경 · 합계 -3,263원 · 기한 경과 -3,263원 · 미수 전표 -1행");
+  assert.match(revisionSummary({revision:2,document:after},overdue.document),/기한 경과 \+3,263원 · 미수 전표 \+1행/);
+  assert.match(revisionSummary(overdue,{...after,total:"9783"}),/합계 동일 · 기한 경과 -3,263원/);
+  assert.doesNotMatch(revisionSummary(overdue,{...after,late:null,lines:null}),/기한 경과|미수 전표/);
+  assert.equal(revisionSummary(overdue,{...overdue.document,note:"정정"}),"1차 대비 표시 문구만 변경");
   console.log("PASS statement revision summary distinguishes notes and exact amount changes");
 }
 {

@@ -56,6 +56,13 @@ class StatementEmailTests(unittest.TestCase):
                   throw Error("미리보기 이력이 변경되었습니다. 다시 조회하세요.");
                 }
                 if(data.op!=="document_list")throw Error("read only");
+                if(data.kind==="notice"){
+                  const line={day,ref:"S1",due:day,label:"오늘",gross:6520,applied:0,amount:6520};
+                  const notice={...first,kind:"notice",lines:[line],total:"6520",tax:"0",late:"0"};
+                  const late={...line,ref:"S2",due:"2025-12-31",label:"기한 경과",applied:3257,amount:3263};
+                  const prior={...notice,stamp:"OLD",lines:[line,late],total:"9783",late:"3263"};
+                  return {documents:[notice],history:[version(1,prior,"")]};
+                }
                 if(failRead){failRead=false;throw Error("일시적인 조회 실패");}
                 return {documents:[current,{...current,party:"q",code:"Q",name:"두번째"}],history:[version(2,current,"새 안내"),version(1,first,"옛 안내")]};
               });
@@ -118,6 +125,11 @@ class StatementEmailTests(unittest.TestCase):
             expect(page.locator(".docEdit")).to_contain_text("이번 요청은 기록하지 않았습니다.")
             self.assertEqual(page.evaluate("window.reviewWrites"), 1)
             reason.fill("")
+            page.locator('#docsFilter [name="kind"]').select_option("notice")
+            page.locator("#docsFilter").evaluate("form=>form.requestSubmit()")
+            expect(page.locator(".docEdit")).to_contain_text("기한 경과 -3,263원 · 미수 전표 -1행")
+            expect(page.locator("article")).not_to_contain_text("미수 전표 -1행")
+            expect(page.locator(".docTotal b")).to_have_text("6,520원")
             page.locator("#docsClose").click()
             expect(page.locator("#docsDialog")).to_be_hidden()
 
