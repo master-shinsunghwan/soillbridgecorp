@@ -626,6 +626,8 @@ class SlipKeyboardTests(unittest.TestCase):
                         Object.assign(preview[1],{own:true,saleOnly:true,issues:["기존 전표 또는 원본 대조 필요"]});
                         Object.assign(items[4],{name:"",reasons:["거래처 미등록 또는 동명"]});
                         items[5].reasons=["초안"];
+                        items[5].state="existing";
+                        preview[1].issues.push("개별배송 불가 · 포장 방식 확인");
                         items[2].reasons=["기존 단가와 차이"];
                         items[2].amount=1100;
                         items[2].linkedReview={state:"draft",reference:"BM-P-A1",qty:3,amount:9771};
@@ -666,6 +668,7 @@ class SlipKeyboardTests(unittest.TestCase):
                 expect(approve).to_be_checked()
                 expect(page.get_by_label("B 검토 대상",exact=True)).not_to_be_checked()
                 expect(summary).to_contain_text("한도 초과 주문부터 2건 선택 해제")
+                expect(summary).to_contain_text("미선택 주문 2건")
                 expect(page.locator("#batchSave")).to_be_enabled()
                 expect(page.get_by_label("C 검토 대상",exact=True)).to_be_checked()
                 page.get_by_label("D0 검토 대상",exact=True).uncheck()
@@ -707,6 +710,9 @@ class SlipKeyboardTests(unittest.TestCase):
                 exclusive=page.locator(".dispatchOrder").filter(has_text="매출 P2 · B")
                 expect(exclusive).to_contain_text("매출 전용")
                 expect(exclusive).not_to_contain_text("거래처 미등록 또는 동명")
+                expect(exclusive).to_contain_text("개별배송 불가 · 포장 방식 확인")
+                expect(summary).to_contain_text("기존 상품 전표 일치 1건 (그중 별도 확인 1건)")
+                expect(summary).not_to_contain_text("미선택 주문")
                 expect(first).to_contain_text("원본 1개 · 1,100원 → 검토 3개 · 9,771원")
                 expect(first).to_contain_text("매입 직전 3,257원 · 2026-12-31 · -2,157원")
                 expect(first).to_contain_text("매출 직전 10,000원 ÷ 3개")

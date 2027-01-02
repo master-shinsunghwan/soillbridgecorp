@@ -118,11 +118,16 @@ function dailyReview(db,rows,groups,host,chosen,canWrite,update,scope){
     let remaining=100,removed=0;
     chosen.clear();
     edits.length=0;
-    let purchase=0n,sale=0n,count=0,waiting=0;
+    let purchase=0n,sale=0n,count=0,waiting=0,matched=0,additional=0;
     for(const card of cards){
       const {g,box,include,choice,fee,approve,lines,result}=card;
       if(box.hidden)continue;
       count++;
+      if(card.goodsMatched){
+        matched++;
+        if(card.otherIssues.length)additional++;
+        continue;
+      }
       if(g.issues.length){waiting++;continue;}
       const own=choice.value==="own",charge=read(fee);
       let issue=choice.value===""?"배송 기준 확인":charge==null||charge>999999999999?"택배비 확인":"";
@@ -179,7 +184,11 @@ function dailyReview(db,rows,groups,host,chosen,canWrite,update,scope){
     }
     const total=draftCount(chosen,edits);
     fit.hidden=!canWrite||total<=100;
+    scope.unselected=canWrite?count-waiting-matched-edits.length:0;
     $("batchSummary").textContent="주문 "+count+"건 · 확인 필요 "+waiting+"건 · 선택 "+edits.length+"건"+
+      (matched?" · 기존 상품 전표 일치 "+matched+"건":"")+
+      (additional?" (그중 별도 확인 "+additional+"건)":"")+
+      (scope.unselected?" · 미선택 주문 "+scope.unselected+"건":"")+
       (count<cards.length?" · 필터 제외 "+(cards.length-count)+"건":"")+
       (!count&&cards.length?" · 해당 조건에 주문이 없습니다. 출고일과 업체를 선택하세요.":"")+
       (removed?" · 한도 초과 주문부터 "+removed+"건 선택 해제":"")+
@@ -209,7 +218,11 @@ function dailyReview(db,rows,groups,host,chosen,canWrite,update,scope){
       if(history)cell(box,"strong",history);
       const sidesFor=i=>g.saleOnly?[rows[i+1]]:[rows[i],rows[i+1]];
       const reasons=new Set(g.lines.flatMap(i=>sidesFor(i).flatMap(row=>row.reasons)));
-      cell(box,"div",[...g.issues,...reasons].join(" · ")).className="check";
+      // A merchandise match says nothing about the current status of freight charges.
+      card.goodsMatched=g.lines.every(i=>sidesFor(i).every(row=>row.state==="existing"));
+      card.otherIssues=g.issues.filter(issue=>issue!=="기존 전표 또는 원본 대조 필요");
+      const issues=card.goodsMatched?["기존 상품 전표 일치 · 택배비 별도 확인",...card.otherIssues]:g.issues;
+      cell(box,"div",[...issues,...reasons].join(" · ")).className="check";
       for(const i of g.lines){
         const affected=sidesFor(i).filter(row=>row.reasons.length);
         if(!affected.length)continue;
@@ -386,6 +399,7 @@ export function bookingReview(db,files,refresh,showDrafts,daily=false){
     }
   }
   function reset(){
+    scope.unselected=0;
     scope.unsaved=scope.freeze=null;
     scope.locked=false;
     rows=[];saved=version="";edits=[];dispatch.replaceChildren();
@@ -430,11 +444,13 @@ export function bookingReview(db,files,refresh,showDrafts,daily=false){
       }else{
         const count=result.count;
         if(!Number.isSafeInteger(count)||count<1||!result.batch)throw Error("저장 응답을 확인할 수 없습니다.");
+        const pending=scope.unselected?
+          " 표시된 미선택 주문 "+scope.unselected+"건은 저장하지 않았습니다. ‘다시 대조’로 남은 주문을 확인하세요.":"";
         reset();
         let fresh=false;
         try{fresh=await refresh();}catch{/* The save was acknowledged. Do not retry it. */}
         if(fresh)saved=result.batch;
-        message(count+"건의 미확정 초안을 저장했습니다. "+(fresh?"원장에서 검토 후 확정하세요.":"창을 닫고 원장을 새로고침하세요."));
+        message(count+"건의 미확정 초안을 저장했습니다. "+(fresh?"원장에서 검토 후 확정하세요.":"창을 닫고 원장을 새로고침하세요.")+pending);
       }
     }catch(e){
       if(apply&&scope.freeze){
