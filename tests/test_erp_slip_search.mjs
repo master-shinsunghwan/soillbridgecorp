@@ -5782,7 +5782,7 @@ import {returnBalanceText,returnRemainderText,originalReturns,originalReturnHist
   assert.equal(returnBalanceText(original,{...used,quantity:5}), "");
 }
 
-import {historyLineContext,historyCopySource,quickVersionComparison,quickPriceReview,quickPriceChanged,recentReturnChanges} from "../static/erp/ledger.js";
+import {historyLineContext,historyCopySource,quickVersionComparison,quickPriceReview,quickPriceChanged,recentReturnChanges,recentSourceDate} from "../static/erp/ledger.js";
 {
   const row={serial:12,date:"2026-02-12",status:"수정 대체",current:true,gross:"3260",qty:"1",price:"2961",tax:"299"};
   const next={...row,serial:13,current:false,date:"2026-02-11",status:"초안",gross:"3300",price:"3000",tax:"300"};
@@ -10214,6 +10214,19 @@ import {voucherProducts,privateStockTotals,privateItemOrder,privateItemSort,priv
   const label=recentLineSource({...editedPrice,appliedTerms:split},sources,"sale","S-1","2026-11-30");
   assert.match(label,/선택 수량 3.*Q-3.*거래일 확인.*선택 단가.*단가만.*R-7/);
   assert.equal(label.split("거래일 확인").length,2);
+  const dates=(day,line={},terms=split)=>recentSourceDate({...editedPrice,...line,appliedTerms:terms},sources,"sale","S-1",day);
+  assert.equal(dates("2026-11-30"),"수량");
+  assert.equal(dates("2026-11-27"),"수량·단가");
+  assert.equal(dates("2026-11-27",{qty:"4"}),"단가");
+  assert.equal(dates("2026-11-27",{qty:"4",price:"999"}),"");
+  assert.equal(dates("2026-12-01"),"");
+  assert.equal(dates(""),"");
+  const first={line:editedPrice,sourceDate:dates("2026-11-27")},other={line:editedPrice};
+  assert.equal(manualReviewSummary([other,first]),"원전표 거래일 확인 1건");
+  assert.deepEqual(manualReviewIndices([other,first]),[1]);
+  assert.deepEqual(manualReviewIndices([first,other]),[0]);
+  assert.deepEqual(manualReviewIndices([other]),[]);
+  console.log("PASS review identifies dates of retained quantity and price once per line after reordering");
   const flagged=ref=>recentLineSource({...editedPrice,appliedTerms:split},sources,"sale","S-1","2026-12-03",
     row=>row.reference===ref?"원전표 취소":"");
   assert.match(flagged("Q-3"),/Q-3 · 원전표 취소 \/ 선택 단가.*R-7$/);

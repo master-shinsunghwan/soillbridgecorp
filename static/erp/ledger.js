@@ -10295,10 +10295,11 @@ function changedDiscount(calc,qty){
   return calc?.direction==="lineDiscount"&&Number(calc.qty)!==Number(qty);
 }
 
-function manualSourceHTML(text,line){
+function manualSourceHTML(text,line,sourceDate){
   if(!text)return "";
   const warning=changedDiscount(line.appliedTerms?.calculation,line.qty);
-  return `<small data-line-recent data-internal-note${warning?' data-discount-review style="color:var(--alert)"':""}>${esc(text)}</small>`;
+  const notice=sourceDate?`<strong data-line-source-date style="color:var(--alert)">${esc(sourceDate)} 원전표가 거래일보다 늦습니다. 거래일 또는 선택한 값을 확인하세요.</strong><br>`:"";
+  return `<small data-line-recent data-internal-note${warning?' data-discount-review style="color:var(--alert)"':""}>${notice}${esc(text)}</small>`;
 }
 
 function openPriceCalculator(form,manualSale,cashBook,exempt,roundingBasis,manualTerms,finishAmount){
@@ -17990,8 +17991,19 @@ function needsTaxReview(r){
   return changedTaxBasis(r.line)||(r.taxFree&&r.tax>0n);
 }
 
+export function recentSourceDate(line,entries,kind,party,day){
+  if(!day||!line.appliedTerms)return "";
+  const {recentQtyId,recentPriceId}=batchDraftLine({kind,party},line,line.appliedTerms);
+  const later=id=>{
+    const source=id&&entries.get(id);
+    return source?.state==="posted"&&!source.reversal_id&&source.kind===kind&&
+      source.party_id===party&&source.sku_id===line.sku&&source.trade_date>day;
+  };
+  return [later(recentQtyId)&&"수량",later(recentPriceId)&&"단가"].filter(Boolean).join("·");
+}
+
 export function manualReviewIndices(items){
-  return items.flatMap((r,i)=>r.qtyReminder||r.priceReminder||needsTaxReview(r)?[i]:[]);
+  return items.flatMap((r,i)=>r.sourceDate||r.qtyReminder||r.priceReminder||needsTaxReview(r)?[i]:[]);
 }
 
 export function manualReviewCounts(items){
@@ -18004,9 +18016,10 @@ export function manualReviewCounts(items){
 
 export function manualReviewSummary(items,kind){
   const switched=items.filter(r=>oppositeTradeAmount(r.line,kind)).length;
+  const sourceDates=items.filter(r=>r.sourceDate).length;
   const {quantity,price,tax}=manualReviewCounts(items);
   return [switched&&"매입·매출 전환 · 저장 전 필수 확인 "+switched+"건",quantity&&"수량 재확인 "+quantity+"건",price&&"단가 재확인 "+price+"건",
-    tax&&"세액 재확인 "+tax+"건"].filter(Boolean).join(" · ");
+    tax&&"세액 재확인 "+tax+"건",sourceDates&&"원전표 거래일 확인 "+sourceDates+"건"].filter(Boolean).join(" · ");
 }
 
 export function nextManualReviewIndex(order,selected){
@@ -18095,7 +18108,7 @@ function showManualOrder(initial,current,caption,slipNote,single,valid,kind,cata
         ${r.holdHint?`<small data-line-hold>${esc(r.holdHint)}</small>`:""}
         ${r.unchecked?`<b data-order-conflict>${kind==="sale"?"매출":"매입"} 중복 확인 불가</b>`:""}
         ${r.conflict?`<b data-order-conflict>중복 확인 · ${esc(r.conflict)}</b>`:""}${esc(r.line.memo)}
-        ${manualSourceHTML(r.recent,r.line)}
+        ${manualSourceHTML(r.recent,r.line,r.sourceDate)}
         ${r.privateLabel?`<small data-line-private>${esc(r.privateLabel)}</small>`:""}
         ${r.line.itemNote?`<small data-internal-note>내부 비고 · ${esc(r.line.itemNote)}</small>`:""}
         ${manualMemoSummary(r.line,{stacked:true})}</span>
@@ -18600,7 +18613,7 @@ function previewManualLines(items,heading,caption,conflict,form,categories,catal
       ${check?.notes[i]?`<br><strong data-internal-note data-preview-supply style="color:var(--alert)">${esc(check.notes[i])}</strong>`:""}
       ${projection?`<br><small data-line-projection>${esc(projection)}</small>`:""}
       ${holdHint?`<br><small data-line-hold>${esc(holdHint)}</small>`:""}
-      ${recent?`<br>${manualSourceHTML(recent,line)}`:""}
+      ${recent?`<br>${manualSourceHTML(recent,line,items[i].sourceDate)}`:""}
       ${privateLabel?`<br><small data-line-private>${esc(privateLabel)}</small>`:""}
       ${stockWarning?'<br><strong class="lineConflict">'+esc(stockWarning)+'</strong>':""}
       ${warning?`<strong data-internal-note data-preview-warning><br>${esc(warning)}</strong>`:""}</span>
@@ -19016,6 +19029,7 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,{i
   const quantityReminder=row=>quantityUnitReminder(row.qtyBasis,unitFor(row.sku),row.qty);
   const updateQuantity=bindQuantityReview(form,terms,unitFor,focusSlipField,copyExtras.length>0);
   const recentFor=line=>recentLineSource(line,entries,f.kind.value,f.party.value,priceCutoff(f.date),priceContext);
+  const sourceDateFor=line=>recentSourceDate(line,entries,f.kind.value,f.party.value,priceCutoff(f.date));
   const privateFor=line=>{
     const {offers,issue}=entryOffers(f.party.value,f.kind.value);
     return line.sku&&issue(line.sku)?privateEntryWarning:
@@ -19496,6 +19510,7 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,{i
       // The adjustment follows the item through sorting, never its list position.
       if(!item.roundingIssue&&!item.quantityTaxIssue)item.adjustment=manualLineAdjustment(item.line,f.party.value,f.kind.value,tradeExempt());
       item.recent=recentFor(item.line);
+      item.sourceDate=sourceDateFor(item.line);
       item.privateLabel=privateFor(item.line);
       item.projection=projections.get(item.line);
       item.holdHint=holds.get(item.line);
@@ -19799,7 +19814,7 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,{i
           ${match?`<small class="lineConflict" data-line-source>중복 확인 · ${esc(match.label)}</small>`:""}
           ${row.itemNote?`<small data-internal-note>내부 비고 · ${esc(row.itemNote)}</small>`:""}
           ${manualMemoSummary(row)}
-          ${manualSourceHTML(recent,row)}
+          ${manualSourceHTML(recent,row,sourceDateFor(row))}
           ${privateLabel?`<small data-line-private>${esc(privateLabel)}</small>`:""}
           ${quantityReminder(row)?`<small class="lineConflict">${esc(quantityReminder(row))}</small>`:""}
           ${reviewPrice(row)?`<small class="lineConflict">${esc(priceReminder(row))}</small>`:""}
