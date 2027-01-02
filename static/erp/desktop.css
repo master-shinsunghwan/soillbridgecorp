@@ -2214,6 +2214,16 @@ body:has(#moneyDialog[open] #moneyClose[aria-keyshortcuts],#slipMemos[open] form
 @media print{
  #tradePreview.discardedPreview .discardFilter button,#tradePreview.discardedPreview .discardMobile,#tradePreview.discardedPreview .discardDate,#tradePreview.discardedPreview .colSearch,#tradePreview.discardedPreview [data-position]{display:none}
 }
+@media print{
+ #tradePreview.discardedPreview tr :is(td,th),#tradePreview.discardedPreview tr [data-history]{
+  color:black!important;background:white!important;white-space:normal;overflow-wrap:anywhere
+ }
+ #tradePreview.discardedPreview tr [data-history]{
+  display:block;width:100%;max-width:100%;min-width:0;height:auto;min-height:0;padding:0;border:0;
+  font:inherit;text-align:left;text-decoration:none;box-shadow:none
+ }
+ #tradePreview.discardedPreview [data-discard-caption]{font-weight:700;color:black}
+}
 #gradeSettings{width:min(560px,96vw);overflow:auto}
 #gradeSettings .gradeMode{display:flex;align-items:center;gap:12px;margin:10px 12px}
 #gradeSettings .gradeSettingRow{display:grid;grid-template-columns:52px minmax(0,1.25fr) minmax(0,1fr);align-items:center;gap:8px;padding:5px 12px;border-top:1px solid var(--line)}

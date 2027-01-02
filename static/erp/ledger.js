@@ -16188,6 +16188,8 @@ function discardedResults(db,body,items,more,openHistory,selectedId,onSelect){
       <input type="search" aria-label="결과 내 검색어" maxlength="80">
     </div>
     <span data-count aria-live="polite"></span><button type="button" data-reset>열 검색 초기화</button>
+    <button type="button" data-discard-print title="현재 표시한 폐기 초안만 금액 포함 인쇄">조회 결과 인쇄</button>
+    <small data-discard-caption>내부 확인용 · 폐기 초안 · 장부 미반영</small>
     <div class="discardDate">
       <label>자료일자<input type="date" data-day-target required></label>
       <button type="button" data-find-day title="현재 결과에서 입력일과 같거나 이후인 첫 자료로 이동">이동</button>
@@ -16202,6 +16204,10 @@ function discardedResults(db,body,items,more,openHistory,selectedId,onSelect){
   const fields=Array.from(grid.querySelectorAll("[data-column]"));
   const target=body.querySelector("[data-day-target]"),find=body.querySelector("[data-find-day]");
   const position=body.querySelector("[data-position]");
+  const printResult=body.querySelector("[data-discard-print]");
+  printResult.onclick=()=>{
+    if(visible.length&&body.isConnected)window.print();
+  };
   let visible=[],selectedIndex=-1,origin=null;
   function mark(index){
     const previous=tbody.querySelector('[data-history][tabindex="0"]');
@@ -16233,7 +16239,7 @@ function discardedResults(db,body,items,more,openHistory,selectedId,onSelect){
   function draw(){
     visible=rows.filter(r=>matchDiscarded(r.values,filters));
     position.textContent=visible.length?"전표번호를 누르면 이력이 열립니다.":"열 검색 결과가 없습니다.";
-    find.disabled=!visible.length;
+    find.disabled=printResult.disabled=!visible.length;
     const active=Object.keys(filters);
     count.textContent=(more?"최근 ":"")+"조회 "+rows.length+"건 중 "+visible.length+"건";
     reset.disabled=!active.length;
