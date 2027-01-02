@@ -6448,6 +6448,25 @@ class Inventory(unittest.TestCase):
                 for product in goods:
                     self.write("discard",entry=str(product["id"]))
 
+    def test_dispatch_existing_parcel_ignores_unrelated_partial_rates(self):
+        import workhub_booking as book
+        rows = [dict(order="A", name=party, party=party, code=code, shipped="2026-12-29",
+                     state="existing", linkedReview=dict(delivery=dict(own=False)))
+                for code in ("PAN", "LID") for party in ("supplier", "seller")]
+        with patch.object(book, "product_freight", return_value={"PAN": (True, 3000, False)}):
+            group = book.dispatch_groups(None, rows)[0]
+            self.assertEqual(group["issues"], ["기존 전표 또는 원본 대조 필요"])
+            self.assertIs(group["own"], False)
+            self.assertIsNone(group["fee"])
+            rows[-1]["shipped"] = "2026-12-30"
+            self.assertIn("업체·출고일·배송 기준 혼합", book.dispatch_groups(None, rows)[0]["issues"])
+            rows[-1]["shipped"] = "2026-12-29"
+            rows[-1]["linkedReview"]["delivery"]["own"] = True
+            self.assertIn("업체·출고일·배송 기준 혼합", book.dispatch_groups(None, rows)[0]["issues"])
+            for row in rows:
+                row["state"] = "ready"
+            self.assertIn("업체·출고일·배송 기준 혼합", book.dispatch_groups(None, rows)[0]["issues"])
+
     def test_dispatch_combined_and_exclusive(self):
         import workhub_booking as book
         files = self.booking_files(shipment=False)
@@ -6473,6 +6492,7 @@ class Inventory(unittest.TestCase):
             with patch.object(book,"product_freight",return_value={}), erp.connect() as db:
                 recheck = book.process(db,1,files,"preview",headers)
             self.assertTrue(recheck["dispatch"][0]["issues"])
+            self.assertTrue(recheck["dispatch"][0]["saleOnly"])
             for row in recheck["rows"]:
                 if row["kind"]=="sale":
                     self.assertEqual(row["linkedReview"]["delivery"],dict(own=True,fee=4000,combined=True))

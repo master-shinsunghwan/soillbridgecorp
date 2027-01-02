@@ -297,7 +297,14 @@ def dispatch_groups(db, rows):
     for (order, buyer, seller), lines in orders.items():
         purchases = [rows[i] for i in lines]
         sales = [rows[i+1] for i in lines]
-        rules = [rates.get(r["code"], (None, None, False)) for r in sales]
+        # A rechecked parcel must not inherit today's partial rate lookup from
+        # unrelated ready orders. Reviewed ownership never authorizes a new write.
+        if all(r["state"] == "existing" for r in sales) and (
+                not buyer or all(r["state"] == "existing" for r in purchases)):
+            rules = [(r.get("linkedReview", {}).get("delivery", {}).get("own"), None, False)
+                     for r in sales]
+        else:
+            rules = [rates.get(r["code"], (None, None, False)) for r in sales]
         exclusive = {rule[0] for rule in rules}
         own = exclusive == {True}
         # A shipping policy must never suppress a real, priced purchase.
