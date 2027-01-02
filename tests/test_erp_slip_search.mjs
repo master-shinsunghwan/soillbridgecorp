@@ -7131,6 +7131,26 @@ import {appendItemShortcut,tradeWeekday,journalEntryDay,ledgerEntryDay,slipBookB
   console.log("PASS original return choices follow free recoveries by reservation, SKU, party and shipment time");
 }
 {
+  // Only the new goods line is rounded. The last return clears its exact residual.
+  for(const kind of ["sale_return","purchase_return"]){
+    const original={quantity:3,price:2961,...roundItemGross(3,2961,888)};
+    assert.equal(original.gross,9770);
+    const first={kind,target_id:"LID",state:"posted",quantity:1,tax:295};
+    const second={...first,tax:297};
+    for(const state of ["draft","posted"]){
+      const used=returnAllocations([first,{...second,state},{...first,target_id:"PAN"}]).get("LID");
+      const last=returnLineTax(original,used,"1");
+      assert.equal(last,295);
+      assert.equal(returnTaxIssue(original,used,"1","299").suggested,last);
+      assert.equal(used.tax+last+original.price*3,original.gross);
+    }
+    const reopened=returnAllocations([first,{...second,state:"posted",reversal_id:"undo"}]).get("LID");
+    assert.equal(returnLineTax(original,reopened,"2"),592);
+    assert.equal(returnLineTax(original,reopened,"3"),"");
+  }
+  console.log("PASS partial returns settle the rounded goods line without rounding each refund");
+}
+{
   const row={state:"draft",kind:"sale_return",quantity:2,tax:3,target_id:"a"};
   const list=returnAllocations([row,{...row,kind:"purchase_return",target_id:"b"},
     {...row,state:"posted",quantity:1,tax:1},{...row,kind:"receipt"},{...row,state:"discarded"},
