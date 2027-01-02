@@ -2156,7 +2156,7 @@ import {voucherTaxComparison,lineTaxComparison,blankTradeTaxes,blankTaxButtonHTM
   assert.deepEqual(voucherTaxComparison(1004n,101n),{truncate:100n,round:100n,vsTruncate:1n,vsRound:1n});
   assert.equal(voucherTaxComparison(999999999995n,0n).vsRound,-100000000000n);
 }
-import {reviewedTradeRow,manualResetSummary,manualReviewCounts,manualReviewIndices,nextManualReviewIndex,manualReviewSummary,manualReviewTotals,previewTaxEnabled,quickTaxReview,quickCardRemainder,manualLineBreakdown,manualOrderRows,sortManualOrder,manualQuantityReview,manualQuantityParts,manualWarehouseSplits,manualStockProjections,manualLineHoldHints} from "../static/erp/ledger.js";
+import {reviewedTradeRow,manualResetSummary,manualReviewCounts,manualReviewIndices,nextManualReviewIndex,manualReviewSummary,manualReviewTotals,previewTaxEnabled,quickTaxReview,orderTaxAdjustment,quickCardRemainder,manualLineBreakdown,manualOrderRows,sortManualOrder,manualQuantityReview,manualQuantityParts,manualWarehouseSplits,manualStockProjections,manualLineHoldHints} from "../static/erp/ledger.js";
 {
   const product=new Map([["pan",{code:"PAN",name:"팬"}]]);
   const item=Object.freeze({sku:"pan",memo:"거래",qty:"1",price:"2961",tax:"296"});
@@ -2216,6 +2216,13 @@ import {reviewedTradeRow,manualResetSummary,manualReviewCounts,manualReviewIndic
     assert.equal(previewTaxEnabled(kind+"_return","",true),false);
   }
   console.log("PASS manual product previews offer tax checks independently of cash settlement");
+  const sameTax=sortManualOrder([up,row(2961,300)],"tax",true);
+  assert.deepEqual(sameTax.map(r=>r.tax),[299n,299n]);
+  assert.match(orderTaxAdjustment(sameTax[0]),/조정 전 세액 .*296원.*positive">\+3원/);
+  assert.match(orderTaxAdjustment(sameTax[1]),/조정 전 세액 .*300원.*negative">-1원/);
+  assert.equal(orderTaxAdjustment(row(3000,0)),"");
+  assert.equal(orderTaxAdjustment({...up,tax:null}),"세액 확인 필요");
+  console.log("PASS equal rounded tax rows keep their own original tax and signed adjustment in the order dialog");
   const upTax=quickTaxReview([up]);
   assert.deepEqual(upTax,{before:296n,delta:3n,after:299n,exempt:0n});
   assert.deepEqual(quickTaxReview([down]),{before:301n,delta:-2n,after:299n,exempt:0n});

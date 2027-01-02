@@ -18121,6 +18121,14 @@ export function nextManualReviewIndex(order,selected){
   return indices.find(index=>index>selected)??indices[0]??-1;
 }
 
+export function orderTaxAdjustment(row){
+  if(!row.adjustment)return "";
+  const review=quickTaxReview([row]);
+  if(!review)return "세액 확인 필요";
+  return "조정 전 세액 "+amountHTML(review.before,true)+" · 10원 반올림 "+
+    amountHTML(review.delta>0n?"+"+review.delta:review.delta,true);
+}
+
 function showManualOrder(initial,current,caption,slipNote,single,valid,kind,catalog,stocks,apply){
   const modal=document.createElement("dialog");
   modal.id="manualSort";
@@ -18194,7 +18202,7 @@ function showManualOrder(initial,current,caption,slipNote,single,valid,kind,cata
       <span data-value="amount">${amountHTML(r.amount)||"—"}</span>
       <span data-value="tax">${amountHTML(r.tax)||"—"}</span>
       <span class="orderNote">${valid(r.line)?"":"<b>입력 중</b> "}${r.label?"<b>"+r.label+"</b> ":""}${r.taxReminder?"<b>"+esc(r.taxReminder)+"</b> ":""}
-        ${r.adjustment?`<small data-line-adjustment data-internal-note>10원 반올림 · 세액 ${amountHTML((r.adjustment.delta>0?"+":"")+r.adjustment.delta,true)}</small>`:""}
+        ${r.adjustment?`<small data-line-adjustment data-internal-note>${orderTaxAdjustment(r)}</small>`:""}
         ${r.qtyReminder?"<b>"+esc(r.qtyReminder)+"</b> ":""}
         ${r.priceReminder?"<b>"+esc(r.priceReminder)+"</b> ":""}
         ${paired.has(i)?`<b data-order-pair>${paired.get(i)+1}번과 중복</b>`:""}
