@@ -15309,7 +15309,13 @@ function saleOrderLookup(db,api,context,snapshot,onRefresh,openShipment){
   }catch{}
   const prev=get("[data-prev]"),next=get("[data-next]"),pageLabel=get(".buttons span");
   const pageSize=25;
-  let data=saleLookupAvailable(snapshot)&&shipmentRowsMatch(snapshot)&&!linkReviewError(snapshot.finance)?snapshot:null;
+  // A register snapshot is subject to the same party and permission checks as a reload.
+  function lookupIssue(source){
+    if(!saleLookupAvailable(source)||!tradeLinkSnapshotMatches(db,source,partyId,skuId,"sale"))
+      return "조회 권한 또는 거래처·품목이 변경되었습니다. 입력 창을 닫고 다시 조회하세요.";
+    return linkReviewError(source.finance)||sourceCatalogIssue(source)||(!shipmentRowsMatch(source)?shipmentRowsWarning:"");
+  }
+  let data=!lookupIssue(snapshot)?snapshot:null;
   let rows=[],page=0,busy=false,picked=null,lookupFailed=false;
   const add=(parent,tag,text)=>{
     const el=document.createElement(tag);
@@ -15404,12 +15410,9 @@ function saleOrderLookup(db,api,context,snapshot,onRefresh,openShipment){
     try{
       const fresh=await api();
       if(!modal.open)return;
-      if(!current()||!saleLookupAvailable(fresh)||
-          !tradeLinkSnapshotMatches(db,fresh,partyId,skuId,"sale"))
-        throw new Error("조회 권한 또는 거래처·품목이 변경되었습니다. 입력 창을 닫고 다시 조회하세요.");
-      const issue=linkReviewError(fresh.finance);
+      if(!current())throw new Error("입력 조건이 변경되었습니다. 입력 창을 닫고 다시 조회하세요.");
+      const issue=lookupIssue(fresh);
       if(issue)throw new Error(issue);
-      if(!shipmentRowsMatch(fresh))throw new Error(shipmentRowsWarning);
       if(target&&priceProductError(db,fresh,target.sku_id))throw new Error("품목 또는 단위가 변경되었습니다. 입력 창을 닫고 다시 조회하세요.");
       data=fresh;
       rows=lookupRows(data);
