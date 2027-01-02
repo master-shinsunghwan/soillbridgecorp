@@ -3889,6 +3889,13 @@ export function rankPreview(sku,cost,count=8,editor=null,settings=null){
   (base.value?rows[0].querySelector("input"):base).focus();
 }
 
+// Item numbers sort as text. The hyphen marker belongs only to the comparison.
+const compareItemText=new Intl.Collator("ko",{numeric:false}).compare;
+export function compareCatalogCodes(left,right){
+  return compareItemText(left.replaceAll("-","<<->>"),right.replaceAll("-","<<->>"))||
+    compareItemText(left,right);
+}
+
 // Only shared product fields belong here. Party-specific aliases use their own scope.
 export function productCatalogMatch(row,profile,categoryName,query){
   const key=query.trim().normalize("NFC").toLowerCase();

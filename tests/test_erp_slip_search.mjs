@@ -1296,7 +1296,14 @@ import {bulkSupplyReview,bulkItemError,bulkItemCaption,bulkSlipLines,productPrin
   assert.deepEqual([...selected].sort((a,b)=>a-b),[8,9,10]);
   console.log("PASS print selection stays scoped by warehouse row and does not affect other groups");
 }
-import {productBrandMatch,productCatalogMatch} from "../static/erp/desktop.js";
+import {compareCatalogCodes,productBrandMatch,productCatalogMatch} from "../static/erp/desktop.js";
+{
+  const codes=["XA-2","XA-10","XA_1","XA1","XA.1","XA-1"];
+  assert.deepEqual(codes.sort(compareCatalogCodes),["XA_1","XA.1","XA-1","XA-10","XA-2","XA1"]);
+  assert.equal(compareCatalogCodes("중-01","중-01"),0);
+  assert.notEqual(compareCatalogCodes("XA-1","XA<<->>1"),0);
+  console.log("PASS product code display order preserves raw identifiers");
+}
 {
   const row={code:"S-009",name:"볼 22cm",barcode:"제외코드"};
   const profile={alias:"공용대접",brand:"MuI",private_alias:"전용대접"};
