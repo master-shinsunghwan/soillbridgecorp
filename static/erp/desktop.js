@@ -2067,6 +2067,8 @@ function sortSlipRows(rows,order,noteValue=row=>internalSearchValues(row)[0]||ro
   const sorts={
     party,partyDesc:(a,b)=>party(b,a),type,typeDesc:(a,b)=>type(b,a),
     quantity:goods("quantity",-1),quantityAsc:goods("quantity",1),
+    // The displayed amount already includes the signs for returns and reversals.
+    amountAsc:(a,b)=>a.amount-b.amount,amountDesc:(a,b)=>b.amount-a.amount,
     price:goods("price",-1),priceAsc:goods("price",1),note:note(1),noteDesc:note(-1)
   };
   return Object.hasOwn(sorts,order)?rows.sort(sorts[order]):rows;
@@ -2538,7 +2540,7 @@ export function slipPrintTitle(mode,rows,found,tabbed=false){
 const slipOrders=new Map([
   ["날짜",["first","last"]],["장부명 · 코드",["party","partyDesc"]],
   ["구분",["type","typeDesc"]],["수량",["quantityAsc","quantity"]],
-  ["단가",["priceAsc","price"]],["참고사항 · 내부용",["note","noteDesc"]]
+  ["단가",["priceAsc","price"]],["금액",["amountAsc","amountDesc"]],["참고사항 · 내부용",["note","noteDesc"]]
 ]);
 
 export function itemHistoryOrder(value,productHistory=false){
@@ -2818,6 +2820,7 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
         <option value="type">입출구분 오름순</option><option value="typeDesc">입출구분 내림순</option>
         <option value="quantityAsc">거래량 오름순</option><option value="quantity">거래량 내림순</option>
         <option value="priceAsc">거래단가 오름순</option><option value="price">거래단가 내림순</option>
+        <option value="amountAsc">금액 오름순</option><option value="amountDesc">금액 내림순</option>
         <option value="note">비고 오름순</option><option value="noteDesc">비고 내림순</option></select></label>
       <label>자료 수<select name="count"><option>1</option><option selected>10</option><option>50</option><option>100</option><option>500</option><option value="0">모두</option><option value="custom">직접 입력</option></select></label>
       <label hidden>직접 입력<input type="number" name="limit" inputmode="numeric" min="10" max="9999" step="1" value="10" disabled></label>

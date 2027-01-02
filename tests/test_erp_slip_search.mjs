@@ -8724,6 +8724,13 @@ import {slipHeaderOrder,itemHistoryOrder,resetSlipDisplayOrders} from "../static
     assert.deepEqual(slipHeaderOrder(title,desc),{next:asc,direction:"descending"});
   }
   assert.equal(slipHeaderOrder("적요","first"),null);
+  const signed=[250,-1200,0,250,1200].map((amount,id)=>({id,amount,gross:Math.abs(amount)}));
+  for(const [order,expected] of [["amountAsc",[1,2,0,3,4]],["amountDesc",[4,0,3,2,1]]]){
+    assert.equal(itemHistoryOrder(order),order);
+    assert.deepEqual(findSlips(signed,{order}).map(row=>row.id),expected);
+  }
+  assert.deepEqual(slipHeaderOrder("금액","amountAsc"),{next:"amountDesc",direction:"ascending"});
+  assert.deepEqual(slipHeaderOrder("금액","amountDesc"),{next:"amountAsc",direction:"descending"});
   console.log("PASS item history header order pairs and active column");
 }
 import {originalOptions,returnLookup,settlementLookup,originalPartyOptions} from "../static/erp/ledger.js";
