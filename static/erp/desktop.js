@@ -7105,6 +7105,14 @@ export function dailyReportDate({period,from,to},today){
   return selected&&selected>="0001-01-02"&&selected<=today?selected:today;
 }
 
+export function dailyReportOrigin({period,from,to},today){
+  const selected=period==="1"?from:period==="2"?to:null;
+  if(!selected)return period==="2"&&from?"조회 종료일이 없어 오늘 기준으로 표시합니다.":"";
+  if(selected>today)return "미래 날짜("+selected+")를 선택해 오늘 기준으로 표시합니다.";
+  if(selected<"0001-01-02")return "전일과 비교할 수 없는 날짜여서 오늘 기준으로 표시합니다.";
+  return period==="2"&&from!==to?"조회 종료일 "+to+" 하루의 보고입니다.":"";
+}
+
 const dailyColumns=["구분","전일","당일","증감"];
 export function dailyReportRows(rows,section,tradeKinds=dailyTradeKinds){
   return rows.map(([name,a,b],index)=>{
@@ -7193,6 +7201,7 @@ function dayReport(db,v){
   if(!db.finance||document.querySelector("dialog[open]"))return;
   const today=db.asOf.slice(0,10),modal=document.createElement("dialog");
   const initial=dailyReportDate(v,today),issue=ledgerReportIssue(db.finance);
+  const origin=dailyReportOrigin(v,today);
   modal.id="tradePreview";
   modal.className="ioReport dailyReport";
   modal.setAttribute("aria-label","일일 거래 보고");
@@ -7236,6 +7245,7 @@ function dayReport(db,v){
     const report=current;
     const expanded=body.querySelector("[data-daily-tax]")?.open;
     body.innerHTML=`<h2>일일 거래 보고　${esc(day.value)}</h2>
+      ${origin&&day.value===initial?`<p data-report-origin data-internal-note>${esc(origin)}</p>`:""}
       <p>전일 ${esc(report.prior)}　·　당일 ${esc(day.value)}　·　전체 확정 전표 기준　·　원</p>
       ${group("매입매출 현황 · 세액 포함","trades")}
       <p>반입·반출과 택배비·수수료 감액은 매출·매입과 별도 집계하고 취소 금액은 취소일에 차감합니다.</p>

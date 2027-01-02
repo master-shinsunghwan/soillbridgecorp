@@ -1,4 +1,4 @@
-import {journalMenuAmounts,voucherListRows,adjacentTradeDates,journalDateCounts,journalDateRow,journalDateTarget,tradeTone,tradeLabel,tradeAttribute,dailyReportDate,dailyReportRows} from "../static/erp/desktop.js";
+import {journalMenuAmounts,voucherListRows,adjacentTradeDates,journalDateCounts,journalDateRow,journalDateTarget,tradeTone,tradeLabel,tradeAttribute,dailyReportDate,dailyReportOrigin,dailyReportRows} from "../static/erp/desktop.js";
 
 {
   const html=dailyReportRows([["매출합계",11000n,0n],["매입합계",0n,0n],["반입합계",0n,2200n]],"trades");
@@ -26,6 +26,10 @@ import {journalMenuAmounts,voucherListRows,adjacentTradeDates,journalDateCounts,
     assert.equal(dailyReportDate({period:"2",from,to:day},today),day);
   assert.equal(dailyReportDate({period:"2",from:today,to:day},today),today);
   assert.equal(dailyReportDate({period:"2",from:day,to:"2026-12-29"},today),today);
+  assert.match(dailyReportOrigin({period:"2",from:day,to:""},today),/종료일이 없어/);
+  assert.match(dailyReportOrigin({period:"2",from:day,to:today},today),/조회 종료일/);
+  assert.match(dailyReportOrigin({period:"1",from:"2026-12-29"},today),/미래/);
+  assert.equal(dailyReportOrigin({period:"2",from:day,to:day},today),"");
   console.log("PASS daily report uses the selected end date of a single or multi-day period");
 }
 {
