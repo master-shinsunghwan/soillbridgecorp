@@ -139,6 +139,14 @@ header:has(#moveHeading)>button{flex:none}
 #movementItems .buttons{justify-content:space-between}
 #commands #movePartner{min-width:0;max-width:min(240px,100%)}
 #commands #productBrand{min-width:0;max-width:min(200px,100%)}
+[data-product-grip],[data-product-width-reset]{display:none}
+@media screen and (min-width:761px){
+ #commands [data-product-width-reset]{display:inline-block}
+ #list thead th:has([data-product-grip]){position:relative;max-width:none;padding-right:10px}
+ #list [data-product-grip]{display:block;position:absolute;inset:0 0 0 auto;width:8px;cursor:col-resize;touch-action:none;user-select:none}
+ #list [data-product-grip]:hover,#list [data-product-grip]:focus-visible{background:var(--green);outline-offset:-2px}
+ #list table:has([data-product-grip]) td.num{white-space:normal;overflow-wrap:anywhere}
+}
 #list th[draggable="true"]{cursor:grab}
 #list th.columnLocked{box-shadow:inset 0 -3px var(--green);cursor:context-menu}
 #moveLayoutDialog :is(h2,p){margin:14px 18px;line-height:1.5}

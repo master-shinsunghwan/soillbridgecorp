@@ -437,6 +437,107 @@ const productSorts=["code","name","brand","category","type"];
 function productLayoutKey(field,sort){
   return "erp.product"+field+"."+db.actor+(sort&&sort!=="code"?"."+sort:"");
 }
+function bindProductWidths(v){
+  const grid=$("list").querySelector("table");
+  const heads=Array.from(grid.tHead.rows[0].cells);
+  const key=productLayoutKey("Widths",v.sort);
+  const min=64,max=640;
+  const clamp=n=>Math.max(min,Math.min(max,Math.round(n)));
+  const widths=new Map();
+  if(db.actor!=null)try{
+    const saved=JSON.parse(localStorage.getItem(key));
+    if(Array.isArray(saved))for(const pair of saved){
+      if(Array.isArray(pair)&&typeof pair[0]==="string"&&Number.isInteger(pair[1])&&pair[1]===clamp(pair[1]))
+        widths.set(pair[0],pair[1]);
+    }
+  }catch{}
+  const reset=document.createElement("button");
+  reset.type="button";
+  reset.dataset.productWidthReset="";
+  reset.textContent="열 너비 초기화";
+  reset.title="현재 정렬의 열 너비만 원래대로";
+  $("commands").querySelector("[data-reset-list]").before(reset);
+  const save=()=>{
+    if(db.actor==null)return;
+    try{
+      if(widths.size)localStorage.setItem(key,JSON.stringify([...widths]));
+      else localStorage.removeItem(key);
+    }catch{}
+  };
+  const labels=heads.map(th=>th.textContent);
+  const measure=()=>heads.map(th=>clamp(th.getBoundingClientRect().width||120));
+  function apply(sizes){
+    grid.style.tableLayout="fixed";
+    grid.style.width=sizes.reduce((sum,w)=>sum+w,0)+"px";
+    heads.forEach((th,i)=>{
+      th.style.width=sizes[i]+"px";
+      th.querySelector("[data-product-grip]")?.setAttribute("aria-valuenow",sizes[i]);
+    });
+    reset.disabled=false;
+  }
+  reset.onclick=()=>{
+    widths.clear();
+    save();
+    grid.style.tableLayout=grid.style.width="";
+    for(const th of heads)th.style.width="";
+    const sizes=measure();
+    heads.forEach((th,i)=>th.querySelector("[data-product-grip]").setAttribute("aria-valuenow",sizes[i]));
+    reset.disabled=true;
+    $("search").focus({preventScroll:true});
+  };
+  reset.disabled=true;
+  if(labels.some(label=>widths.has(label))){
+    const sizes=measure();
+    apply(labels.map((label,i)=>widths.get(label)??sizes[i]));
+  }
+  const initial=measure();
+  heads.forEach((th,i)=>{
+    const handle=document.createElement("span");
+    handle.dataset.productGrip="";
+    handle.tabIndex=0;
+    handle.setAttribute("role","separator");
+    handle.setAttribute("aria-orientation","vertical");
+    handle.setAttribute("aria-valuemin",min);
+    handle.setAttribute("aria-valuemax",max);
+    handle.setAttribute("aria-valuenow",initial[i]);
+    handle.setAttribute("aria-label",labels[i]+" 열 너비 조절");
+    handle.title="끌기 또는 ← → 8px · Enter 현재 정렬의 모든 열 너비 복원";
+    th.append(handle);
+    function resize(sizes,value){
+      sizes[i]=clamp(value);
+      apply(sizes);
+    }
+    function commit(){
+      widths.set(labels[i],clamp(th.getBoundingClientRect().width));
+      save();
+    }
+    handle.onkeydown=e=>{
+      if(e.key==="Enter"){e.preventDefault();reset.click();return;}
+      if(!["ArrowLeft","ArrowRight"].includes(e.key)||e.altKey||e.ctrlKey||e.metaKey)return;
+      e.preventDefault();
+      e.stopPropagation();
+      const sizes=measure();
+      resize(sizes,sizes[i]+(e.key==="ArrowLeft"?-8:8));
+      commit();
+    };
+    handle.onpointerdown=e=>{
+      if(!e.isPrimary||e.button!==0)return;
+      e.preventDefault();
+      handle.setPointerCapture(e.pointerId);
+      const sizes=measure(),start=sizes[i];
+      let moved=false;
+      handle.onpointermove=move=>{
+        if(move.pointerId!==e.pointerId)return;
+        moved=true;
+        resize(sizes,start+move.clientX-e.clientX);
+      };
+      handle.onlostpointercapture=()=>{
+        handle.onpointermove=null;
+        if(moved&&handle.isConnected)commit();
+      };
+    };
+  });
+}
 function loadProductLayout(v){
   Object.assign(v,{productLead:"",itemFirst:"1",itemSecond:"purchase"});
   if(db.actor==null)return;
@@ -459,6 +560,7 @@ function resetProductLayout(){
     localStorage.removeItem(productLayoutKey("Sort"));
     for(const sort of productSorts){
       localStorage.removeItem(productLayoutKey("Columns",sort));
+      localStorage.removeItem(productLayoutKey("Widths",sort));
       localStorage.removeItem(productLayoutKey("Lead",sort));
     }
   }catch{}
@@ -1413,6 +1515,7 @@ function draw(){
       row.setAttribute("aria-keyshortcuts","Shift+F10 F5");
       row.title="품목 작업 · 오른쪽 클릭 또는 Shift+F10 · F5 목록 새로고침";
     }
+    bindProductWidths(v);
     const names=new Set(productLeadFields.values());
     for(const th of $("list").querySelectorAll("thead tr:first-child th")){
       if(!names.has(th.textContent))continue;
