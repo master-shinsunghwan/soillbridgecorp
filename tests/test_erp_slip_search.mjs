@@ -2164,6 +2164,15 @@ import {reviewedTradeRow,manualResetSummary,manualReviewCounts,manualReviewIndic
   assert.equal(reviewedTradeRow(stale,new Set(),staleQuantityTax).tax,"");
   assert.equal(reviewedTradeRow(stale,new Set(),staleQuantityTax).pendingTaxBasis,"수량 변경 전 세액");
   const repriced={...stale,qty:"1",price:"2962"};
+  const both={...stale,price:"3000"};
+  const checkTax=row=>staleQuantityTax(row,true);
+  const review=reviewedTradeRow(both,new Set(),checkTax);
+  assert.equal(review.pendingTaxBasis,"수량·단가 변경 전 세액");
+  assert.equal(review.tax,"");
+  assert.match(manualOrderRows([both],product,new Set(),null,checkTax)[0].quantityTaxIssue.message,/수량·단가 변경 전 세액/);
+  assert.match(manualResetSummary([item,both],1,product,new Set(),checkTax),/1건만 합산 3,260원/);
+  assert.equal(reviewedTradeRow({...both,price:item.price},new Set(),checkTax).pendingTaxBasis,"수량 변경 전 세액");
+  console.log("PASS simultaneous changes to quantity and price require one tax review");
   assert.equal(reviewedTradeRow(repriced,new Set(),row=>staleQuantityTax(row,true)).pendingTaxBasis,"단가 변경 전 세액");
   const pendingRows=manualOrderRows([stale,item,repriced],product,new Set(),null,row=>staleQuantityTax(row,true));
   assert.deepEqual(pendingRows.map(r=>r.tax),[null,296n,null]);

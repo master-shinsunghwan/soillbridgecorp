@@ -18020,6 +18020,7 @@ export function reviewedTradeRow(row,exempt,needsReview){
 }
 
 function staleTaxLabel(row){
+  if(row.taxBasis.qty!==row.qty&&row.taxBasis.price!==row.price)return "수량·단가 변경 전 세액";
   return row.taxBasis.qty!==row.qty?"수량 변경 전 세액":"단가 변경 전 세액";
 }
 
