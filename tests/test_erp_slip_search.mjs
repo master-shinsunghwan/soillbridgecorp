@@ -14516,6 +14516,14 @@ import {returnHistoryRecovery} from "../static/erp/ledger.js";
     for(const edit of [{party_id:"B"},{sku_id:"q"},{kind:side+"_credit"},{target_id:"unknown"},
         {balju_order:"other"},{balju_line:"other"},{state:"draft"},{cost_type:"fee"}])
       assert.equal(historyOriginalId({...ret,...edit},index),undefined);
+    const codes=["P1","P10","p1"].map(party_code=>({...ret,party:"같은 업체",party_code}));
+    assert.deepEqual(findSlips(codes,{book:" 거래처코드：P1 "}),[codes[0]]);
+    assert.deepEqual(findSlips(codes,{book:"거래처코드:p1"}),[codes[2]]);
+    assert.deepEqual(findSlips(codes,{book:"거래처코드:"}),[]);
+    assert.equal(findSlips(codes,{book:"p1"}).length,3);
+    const conditions=slipPrintConditions({book:"거래처코드:P1",partyScope:""},"");
+    assert.match(conditions,/거래처코드 전체 일치/);
+    assert.doesNotMatch(conditions,/P1|전체 거래처/);
     const scope=returnHistoryScope(entries,"s","A",side,finance.products[0]);
     assert.equal(scope.reference,"V-02");
     assert.match(scope.summary,/확정 2개.*초안 9개.*잔여 8개.*잔여 세액 1,255원/);

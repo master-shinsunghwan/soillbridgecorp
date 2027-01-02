@@ -2005,7 +2005,13 @@ function matchesVoucherParty(row,party){
   return row.party_id===party.id&&(row.kind===party.side||row.kind===party.side+"_return");
 }
 
+function slipPartyCode(book){
+  return /^거래처코드[:：](.*)$/u.exec(book?.trim()||"")?.[1].trim();
+}
+
 export function findSlips(index,query,specs){
+  const exactParty=slipPartyCode(query.book);
+  if(exactParty==="")return [];
   const origin=query.returnOrigin;
   const identity=baljuIdentityMatcher(query);
   const reference=slipReferenceMatcher(query);
@@ -2035,7 +2041,7 @@ export function findSlips(index,query,specs){
     has(r.account,query.account)&&has(r.memo,query.memo)&&
     (!clean(query.internalNote)||internalSearchValues(r).some(value=>has(value,query.internalNote)))&&
     categoryMatch(r)&&
-    has([r.party,r.party_code,r.book].join(" "),query.book)&&
+    (exactParty!==undefined?r.party_code===exactParty:has([r.party,r.party_code,r.book].join(" "),query.book))&&
     (query.pickedSku==null||r.sku_id===query.pickedSku)&&
     (!query.code||clean(r.code)===clean(query.code))&&
     (!query.product||tradeSearchNames(r.product,r.creditCharge||r.originInfo?.charge).some(name=>has(name,query.product))));
@@ -2456,9 +2462,11 @@ export function slipPrintConditions(query,orderLabel){
     .some(key=>query[key]?.trim());
   const scope=[period,direction,kinds[query.kind],orderLabel,filtered?"추가 검색 조건 적용":""].filter(Boolean);
   if(query.pickedSku!=null)scope.push("선택 품목만");
+  const exactParty=slipPartyCode(query.book);
+  if(exactParty)scope.push("거래처코드 전체 일치");
   if(query.voucherParty?.side==="sale")scope.push("현재 매출처");
   else if(query.voucherParty?.side==="purchase")scope.push("현재 매입처");
-  else if(query.partyScope==="")scope.push("전체 거래처");
+  else if(query.partyScope===""&&!exactParty)scope.push("전체 거래처");
   const reference=slipReferenceLabel(query);
   if(reference)scope.push(reference);
   if(query.linkedAccount)scope.push("연결 계정 조건 적용 · 금액은 전표 행 합계");
@@ -2775,7 +2783,7 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
         <option value="current"${view.fromLedger||view.fromJournal||view.fromReturn||fixedItem&&!fixedPrior?" selected":""}>현재 ${view.side==="sale"?"매출처":"매입처"} · ${esc(party.code)} · ${esc(party.name)}</option>
         ${tradeBasis?`<option value="previous"${fixedPrior?" selected":""}>이전 단가 근거 · ${esc(party.code)} · ${esc(tradeBasis.through)} 기준</option>`:""}
         ${returnOrigin?`<option value="original">이 원전표와 반품 · ${esc(returnOrigin.reference)}</option>`:""}</select></label>`:""}
-      ${field("book","장부·거래처")}${field("ref","전표번호","search",'placeholder="전표번호 또는 개별 행 번호"')}
+      ${field("book","장부·거래처","search",'placeholder="상호 또는 거래처코드:S1" title="거래처코드:S1로 정확히 찾기 · 대소문자 구분"')}${field("ref","전표번호","search",'placeholder="전표번호 또는 개별 행 번호"')}
       <label>번호 검색<select name="refMode" title="전체 일치는 대소문자를 구분합니다">
         ${Array.from(slipReferenceLabels,([key,label])=>`<option value="${key}">${label}</option>`).join("")}
       </select></label>
@@ -3192,13 +3200,13 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
       return;
     }
     // Match the normalization used by findSlips before deciding whether to pin the party ID.
-    const bookCode=q.book?.trim().toLowerCase();
-    const sameCode=code=>!!bookCode&&bookCode===code?.trim().toLowerCase();
+    const bookCode=q.book?.trim().toLowerCase(),exactParty=slipPartyCode(q.book);
+    const sameCode=code=>exactParty!==undefined?!!exactParty&&code===exactParty:!!bookCode&&bookCode===code?.trim().toLowerCase();
     const scoped=alias&&sameCode(alias.party.code);
     const scopedMove=moves?.moveParty&&sameCode(moves.partyCode);
     const aliasScope=alias?(scoped?
       "전용 별칭 · "+alias.party.code+" · "+(alias.side==="sale"?"매출·반입":"매입·반출")+"만 표시":
-      "전용 별칭의 거래처 제한 해제 · "+(bookCode?"장부 부분 검색":"전체 거래처")):"";
+      "전용 별칭의 거래처 제한 해제 · "+(exactParty?"거래처코드 전체 일치":bookCode?"장부 부분 검색":"전체 거래처")):"";
     const found=moves?matches.filter(r=>isItemSlip(r)&&
       (!scopedMove||r.party_id===moves.moveParty)):
       scoped?matches.filter(r=>r.party_id===alias.party.id&&[alias.side,alias.side+"_return"].includes(r.kind)):matches;
