@@ -2500,6 +2500,26 @@ function bindStockReport(modal,actor,type,describe,resume=null){
       const rowOrder=type==="order_slip"&&bindSlipOrder(form,results);
       if(period)movementPrintDates(modal,form,results,status,q,report,describe);
       print.disabled=xlsx.disabled=false;
+      if(type==="order_slip")print.onclick=async()=>{
+        print.disabled=true;
+        try{
+          const latest=await api({...q,op:"order_slip_report"});
+          if(turn!==serial||!modal.open)return;
+          if(!revision||latest.revision!==revision){
+            clear();
+            status.textContent="수주서 내용이 변경되었습니다. 다시 조회하세요.";
+            return;
+          }
+          window.print();
+        }catch(err){
+          if(turn===serial&&modal.open){
+            clear();
+            status.textContent=err.message+" · 인쇄 전 다시 조회하세요.";
+          }
+        }finally{
+          if(turn===serial&&modal.open)print.disabled=false;
+        }
+      };
       xlsx.onclick=async()=>{
         xlsx.disabled=true;
         try{await downloadStockSheet({...q,op:type+"_xlsx",revision,...(rowOrder?{rowOrder:rowOrder()}:{})});}
