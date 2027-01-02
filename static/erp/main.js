@@ -1982,6 +1982,17 @@ function orderSlip(r){
     </form><section><h2>수주서</h2>
     <p>소일브릿지 · 최초 예약 기준 · 취소와 반품은 처리 상태에 표시 · 단가·금액·세액 제외</p>
     <p role="status"></p><div data-results></div></section>`;
+  const print=modal.querySelector("[data-print]");
+  print.title="수주서 변경 확인 후 인쇄 (Ctrl+P)";
+  function printShortcut(event){
+    if(!modal.open||event.defaultPrevented||event.isComposing||event.keyCode===229||
+        event.altKey||event.shiftKey||!(event.ctrlKey||event.metaKey)||
+        !(event.code==="KeyP"||event.key==="p"||event.key==="P"))return;
+    event.preventDefault();
+    if(!event.repeat&&!print.disabled)print.click();
+  }
+  document.addEventListener("keydown",printShortcut);
+  modal.addEventListener("close",()=>document.removeEventListener("keydown",printShortcut),{once:true});
   const key="erp.orderSlip.quantity."+db.actor;
   const display=modal.querySelector('[name="display"]');
   try{if(localStorage.getItem(key)==="hidden")display.value="hidden";}catch{}
