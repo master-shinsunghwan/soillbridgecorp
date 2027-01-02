@@ -10641,9 +10641,11 @@ export function previousScopeLabel(db,scope,compact=false){
 }
 
 export function retainedPriceReminder(db,basis,currentScope){
-  const charge=JSON.parse(currentScope)[3];
-  const label=charge?"공급가액":"단가";
-  return `이전에 입력한 ${label} ${money(basis.price)}원을 확인하세요. 이전 단가 기준 · ${changedScopeLabel(db,basis.scope,currentScope)}`;
+  const previousCharge=Boolean(JSON.parse(basis.scope)[3]);
+  const charge=Boolean(JSON.parse(currentScope)[3]);
+  const label=previousCharge?"공급가액":"단가";
+  const use=previousCharge===charge?"":charge?"공급가액으로 사용할지 ":"단가로 사용할지 ";
+  return `이전에 입력한 ${label} ${money(basis.price)}원을 ${use}확인하세요. 이전 ${label} 기준 · ${changedScopeLabel(db,basis.scope,currentScope)}`;
 }
 
 export function changedScopeLabel(db,before,after,compact=false){
@@ -25245,6 +25247,7 @@ export function ledgerUI({refresh,api,navigate,openPickerItem,openParty,showJour
       if((manualAmountsEntry||copyReview)&&op==="add"){
         const keep=document.createElement("button");
         keep.type="button";
+        terms.keepPrice=keep;
         keep.dataset.keepPrice="";
         keep.textContent="현재 단가 유지";
         keep.onclick=()=>{
@@ -26343,6 +26346,10 @@ export function ledgerUI({refresh,api,navigate,openPickerItem,openParty,showJour
         terms.priceBasis=retainedPriceBasis(terms.priceBasis,scopeKey,f.price.value);
         const review=scopeKey&&terms.priceBasis&&terms.priceBasis.scope!==scopeKey;
         terms.priceHint.hidden=!review;
+        if(review&&terms.keepPrice){
+          const label=charge?"현재 공급가액 유지":"현재 단가 유지";
+          if(terms.keepPrice.textContent!==label)terms.keepPrice.textContent=label;
+        }
         const switchedPrice=batch&&review&&switchedAmount(f.sku.value,f.kind.value,"price",terms.priceBasis,f.price.value);
         const message=review?(switchedPrice?switchedPriceNote:"")+retainedPriceReminder(db,terms.priceBasis,scopeKey):"";
         if(terms.priceMessage.textContent!==message)terms.priceMessage.textContent=message;

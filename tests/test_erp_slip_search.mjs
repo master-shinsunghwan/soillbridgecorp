@@ -15605,7 +15605,12 @@ import {previousScopeLabel,changedScopeLabel,retainedPriceReminder,adjustedTaxBa
   const priceNote=retainedPriceReminder(db,retained,sale);
   assert.match(priceNote,/단가 12,500원.*P1.*현재 매출 · S1/);
   assert.doesNotMatch(priceNote,/세액/);
-  assert.match(retainedPriceReminder(db,retained,JSON.stringify(["s","sale","","shipping"])),/공급가액 12,500원/);
+  const shipping=JSON.stringify(["s","sale","","shipping"]);
+  const fee=JSON.stringify(["s","sale","","fee"]);
+  const chargePrice={...retained,scope:shipping};
+  assert.match(retainedPriceReminder(db,retained,shipping),/단가 12,500원을 공급가액으로 사용할지.*P1.*배송비/);
+  assert.match(retainedPriceReminder(db,chargePrice,sale),/공급가액 12,500원을 단가로 사용할지.*이전 공급가액 기준.*배송비.*LID/);
+  assert.match(retainedPriceReminder(db,chargePrice,fee),/공급가액 12,500원을 확인하세요.*배송비.*수수료/);
   const line={qty:"2",price:"100",tax:"20"};
   assert.match(manualTaxReminder({...line,taxBasis:{...line,scopeChanged:true,scope:purchase}},db,sale),
     /이전 매입 · P1 · PAN → 현재 매출 · S1 · LID/);
