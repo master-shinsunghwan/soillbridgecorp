@@ -1081,7 +1081,7 @@ function draw(){
   const matchHold=active==="holds"&&q?holdRowSearch(v.query):null;
   const matchTransfer=active==="moves"&&v.transfers&&q?transferRowSearch(v.query):null;
   if(active==="orders")$("search").title="수주 비고 검색 가능 · 공백으로 조건 조합 · 정확히 찾기 예시 예약등록일:20261221 출고요망일:20261223 최근출고일:20261223 또는 전량출고일:2026-12-23 · 주문분류:\"기관 전용\" 거래처코드:S1 품목코드:P1 창고:본창고 주문번호:SO-1 주문행:UID-1 · 예약행별 주문수량:10 출고수량:7 미출고:2 취소수량:1 회수수량:2 반품잔량:5 (출고−회수) · 세트코드:SET1 예약행:UID-1#2 (대소문자 구분)";
-  else if(active==="holds")$("search").title='조건 조합 예시 거래처코드:S1 품목코드:PAN 창고:"제2 창고" 요청수량:10 확정잔량:8';
+  else if(active==="holds")$("search").title='조건 조합 예시 거래처코드:S1 품목코드:PAN 창고:"제2 창고" 요청수량:10 확정잔량:8 만료일:20261223 (한국 시간)';
   else if(active==="moves"&&v.transfers)$("search").title='조건 조합 예시 기존창고:본창고 이동창고:"제2 창고" 품목코드:PAN';
   else $("search").removeAttribute("title");
   if(active==="orders"&&v.orderCategory&&v.orderCategory!=="none"&&

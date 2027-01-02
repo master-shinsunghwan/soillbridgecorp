@@ -710,7 +710,7 @@ function stockRowMatcher(query,pattern){
       tests.push([token[1],String(n)]);
       continue;
     }
-    const dateKey=["예약등록일","출고요망일","최근출고일","전량출고일"].includes(token[1]);
+    const dateKey=["만료일","예약등록일","출고요망일","최근출고일","전량출고일"].includes(token[1]);
     tests.push([token[1],dateKey?value.replace(/^(\d{4})(\d{2})(\d{2})$/,"$1-$2-$3"):value]);
   }
   return (values,fields)=>{
@@ -721,9 +721,9 @@ function stockRowMatcher(query,pattern){
 }
 
 export function holdRowSearch(query){
-  const match=stockRowMatcher(query,/^(거래처코드|품목코드|창고|요청수량|확정잔량)[:：](.*)$/);
+  const match=stockRowMatcher(query,/^(거래처코드|품목코드|창고|요청수량|확정잔량|만료일)[:：](.*)$/);
   return (row,stock,code,fields)=>{
-    const values={거래처코드:code,품목코드:stock?.code,창고:stock?.warehouse};
+    const values={만료일:registeredOrderDay(row.expires_at),거래처코드:code,품목코드:stock?.code,창고:stock?.warehouse};
     if(Number.isSafeInteger(row.quantity)&&row.quantity>0)values.요청수량=String(row.quantity);
     const balance=row.status==="approved"?row.remaining:0;
     if(values.요청수량&&Number.isSafeInteger(balance)&&balance>=0&&balance<=row.quantity)
