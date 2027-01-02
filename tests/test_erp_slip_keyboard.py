@@ -609,6 +609,8 @@ class SlipKeyboardTests(unittest.TestCase):
                     window.fetch=async (url,{headers})=>{
                       if(headers["X-Workhub-Books"]==="apply"){
                         window.submission=headers;
+                        window.attempts=(window.attempts||0)+1;
+                        if(window.lostReply)throw TypeError("connection lost");
                         return Response.json({count:4,batch:"test"});
                       }
                       const preview=structuredClone(dispatch),items=structuredClone(rows);
@@ -627,7 +629,7 @@ class SlipKeyboardTests(unittest.TestCase):
                       return Response.json({rows:items,dispatch:preview,version:"test"});
                     };
                     bookingReview({actor:1,permissions:["erp_finance_write"]},[new Blob(["test"])],
-                      async()=>true,()=>{},true);
+                      async()=>{throw TypeError("refresh failed")},()=>{},true);
                 }""")
                 filters = page.locator("#dispatchReview select")
                 date, party = filters.nth(0), filters.nth(1)
@@ -709,8 +711,32 @@ class SlipKeyboardTests(unittest.TestCase):
                 page.locator("#batchSave").click()
                 self.assertIn("저장 대상에서 제외된 주문 1건",page.evaluate("window.lastPrompt"))
                 self.assertFalse(page.evaluate("!!window.submission"))
-                page.evaluate("window.allowDiscard=true")
+                page.evaluate("window.allowDiscard=true; window.lostReply=true")
+                unknown.get_by_label("택배비",exact=True).fill("3600")
                 page.locator("#batchSave").click()
+                expect(page.locator("#batchStatus")).to_contain_text("읽기 전용",timeout=1200)
+                expect(unknown.get_by_label("택배비",exact=True)).to_have_value("3600")
+                expect(unknown.get_by_label("택배비",exact=True)).to_be_disabled()
+                expect(unknown).to_contain_text("저장 요청 대상")
+                date.select_option("2027-01-02")
+                expect(first).to_contain_text("저장 요청 제외")
+                expect(approve).to_be_checked()
+                expect(approve).to_be_disabled()
+                expect(page.locator("#batchSave")).to_be_disabled()
+                date.select_option("2027-01-01")
+                page.evaluate("window.allowDiscard=false")
+                page.locator("#batchReview").click()
+                expect(unknown.get_by_label("택배비",exact=True)).to_have_value("3600")
+                page.evaluate("window.allowDiscard=true; window.lostReply=false")
+                page.locator("#batchReview").click()
+                expect(unknown.get_by_label("택배비",exact=True)).to_have_value("3257")
+                expect(approve).not_to_be_checked()
+                self.assertEqual(page.evaluate("window.attempts"),1)
+                page.locator("#batchSave").click()
+                expect(page.locator("#batchStatus")).to_contain_text("4건의 미확정 초안을 저장했습니다.")
+                expect(page.locator("#batchStatus")).to_contain_text("원장을 새로고침")
+                expect(page.locator("#batchSave")).to_be_disabled()
+                self.assertEqual(page.evaluate("window.attempts"),2)
                 headers = page.evaluate("window.submission")
                 self.assertEqual(headers["X-Workhub-Rows"], "[6,7]")
                 self.assertEqual(headers["X-Workhub-Dispatch"], "[[6,3257,false,[[1,1100,1100]],false]]")

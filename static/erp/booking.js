@@ -230,6 +230,17 @@ function dailyReview(db,rows,groups,host,chosen,canWrite,update,scope){
       recalc();
     };
   }
+  scope.freeze=()=>{
+    const requested=new Set(edits.map(edit=>edit[0]));
+    for(const card of cards){
+      const included=requested.has(card.g.lines[0]);
+      cell(card.box.querySelector(".dispatchHead"),"strong",included?"저장 요청 대상":"저장 요청 제외");
+    }
+    list.querySelectorAll("input,select").forEach(el=>el.disabled=true);
+    filters.querySelectorAll("button").forEach(el=>el.disabled=true);
+    $("batchAmounts").textContent="요청 당시 · "+$("batchAmounts").textContent;
+    filter();
+  };
   function filter(){
     scope.date=date.value;
     scope.party=party.value;
@@ -238,7 +249,10 @@ function dailyReview(db,rows,groups,host,chosen,canWrite,update,scope){
         (!date.value||date.value===r.shipped)&&(!party.value||party.value===r.kind+":"+r.party)));
       box.hidden=!matches;
     }
-    recalc();
+    if(scope.locked){
+      $("batchSummary").textContent="읽기 전용 · 표시 "+cards.filter(c=>!c.box.hidden).length+
+        "건 / 전체 "+cards.length+"건 · 저장 요청 "+edits.length+"건";
+    }else recalc();
   }
   scope.unsaved=apply=>{
     const submitted=apply?new Set(edits.map(edit=>edit[0])):null;
@@ -331,7 +345,8 @@ export function bookingReview(db,files,refresh,showDrafts,daily=false){
     }
   }
   function reset(){
-    scope.unsaved=null;
+    scope.unsaved=scope.freeze=null;
+    scope.locked=false;
     rows=[];saved=version="";edits=[];dispatch.replaceChildren();
     filter.value=kind.value=query.value="";
     message("");paint();
@@ -344,7 +359,7 @@ export function bookingReview(db,files,refresh,showDrafts,daily=false){
   }
   async function review(apply=false){
     if(busy)return;
-    if(apply&&!mayDiscard(true))return;
+    if(apply&&(scope.locked||!mayDiscard(true)))return;
     if(!apply)reset();
     busy=true;
     dialog.querySelectorAll("button,input,select").forEach(el=>el.disabled=true);
@@ -373,18 +388,29 @@ export function bookingReview(db,files,refresh,showDrafts,daily=false){
         }
       }else{
         const count=result.count;
+        if(!Number.isSafeInteger(count)||count<1||!result.batch)throw Error("저장 응답을 확인할 수 없습니다.");
         reset();
-        const fresh=await refresh();
+        let fresh=false;
+        try{fresh=await refresh();}catch{/* The save was acknowledged. Do not retry it. */}
         if(fresh)saved=result.batch;
         message(count+"건의 미확정 초안을 저장했습니다. "+(fresh?"원장에서 검토 후 확정하세요.":"창을 닫고 원장을 새로고침하세요."));
       }
     }catch(e){
-      reset();
-      message(e.message+(apply?" 미확정 초안을 확인하고 다시 대조하세요.":""),true);
+      if(apply&&scope.freeze){
+        scope.locked=true;
+        const reason=e instanceof TypeError||e instanceof SyntaxError?"저장 결과를 확인할 수 없습니다.":e.message;
+        message(reason+" · 읽기 전용입니다. 원장에서 미확정 초안을 확인한 뒤 다시 대조하세요. 자동으로 재전송하지 않습니다.",true);
+      }else{
+        reset();
+        message(e.message+(apply?" 미확정 초안을 확인하고 다시 대조하세요.":""),true);
+      }
     }finally{
       busy=false;
       dialog.querySelectorAll("button,input,select").forEach(el=>el.disabled=false);
-      if(!daily||!dispatch.childElementCount)totals();
+      if(scope.locked){
+        save.disabled=true;
+        scope.freeze();
+      }else if(!daily||!dispatch.childElementCount)totals();
       else save.disabled=!edits.length||draftCount(chosen,edits)>100;
     }
   }
