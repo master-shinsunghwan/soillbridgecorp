@@ -10364,6 +10364,11 @@ import {voucherProducts,privateStockTotals,privateItemOrder,privateItemSort,priv
   assert.deepEqual(privateStockTotals(db,"purchase").get("KIT"),[12n,11n]);
   assert.deepEqual(sale().get("PAN"),[14n,8n]);
   assert.deepEqual(sale().get("KIT"),[12n,1n,"본창고 · 구성 가능 1세트"]);
+  const checked={...pan,held:2,reserved:1,safety:2,blocked:1};
+  const checkedSale=()=>privateStockTotals({...db,stock:[parent,checked,lid]},"sale").get("KIT");
+  assert.equal(checkedSale()[1],1n);
+  checked.held++;
+  assert.deepEqual(checkedSale(),[12n,null,"본창고 · 구성 가능 수량 확인 필요"]);
   lid.available=0;
   assert.deepEqual(sale().get("KIT"),[12n,0n,"본창고 · 구성 가능 0세트"]);
   db.stock.push({...parent,id:"K2",warehouse:"보조",actual:2,available:2});
@@ -11106,6 +11111,15 @@ import {manualKitAvailability,warehouseKitCapacity,manualKitRequirements,manualS
   assert.deepEqual(warehouseKitCapacity(stocks,parent,parts),{capacity:2n,limiting:[
     {code:"A",unit:"개",missing:1n},{code:"B",unit:"개",missing:1n}]});
   assert.equal(warehouseKitCapacity(stocks,parent,[...parts,parts[0]]),null);
+  const full=new Map(stocks);
+  const row={...stocks.get("a"),actual:14,blocked:1,reserved:2,held:2,safety:1};
+  full.set("a",row);
+  assert.equal(warehouseKitCapacity(full,parent,parts).capacity,2n);
+  for(const change of [{held:3},{reserved:undefined},{available:9},{blocked:-1}]){
+    full.set("a",{...row,...change});
+    assert.equal(warehouseKitCapacity(full,parent,parts),null);
+    assert.equal(manualKitAvailability(full,parts,"1"),null);
+  }
   stocks.get("a").available=-2;
   assert.equal(warehouseKitCapacity(stocks,parent,parts).limiting[0].missing,5n);
   stocks.get("b").warehouse="보조";

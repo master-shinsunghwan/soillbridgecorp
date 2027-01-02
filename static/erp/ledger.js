@@ -17570,13 +17570,20 @@ function knownStockCount(value){
   return Number.isSafeInteger(value)||typeof value==="string"&&/^-?\d+$/.test(value);
 }
 
+function checkedPartAvailability(stock){
+  if(!stock||!knownStockCount(stock.available))return;
+  // Compact lookups can omit the deduction fields altogether.
+  if(["blocked","held","reserved","safety"].some(field=>field in stock)&&!draftStockBalanced(stock))return;
+  return stock.available;
+}
+
 export function manualKitAvailability(stocks,parts,qty){
   if(!parts.length||!/^\d{1,8}$/.test(qty)||!Number(qty))return null;
   const seen=new Set(),shortages=[];
   let capacity=null;
   for(const part of parts){
-    const value=stocks.get(part.stock)?.available;
-    if(seen.has(part.stock)||!Number.isSafeInteger(part.qty)||part.qty<1||!knownStockCount(value))return null;
+    const value=checkedPartAvailability(stocks.get(part.stock));
+    if(seen.has(part.stock)||!Number.isSafeInteger(part.qty)||part.qty<1||value===undefined)return null;
     seen.add(part.stock);
     const available=BigInt(value),perKit=BigInt(part.qty);
     const possible=available>0n?available/perKit:0n;
@@ -17654,7 +17661,7 @@ export function manualSharedParts(items,stocks,recipes){
   for(const [id,uses] of demand){
     if(uses.length<2||!uses.some(use=>use.kit))continue;
     const stock=stocks.get(id);
-    if(!stock.code||!stock.unit||!knownStockCount(stock.available))return [];
+    if(!stock.code||!stock.unit||checkedPartAvailability(stock)===undefined)return [];
     const need=uses.reduce((sum,use)=>sum+use.qty,0n),available=BigInt(stock.available);
     shared.push({stock,uses,need,available,missing:need>available?need-available:0n});
   }
