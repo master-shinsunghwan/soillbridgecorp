@@ -653,9 +653,9 @@ function comparisonDetails(row){
 }
 
 export function recentSupplyPreview(quantity,price){
-  if(!/^\d{1,8}$/.test(quantity)||!Number(quantity))return "이번 수량 입력 후 공급가 확인";
+  if(!/^\d{1,8}$/.test(quantity)||!Number(quantity))return "이번 수량 입력 후 공급가 확인 · 적용 시 세액 초기화 후 재입력";
   const supply=BigInt(quantity)*BigInt(price);
-  if(supply>=1000000000000n)return "이번 공급가 한도 초과 · 수량 확인";
+  if(supply>=1000000000000n)return "이번 공급가 한도 초과 · 수량 확인 · 적용 시 세액 초기화 후 재입력";
   return "이번 수량 "+money(quantity)+" × "+money(price)+"원 · 공급가 "+money(supply)+"원 · 적용 시 세액 초기화 후 재입력";
 }
 function recentLineAmounts(entry){
@@ -816,13 +816,12 @@ function chooseRecentPrice(allRows,product,form,actor,rememberTerms,marked,{retu
       cells.action.append(use);
       return;
     }
-    if(priceOnly()){
-      const preview=document.createElement("small");
-      preview.id="recentSupply-"+tr.sectionRowIndex;
-      preview.textContent=recentSupplyPreview(target?target.qty:form.elements.qty.value,source.price);
-      cells.voucher.append(document.createElement("br"),preview);
-      use.setAttribute("aria-describedby",preview.id);
-    }
+    const preview=document.createElement("small");
+    preview.id="recentSupply-"+tr.sectionRowIndex;
+    preview.textContent=priceOnly()?recentSupplyPreview(target?target.qty:form.elements.qty.value,source.price):
+      "수량·단가 적용 시 세액 초기화 후 재입력";
+    cells.voucher.append(document.createElement("br"),preview);
+    use.setAttribute("aria-describedby",preview.id);
     use.textContent=priceOnly()?"단가만":"적용";
     use.setAttribute("aria-label",voucher+(priceOnly()?" 단가만 적용":" 수량과 단가 적용"));
     cells.action.append(use);
