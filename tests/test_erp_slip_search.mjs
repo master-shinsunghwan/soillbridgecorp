@@ -3868,7 +3868,7 @@ import {voucherSettlementStep,returnCreditStep} from "../static/erp/ledger.js";
   console.log("PASS individual receipts and payments review the amount before saving");
   console.log("PASS voucher settlement walks payment fields to review without intercepting shortcuts");
 }
-import {quickQuantityEdit,canUndoQuickQuantity,quickQuantityAmounts,staleQuantityTax,amountShortcut,changedTaxBasis,manualTaxBasis,enteredTaxBasis,reviewTaxDate,manualTaxReminder} from "../static/erp/ledger.js";
+import {quickQuantityEdit,canUndoQuickQuantity,quickQuantityAmounts,staleQuantityTax,amountShortcut,changedTaxBasis,manualTaxBasis,enteredTaxBasis,reviewTaxDate,manualTaxReminder,taxReviewReason} from "../static/erp/ledger.js";
 {
   const fields={date:"2026-12-30",party:"S",kind:"sale",sku:"PAN",costType:"",qty:"1",price:"2961",tax:"299"};
   const form=changes=>Object.fromEntries(Object.entries({...fields,...changes}).map(([k,value])=>[k,{value}]));
@@ -10140,6 +10140,12 @@ import {copiedStatementItem,oppositeTradeAmount,retainedPriceBasis,quantityUnitR
   assert.equal(item.memo,"팬");
   assert.equal(item.priceBasis.scope,"scope");
   assert.equal(manualTaxReminder(item),"");
+  assert.equal(taxReviewReason(item,false),"");
+  assert.equal(taxReviewReason(item,true),"면세 품목에 세액 입력");
+  const changed={...item,qty:"4",price:"501",taxBasis:{...item.taxBasis,scopeChanged:true,later:true}};
+  assert.equal(taxReviewReason(changed,true),"면세 품목에 세액 입력 · 거래 조건 변경 · 거래일 확인 · 수량·단가 변경 전 세액");
+  assert.equal(taxReviewReason({...changed,tax:"777"},false),"");
+  console.log("PASS tax review links identify simultaneous causes and clear on tax replacement");
   assert.match(manualTaxReminder({...item,qty:"4"}),/이전 수량 2 × 단가 500원/);
   assert.match(quantityUnitReminder(item.qtyBasis,"상자",item.qty),/개 → 상자/);
   for(const key of ["manual_stock_id","manualStock","privateBasis","private_basis","item_note","itemNote","balju_order"])

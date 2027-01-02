@@ -18019,6 +18019,18 @@ export function reviewedTradeRow(row,exempt,needsReview){
   return needsReview?.(row)?{...row,tax:"",pendingTaxBasis:staleTaxLabel(row)}:previewTradeRow(row,exempt,true);
 }
 
+export function taxReviewReason(row,exempt){
+  const reasons=exempt?["면세 품목에 세액 입력"]:[];
+  if(changedTaxBasis(row)){
+    const b=row.taxBasis;
+    if(b.scopeChanged)reasons.push("거래 조건 변경");
+    if(b.later)reasons.push("거래일 확인");
+    if(b.early)reasons.push("품목·수량·단가 입력 전 세액");
+    else if(b.qty!==row.qty||b.price!==row.price)reasons.push(staleTaxLabel(row));
+  }
+  return reasons.join(" · ");
+}
+
 function staleTaxLabel(row){
   if(row.taxBasis.qty!==row.qty&&row.taxBasis.price!==row.price)return "수량·단가 변경 전 세액";
   return row.taxBasis.qty!==row.qty?"수량 변경 전 세액":"단가 변경 전 세액";
@@ -19905,8 +19917,10 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,{i
       [`<button type="button" data-review-qty-line="${i}" aria-label="${i+1}번째 품목 수량 확인">${i+1}번</button>`]:[]);
     const priceReviews=lines.flatMap((row,i)=>reviewPrice(row)?
       [`<button type="button" data-review-price-line="${i}" aria-label="${i+1}번째 품목 단가 확인">${i+1}번</button>`]:[]);
-    const reviews=lines.flatMap((row,i)=>changedTaxBasis(row)||hasExemptTax(row)?
-      [`<button type="button" data-review-tax-line="${i}" aria-label="${i+1}번째 품목 세액 확인">${i+1}번</button>`]:[]);
+    const reviews=lines.flatMap((row,i)=>{
+      const reason=taxReviewReason(row,hasExemptTax(row));
+      return reason?[`<button type="button" data-review-tax-line="${i}" aria-label="${i+1}번째 품목 세액 확인" aria-describedby="taxReason${i}">${i+1}번 · <span id="taxReason${i}">${esc(reason)}</span></button>`]:[];
+    });
     const stockReviews=stockWarnings.flatMap((warning,i)=>warning?
       [`<button type="button" data-review-stock-line="${i}" aria-label="${i+1}번째 품목 재고 확인">${i+1}번</button>`]:[]);
     const issue=voucherConflict(displayRows,single.checked&&!missing,f.kind.value,stockById);
