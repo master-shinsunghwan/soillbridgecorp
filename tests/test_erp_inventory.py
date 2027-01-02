@@ -3599,6 +3599,11 @@ class Inventory(unittest.TestCase):
                               entry_history(db, dict(entry=new))["events"][0]):
                     self.assertIn("거래일 2026-02-02 → 2026-02-28", event["note"])
                     self.assertNotIn("적요 변경", event["note"])
+                revisions = entry_history(db, dict(entry=key))["quickVersions"]
+                self.assertEqual([str(r["date"]) for r in revisions], [fields["date"], change["date"]])
+                self.assertEqual([r["current"] for r in revisions], [True,False])
+                self.assertEqual(revisions[1]["gross"], "3260" if trade else "3257")
+                self.assertEqual(revisions[1]["tax"], "299" if trade else None)
                 self.assertFalse(db.execute("SELECT id FROM erp.ledger_activity WHERE id IN (%s,%s)", (key,new)).fetchall())
             self.write("draft", **dict(fields, replacesQuick=new, previousQuickDate=change["date"]))
         self.quantity(100,0,0,100)
@@ -3623,6 +3628,13 @@ class Inventory(unittest.TestCase):
             self.assertIn("적요 변경", events[0]["note"])
             self.assertIn("2,257원 → 2,259원", events[1]["note"])
             self.assertNotIn("세 번째", events[1]["note"])
+            for index, ident in enumerate([key,second,third]):
+                versions = entry_history(db, {"entry":ident})["quickVersions"]
+                self.assertEqual([r["gross"] for r in versions], ["2257","2257","2259"])
+                self.assertEqual([r["current"] for r in versions], [i == index for i in range(3)])
+                self.assertEqual([r["status"] for r in versions], ["수정 대체","수정 대체","초안"])
+                self.assertNotIn("두 번째", str(versions))
+                self.assertNotIn("세 번째", str(versions))
         gate = threading.Barrier(2)
         def race(edit):
             gate.wait(timeout=10)

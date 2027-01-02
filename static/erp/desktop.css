@@ -2145,6 +2145,13 @@ body:has(#moneyDialog[open] #moneyClose[aria-keyshortcuts],#slipMemos[open] form
 }
 #entryHistory{width:min(640px,96vw);overflow-wrap:anywhere}
 #entryHistory table{table-layout:fixed}
+#entryHistory [data-quick-versions] summary{cursor:pointer;color:var(--green);padding:10px 6px;font-weight:600}
+#entryHistory [data-quick-versions] th:first-child{width:23%}
+#entryHistory [data-quick-versions] th:nth-child(3){width:44%}
+#entryHistory [data-quick-versions] tr[aria-current]{background:var(--selected)}
+#entryHistory [data-quick-versions] td.num{text-align:right}
+#entryHistory [data-quick-versions] td.num::before{text-align:left}
+#entryHistory [data-quick-versions] [data-amount]{white-space:normal;overflow-wrap:anywhere}
 #entryHistory th:first-child{width:190px}
 #entryHistory th:nth-child(3){width:86px}
 #entryHistory td{white-space:normal;vertical-align:top;line-height:1.5}

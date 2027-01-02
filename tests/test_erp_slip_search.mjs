@@ -5765,7 +5765,25 @@ import {returnBalanceText,returnRemainderText,originalReturns,originalReturnHist
   assert.equal(returnBalanceText(original,{...used,quantity:5}), "");
 }
 
-import {historyLineContext,historyCopySource} from "../static/erp/ledger.js";
+import {historyLineContext,historyCopySource,quickVersionComparison} from "../static/erp/ledger.js";
+{
+  const row={serial:12,date:"2026-02-12",status:"수정 대체",current:true,gross:"3260",qty:"1",price:"2961",tax:"299"};
+  const next={...row,serial:13,current:false,date:"2026-02-11",status:"초안",gross:"3300",price:"3000",tax:"300"};
+  const show=(quickVersions,patch)=>quickVersionComparison({serial:12,date:row.date,quickVersions,...patch});
+  assert.equal(show(undefined),"");
+  const html=show([row,next]);
+  for(const word of ["조회 중","수정 대체","2,961원","299원","3,260원","3,300원","2026-02-11"])
+    assert.ok(html.includes(word),word);
+  for(const bad of [[],[row,row],[next,row],[row,{...next,current:true}],[row,{...next,status:"<b>"}],
+      [row,{...next,tax:"<b>"}],[row,{...next,gross:"3301"}]]){
+    assert.match(show(bad),/확인 필요/);
+    assert.ok(!show(bad).includes("<b>"));
+  }
+  assert.match(show([row,next],{serial:13}),/확인 필요/);
+  const cash=show([row,next].map(r=>({...r,price:null,qty:null,tax:null,gross:"9007199254740993"})));
+  assert.ok(cash.includes("9,007,199,254,740,993원")&&!cash.includes("단가"));
+  console.log("PASS quick history compares linked versions by serial without assuming date order");
+}
 {
   const result={reference:"Q",serial:1,date:"2026-12-30"};
   const row={id:"e",reference:"Q",serial:1,trade_date:result.date,kind:"sale",quick_entry:true,

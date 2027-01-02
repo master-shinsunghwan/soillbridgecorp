@@ -1296,6 +1296,48 @@ def statement_copy_note(db, source_ids):
     return " · ".join(parts)
 
 
+def quick_versions(db, entry, record):
+    # A revision consumes the prior draft with the new entry's own action.
+    # Follow those decisions in both directions. Reused reference numbers are not links.
+    rows = db.execute("""WITH RECURSIVE
+        earlier(id) AS (
+            SELECT %s::uuid UNION
+            SELECT e.id FROM earlier t JOIN erp.ledger_entry e ON e.decision_id=t.id
+            WHERE e.state='discarded'
+        ), later(id) AS (
+            SELECT %s::uuid UNION
+            SELECT e.decision_id FROM later t JOIN erp.ledger_entry e ON e.id=t.id
+            WHERE e.state='discarded'
+        )
+        SELECT e.id,e.serial,e.reference,e.kind,e.trade_date,e.quantity,e.price,e.tax,e.gross,
+               e.state,e.reversal_id,e.decision_id,a.actor,a.operation,
+               a.payload->>'quickEntry' AS quick,a.payload->>'replacesQuick' AS previous
+        FROM (SELECT id FROM earlier UNION SELECT id FROM later) t
+        JOIN erp.ledger_entry e ON e.id=t.id JOIN erp.action a ON a.id=e.id
+        ORDER BY e.serial""", (entry, entry)).fetchall()
+    versions = []
+    for i, row in enumerate(rows):
+        if (row["operation"] != "draft" or row["quick"] != "true" or row["actor"] != record["author"]
+                or row["reference"] != record["reference"] or row["kind"] != record["kind"]):
+            return []
+        previous = rows[i-1] if i else None
+        if previous:
+            if (previous["decision_id"] != row["id"] or previous["state"] != "discarded"
+                    or (row["previous"] or "").strip().lower().replace("-", "") != previous["id"].hex):
+                return []
+        elif row["previous"]:
+            return []
+        trade = row["kind"] in TRADES
+        status = ("수정 대체" if i+1 < len(rows) else "취소" if row["reversal_id"] else
+                  {"draft":"초안", "posted":"확정", "discarded":"폐기"}.get(row["state"], "확인 필요"))
+        versions.append(dict(serial=row["serial"], date=row["trade_date"], status=status,
+                             current=row["id"] == entry, gross=str(row["gross"]),
+                             qty=str(row["quantity"]) if trade else None,
+                             price=str(row["price"]) if trade else None,
+                             tax=str(row["tax"]) if trade else None))
+    return versions
+
+
 def entry_history(db, data):
     entry = ident(data, "entry")
     record = get(db, """SELECT e.reference,e.serial,e.trade_date,e.state,e.reversed_on,e.reason,e.kind,
@@ -1385,6 +1427,8 @@ def entry_history(db, data):
               f"취소일 {record['reversed_on']} · {record['reason']}")
     result = {"reference": record["reference"], "serial": record["serial"], "date": record["trade_date"],
               "events": sorted(events, key=lambda e: e["time"])}
+    if record["old_serial"] or record["new_serial"]:
+        result["quickVersions"] = quick_versions(db, entry, record)
     # History can be opened long after the ledger snapshot, including after a reversal.
     if record["copy_origin_id"]:
         origin = record["copy_origin_id"]

@@ -15647,6 +15647,33 @@ function historyEventNote({label,note}){
   return ["<strong>"+highlightWon(summary)+"</strong>",...changes.map(highlightWon)].join("\n");
 }
 
+export function quickVersionComparison({quickVersions:rows,serial,date}){
+  if(rows===undefined)return "";
+  const warning="<p>빠른전표 수정 이력 확인 필요</p>";
+  if(!Array.isArray(rows)||rows.length<2||rows.filter(r=>r?.current===true).length!==1)return warning;
+  const trade=rows[0]?.qty!=null;
+  const digits=n=>typeof n==="string"&&/^\d+$/.test(n);
+  const lines=[];
+  for(const [i,r] of rows.entries()){
+    if(!r||!Number.isSafeInteger(r.serial)||r.serial<1||i&&r.serial<=rows[i-1].serial||
+       !/^\d{4}-\d{2}-\d{2}$/.test(r.date)||typeof r.current!=="boolean"||
+       r.current&&(r.serial!==serial||r.date!==date)||!digits(r.gross)||
+       (i<rows.length-1?r.status!=="수정 대체":!["초안","폐기","확정","취소"].includes(r.status)))return warning;
+    const parts=[r.qty,r.price,r.tax];
+    if(trade?(!parts.every(digits)||BigInt(r.qty)*BigInt(r.price)+BigInt(r.tax)!==BigInt(r.gross)):
+        !parts.every(v=>v===null))return warning;
+    const amounts=trade?"수량 "+amountHTML(r.qty)+" · 단가 "+amountHTML(r.price,true)+" · 세액 "+amountHTML(r.tax,true):"";
+    lines.push(`<tr${r.current?' aria-current="true"':""}>
+      <td data-label="일련번호">${r.serial}${r.current?" · 조회 중":""}</td>
+      <td data-label="거래일">${esc(r.date)} · ${r.status}</td>
+      <td data-label="합계" class="num"><strong>${amountHTML(r.gross,true)}</strong>${amounts?"<small>"+amounts+"</small>":""}</td>
+    </tr>`);
+  }
+  return `<details data-quick-versions><summary>빠른전표 수정 전후 비교 · ${rows.length-1}회 수정</summary>
+    <table aria-label="빠른전표 수정 전후 비교"><thead><tr><th scope="col">일련번호</th><th scope="col">거래일 · 상태</th>
+    <th scope="col">합계${trade?" · 품목 금액":""}</th></tr></thead><tbody>${lines.join("")}</tbody></table></details>`;
+}
+
 export function entryHistoryTable(db,events){
   if(!events.length)return "<p>기록된 이력이 없습니다.</p>";
   const rows=events.map(r=>{
@@ -15829,7 +15856,7 @@ export async function showEntryHistory(db,api,entry,initial,discarded){
       const context=!source&&discarded?discardedHistoryContext(discarded,id,result,db.finance):historyLineContext(db.finance,id,result,true);
       info.textContent=`${result.reference}　·　자료일자 ${result.date}　·　일련번호 ${result.serial}`;
       if(context)info.insertAdjacentHTML("beforeend","<br>"+context);
-      body.innerHTML=entryHistoryTable(db,result.events);
+      body.innerHTML=entryHistoryTable(db,result.events)+quickVersionComparison(result);
       const origin=!source&&historyCopySource(db.finance,entry,result,discarded);
       if(origin){
         jump.textContent="복사 원본 이력";
