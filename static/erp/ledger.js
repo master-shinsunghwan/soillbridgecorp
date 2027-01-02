@@ -3091,6 +3091,16 @@ export function returnReselectNotice(original,previousRoom,entries,previousRecov
   return changes.join(" / ");
 }
 
+export function returnSaveNotice(original,before,rows,moves,data,retry){
+  // A matching saved request already consumed its own allowance. Only retry
+  // an unchanged submission with its original idempotency key.
+  const saved=retry&&retry===data.request&&uniqueRecord(rows,retry);
+  if(saved&&saved.author===data.actor&&saved.kind===data.kind&&saved.target_id===original.id&&
+      saved.quantity===data.qty&&saved.tax===data.tax&&saved.trade_date===data.date)return "";
+  const change=returnReselectNotice(original,before.room,rows,before.recovery,moves,before.tax);
+  return change?change+" · 반품 잔여 다시 조회 후 수량과 세액을 확인하세요.":"";
+}
+
 export function settlementReviewBlock(previous,review){
   const row=review.rows.find(entry=>entry.id===previous.id);
   if(!sameVoucherSource(previous,row))return "기존 원전표를 다시 확인해야 합니다.";
@@ -25268,7 +25278,14 @@ export function ledgerUI({refresh,api,navigate,openPickerItem,openParty,showJour
     let prepareQuantityPreview=open=>open(),quantityButton=null;
     if($("addManualItem"))batch=manualItemEditor(form,products,payload,historyDb,terms,taxFreeItems,priceEntries,{inspectHistory,inspectPrices,linkData,linkedReturnNote,priceContext,entryOffers,openingApi:api},focusSlipField,
       multiCopy?statementCopy.slice(1):[],refreshInput,verifyPrice,verifyTax,finishAmount,open=>prepareQuantityPreview(open));
-    if(batch||singleReview||copying){
+    if(op==="credit"&&!chargeReturn)checkDraftTerms=data=>(fresh,retry)=>{
+      const issue=priceAccessError(db,fresh)||linkReviewError(fresh.finance)||sourceCatalogIssue(fresh)||
+        voucherCatalogChange(r,db,fresh);
+      if(issue)return issue;
+      if(r.movement_id&&!verifiedRecoveryIndex(fresh))return "회수 내역을 확인하지 못했습니다. 반품 잔여를 다시 조회하세요.";
+      return returnSaveNotice(r,reviewedReturn,fresh.finance.entries,fresh.fulfilment,data,retry);
+    };
+    else if(batch||singleReview||copying){
       // Single copies, including cash and charges, have no multi-line editor.
       const checkReturns=(reviewed,fresh)=>{
         if(!reviewed.some(r=>r.recentQtyId||r.recentPriceId))return "";

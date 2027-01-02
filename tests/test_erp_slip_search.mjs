@@ -6139,7 +6139,21 @@ import {settlementReviewBlock} from "../static/erp/ledger.js";
   assert.ok(check());
   console.log("PASS settlement stale original and balance block on cancelled reselection");
 }
-import {quickSettlementReview,settlementAvailabilityChange,settlementReselectNotice,returnReselectNotice} from "../static/erp/ledger.js";
+import {quickSettlementReview,settlementAvailabilityChange,settlementReselectNotice,returnReselectNotice,returnSaveNotice} from "../static/erp/ledger.js";
+for(const kind of ["sale","purchase"]){
+  const source={id:"original",kind,state:"posted",quantity:10,tax:1000};
+  const before={room:8,tax:800,recovery:null};
+  const data={request:"draft",kind:kind+"_return",actor:5,qty:2,tax:200,date:"2026-12-24"};
+  const entry={id:"prior",kind:data.kind,target_id:source.id,state:"posted",quantity:2,tax:200};
+  const draft={...entry,id:data.request,author:5,trade_date:data.date,state:"draft"};
+  const check=(row,retry)=>returnSaveNotice(source,before,[source,entry,row],[],data,retry);
+  assert.equal(check({...draft,state:"discarded"}),"");
+  assert.match(check(draft),/8 → 6.*반품 잔여 다시 조회/);
+  assert.match(check({...draft,id:"other"},data.request),/8 → 6/);
+  assert.match(check({...draft,author:6},data.request),/8 → 6/);
+  assert.match(check({...draft,tax:201},data.request),/잔여 세액 변경/);
+  assert.equal(check(draft,data.request),"");
+}
 {
   const base={id:"a",state:"posted",kind:"sale",quantity:2};
   const line={target_id:"a",kind:"sale_return",quantity:1,tax:0,state:"draft"};
