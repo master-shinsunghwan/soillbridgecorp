@@ -12276,6 +12276,32 @@ import {openingHistoryRows,openingBatchMatches,openingPrintRows} from "../static
     const breakdown=label=>daily.taxRows.find(r=>r[0]===label).slice(1);
     assert.deepEqual(breakdown(credit+" · 공급가액"),[2961n,-2961n]);
     assert.deepEqual(breakdown(credit+" · 세액"),[296n,-296n]);
+    // A partial merchandise return and an exact freight credit cross month-end.
+    // The next-day cancellations must cancel each component exactly once.
+    const before="2026-12-31",after="2027-01-01";
+    const original={...item,quantity:2,price:2961,tax:598,gross:6520,[column]:6520,effective_on:"2026-12-30"};
+    const part={...returned(original),quantity:1,tax:299,gross:3260,[column]:-3260,effective_on:before};
+    const freight={...back,effective_on:before};
+    const cancel=r=>({...r,factor:-1,[column]:r.gross,effective_on:after});
+    const source=[original,charge,part,freight];
+    const activity=[cancel(part),cancel(freight),part,freight,original,charge];
+    const compare=dayComparison({entries:source,books:[],activity},after);
+    const index=new Map(source.map(r=>[r.id,r]));
+    for(const [day,col,sign] of [[before,1,1n],[after,2,-1n]]){
+      const one=inOutRows(activity,{...opts,entries:index,from:day,to:day});
+      for(const [group,title,vat] of [[key,kind==="sale"?"반입합계":"반출합계",299n],[key+":shipping",credit,296n]]){
+        const split=field=>compare.taxRows.find(row=>row[0]===title+" · "+field)[col];
+        const amount=one.displayTrades.get(group);
+        assert.deepEqual(amount,{net:2961n*sign,tax:vat*sign});
+        assert.equal(split("공급가액"),amount.net);
+        assert.equal(split("세액"),amount.tax);
+        assert.equal(compare.trades.find(row=>row[0]===title)[col],amount.net+amount.tax);
+      }
+      assert.equal(one.balance,(day===before?3260n:9777n)*factor);
+    }
+    const both=inOutRows(activity,{...opts,entries:index,from:before,to:after});
+    assert.deepEqual(both.trades.get(key),{net:0n,tax:0n});
+    assert.equal(both.balance,both.opening);
     assert.deepEqual(breakdown((kind==="sale"?"반입":"반출")+"합계 · 세액"),[50n,0n]);
     assert.doesNotMatch(message,/공급가액|· 세액/);
     for(const wrong of [{party_id:"other"},{state:"draft"},{sku_id:"sku"},{quantity:2},{gross:3258},{cost_type:null}]){
