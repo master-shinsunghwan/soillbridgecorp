@@ -4245,8 +4245,12 @@ class Inventory(unittest.TestCase):
         batch = dict(period,op="document_zip",batch=snapshot["batch"])
         with erp.connect() as db:
             docs = read(db,batch)
-        with self.assertRaises(erp.Invalid):
+        with self.assertRaisesRegex(erp.Invalid,"조회 후 현재 내역이 변경"):
             export(docs,dict(batch,batch="changed"))
+        with self.assertRaisesRegex(erp.Invalid,"30개 거래처"):
+            export(docs*31,batch)
+        with self.assertRaisesRegex(erp.Invalid,"출력할 자료가 없습니다"):
+            export([],batch)
         data,mime,_ = export(docs,batch)
         self.assertEqual(mime,"application/zip")
         with ZipFile(BytesIO(data)) as archive:
@@ -4408,6 +4412,9 @@ class Inventory(unittest.TestCase):
         snapshot = self.document_list(query)
         with erp.connect() as db:
             docs = read(db,query)
+        # Same customer count, different current amounts. Do not export a stale selection.
+        with self.assertRaisesRegex(erp.Invalid,"조회 후 현재 내역이 변경"):
+            export([dict(docs[0],total="99999"),docs[1]],dict(query,batch=snapshot["batch"]))
         content,_,_ = export(docs,dict(query,batch=snapshot["batch"]))
         with ZipFile(BytesIO(content)) as z:
             self.assertEqual(len(z.namelist()),2)

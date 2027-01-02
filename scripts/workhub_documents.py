@@ -171,8 +171,10 @@ def export(result, data):
     if not result:
         raise Invalid("출력할 자료가 없습니다. 다시 조회하세요.")
     if data["op"] == "document_zip":
-        if len(result)>30 or digest(result)!=text(data,"batch",64):
+        if len(result)>30:
             raise Invalid("30개 거래처까지 출력할 수 있습니다. 범위를 확인하고 다시 조회하세요.")
+        if digest(result)!=text(data,"batch",64):
+            raise Invalid("조회 후 현재 내역이 변경되었습니다. 다시 조회한 뒤 일괄 ZIP을 저장하세요.")
         stream=BytesIO()
         with ZipFile(stream,"w",ZIP_DEFLATED) as archive:
             for i,doc in enumerate(result,1):
