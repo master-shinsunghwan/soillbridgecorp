@@ -823,6 +823,13 @@ import {draftReturnReview,saleLookupAvailable,parentSaleBalance,linkedLedgerRetu
   assert.match(review([buy,...returns]).linked(buy),/반출 확정 2 − 초안 1 = 장부상 반출 가능 7개/);
   assert.equal(purchaseNet([{entry:buy,state:"확정",returns},{entry:buy,state:"취소",returns:[]}]),
     "확정 반출 2,200원 · 순매입 8,800원 · 반출 초안 1,100원");
+  const period=purchaseLinkPeriod("2026-12-31","2026-12-31");
+  const rangeNet=(date,filter=period)=>purchaseNet([{entry:buy,state:"확정",returns:returns.map(r=>({...r,
+    trade_date:r.state==="posted"?date:"2026-12-31"}))}],filter);
+  assert.match(rangeNet("2027-01-01"),/순매입 8,800원.*기간 밖 반출 포함.*확정 2,200원.*초안 0원/);
+  assert.doesNotMatch(rangeNet("2026-12-31"),/기간 밖/);
+  assert.doesNotMatch(rangeNet("2027-01-01",purchaseLinkPeriod("","")),/기간 밖/);
+  assert.match(rangeNet(""),/반출일 확인 필요/);
   console.log("PASS linked ledger returns use only their original line, exclude movement allocations and count a kit once");
 }
 {

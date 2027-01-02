@@ -14095,17 +14095,28 @@ function linkedReturnDetails(source,returns,unit,openHistory,dialog=true){
   return block;
 }
 
-export function purchaseNet(records){
+export function purchaseNet(records,period=null){
   let posted=0n,draft=0n,gross=0n;
+  // The period selects purchases. Their returns can fall outside that period.
+  let otherPosted=0n,otherDraft=0n,outside=false,unknown=false;
   for(const {entry,state,returns} of records){
     if(state!=="확정")continue;
     gross+=BigInt(entry.gross);
     for(const row of returns){
-      if(row.state==="posted")posted+=BigInt(row.gross);
-      else draft+=BigInt(row.gross);
+      const amount=BigInt(row.gross);
+      if(row.state==="posted")posted+=amount;
+      else draft+=amount;
+      if(period&&!period.includes(row.trade_date)){
+        if(!tradeWeekday(row.trade_date)){unknown=true;continue;}
+        outside=true;
+        if(row.state==="posted")otherPosted+=amount;
+        else otherDraft+=amount;
+      }
     }
   }
-  return "확정 반출 "+money(posted)+"원 · 순매입 "+money(gross-posted)+"원 · 반출 초안 "+money(draft)+"원";
+  return "확정 반출 "+money(posted)+"원 · 순매입 "+money(gross-posted)+"원 · 반출 초안 "+money(draft)+"원"+
+    (outside?" · 기간 밖 반출 포함 (확정 "+money(otherPosted)+"원 · 초안 "+money(otherDraft)+"원)":"")+
+    (unknown?" · 반출일 확인 필요":"");
 }
 
 // Print the complete filtered snapshot, never the page controls or the draft underneath.
@@ -14528,7 +14539,7 @@ function purchaseLinks(db,api,fields,snapshot,onRefresh){
     }
     status.textContent=found.length+"건"+range+" · "+historyTime(data.asOf)+" 기준 · 검색 전체 전표액 · ";
     status.insertAdjacentHTML("beforeend",highlightWon(purchaseLinkTotals(found)+" · 반출 차감 전"+
-      (found.some(r=>r.returns.length)?" · "+purchaseNet(found):""))+" · 선택하면 이력만 열립니다.");
+      (found.some(r=>r.returns.length)?" · "+purchaseNet(found,period):""))+" · 선택하면 이력만 열립니다.");
     list.replaceChildren();
     const groups=orderDetailIndex(found,party.id,"entry");
     const allGroups=found.length===records.length?groups:orderDetailIndex(records,party.id,"entry");
@@ -14576,6 +14587,11 @@ function purchaseLinks(db,api,fields,snapshot,onRefresh){
             if(!r.cost_type)appendOrderPriceNote(line,priceNote(r.sku_id));
             target.append(line);
           }
+          const subtotal=document.createElement("p");
+          subtotal.dataset.purchaseOrderTotals="";
+          subtotal.innerHTML=highlightWon("이 주문의 검색 결과 · 매입 "+purchaseLinkTotals(related)+
+            (related.some(r=>r.returns.length)?" · "+purchaseNet(related,period):""));
+          detail.append(subtotal);
           for(const row of related)appendRow(detail,row);
           if(hiddenCount){
             const more=document.createElement("details"),label=document.createElement("summary");
