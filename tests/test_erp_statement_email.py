@@ -200,6 +200,17 @@ class StatementEmailTests(unittest.TestCase):
         load.click()
         page.evaluate("finish()")
         expect(recipient).to_have_value("buyer@example.test")
+        page.get_by_label("공급자 이메일").fill("sender@example.test")
+        second = page.get_by_label("수신 이메일 2")
+        second.fill("buyer@EXAMPLE.test")
+        page.get_by_text("최초 발송 확인", exact=True).click()
+        expect(status).to_contain_text("수신 이메일 1과 2가 같습니다")
+        expect(second).to_be_focused()
+        page.get_by_text("재발송 확인", exact=True).click()
+        expect(status).to_contain_text("수신 이메일 1만 사용")
+        second.fill("")
+        page.get_by_text("최초 발송 확인", exact=True).click()
+        expect(status).to_contain_text("수신 주소 1개")
 
     def test_signed_amount_preview(self):
         from playwright.sync_api import expect

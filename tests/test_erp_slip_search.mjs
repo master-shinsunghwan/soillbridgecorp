@@ -8511,6 +8511,9 @@ import {statementEmailCheck,revisionSummary,revisionBlock} from "../static/erp/d
   assert.ok(statementEmailCheck(from,to,"invalid",true).message);
   assert.equal(statementEmailCheck(from,"invalid",to,true).field,1);
   assert.ok(statementEmailCheck(from,to,"second@example.test",false).message);
+  assert.equal(statementEmailCheck(from,to," buyer@EXAMPLE.test ",false).field,2);
+  assert.ok(statementEmailCheck(from,to,to,true).message);
+  assert.ok(statementEmailCheck(from,to,"buyer+sales@example.test",false).message);
   console.log("PASS statement email preflight separates initial recipient alternatives from primary-only resend");
 }
 import {slipIndex,findSlips,itemSlipTotals,renderItemSlipTotals,itemReportGroups,historyBookSummary,itemReportPeriod,averageUnitPrice,journalReportRows,partyBalances,productAliases,productAliasIndex,productPrintMatch} from "../static/erp/desktop.js";

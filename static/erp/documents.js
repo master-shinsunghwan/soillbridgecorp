@@ -26,6 +26,11 @@ export function statementEmailCheck(sender,first,second,resend){
   const addresses=[from,to,...(resend?[]:[other])];
   const field=addresses.findIndex(address=>address&&!/^[^@\s,;<>]+@[^@\s.,;<>]+(?:\.[^@\s.,;<>]+)+$/u.test(address));
   if(field>=0)return {field,error:["공급자 이메일","수신 이메일 1","수신 이메일 2"][field]+" 형식을 확인하세요."};
+  if(!resend&&to&&other){
+    const [name,domain]=to.split("@"),[secondName,secondDomain]=other.split("@");
+    if(name===secondName&&domain.toLowerCase()===secondDomain.toLowerCase())
+      return {field:2,error:"수신 이메일 1과 2가 같습니다. 수신 이메일 2를 지우거나 다른 주소를 입력하세요."};
+  }
   return {message:resend?"재발송 주소 확인 완료 · 수신 이메일 1만 사용합니다.":
     "최초 발송 주소 확인 완료 · 수신 주소 "+[to,other].filter(Boolean).length+"개"};
 }
