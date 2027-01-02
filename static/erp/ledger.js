@@ -306,8 +306,17 @@ export function priceSourceError(db,fresh,source,scope,latest=false){
   if(bookingReviewAmount(row)===null)return "원전표의 기장 전 검토액과 공급가·세액을 확인하세요.";
   const product=priceProductError(db,fresh,row.sku_id);
   if(product)return product;
-  if(latest&&latestPrice(fresh.finance.entries,scope)?.id!==source.id)
-    return "더 최근에 확정된 거래가 있습니다. 이전 단가를 다시 조회하세요.";
+  if(latest){
+    // Server ranks are assigned across books and can change on refresh.
+    // Require one unambiguous newest row within this book and product.
+    const best=latestPrice(fresh.finance.entries,scope);
+    if(!best||fresh.finance.entries.some(e=>samePriceScope(e,scope)&&(
+        !Number.isSafeInteger(e.price_order)||e.price_order<1||e.trade_date>best.trade_date||
+        (e!==best&&e.price_order===best.price_order))))
+      return "이전 단가의 확정 순서를 확인할 수 없습니다. 장부를 다시 조회하세요.";
+    if(best.id!==source.id)
+      return "더 최근에 확정된 거래가 있습니다. 이전 단가를 다시 조회하세요.";
+  }
   return "";
 }
 

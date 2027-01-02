@@ -13456,6 +13456,14 @@ import {filterRecentPrices,recentVoucherLabel,recentSupplyPreview,recentBookKey,
   const withNew=(change={})=>fresh({entries:[original,{...newRow,...change}]});
   assert.equal(check(withNew()),"");
   assert.match(check(withNew(),true),/최근/);
+  for(const price_order of [null,undefined,0,-1,1.2,"4",4]){
+    assert.match(check(withNew({price_order}),true),/확정 순서/);
+    assert.equal(check(withNew({price_order,party_id:"S02"}),true),"");
+    assert.equal(check(withNew({price_order})),"");
+  }
+  assert.match(check(withNew({trade_date:"2026-12-22"}),true),/확정 순서/);
+  assert.equal(check(fresh({entries:[{...original,price_order:9}]}),true),"");
+  console.log("PASS ambiguous latest price rank cannot reset the active line");
   for(const change of [{trade_date:"2026-12-24"},{party_id:"S02"},{kind:"purchase"},{sku_id:"p"},{reversal_id:"rev"}])
     assert.equal(check(withNew(change),true),"");
   console.log("PASS latest button rechecks the newest eligible line while explicit historical prices remain selectable");
