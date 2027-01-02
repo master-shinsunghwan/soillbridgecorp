@@ -1776,7 +1776,7 @@ export function ledgerLineLookup(query,books=[],returnReference,statementStatus)
   return row=>checks.every(test=>test(row))&&match(row);
 }
 
-export function originalLookup(query,pattern,values,ledgerFields=false,includeMarks=ledgerFields){
+export function originalLookup(query,{amountKeys=[],countKeys=[]}={},values,ledgerFields=false,includeMarks=ledgerFields){
   const terms=[],limits=[],identities=[];
   for(const token of slipSearchTokens(query)){
     const priority=includeMarks&&priorityToken.exec(token);
@@ -1808,13 +1808,20 @@ export function originalLookup(query,pattern,values,ledgerFields=false,includeMa
       else identities.push(baljuIdentityMatcher(key==="주문번호"?{baljuOrder:value}:{baljuLine:value}));
       continue;
     }
-    const found=pattern?.exec(token);
-    if(!found)terms.push(token);
-    else limits.push([found[1],found[2].replaceAll(",","").replace(/^0+(?=\d)/,"")]);
+    // Invalid numeric conditions must not fall back to a memo or return reference.
+    const key=/^([^:：]+)[:：]/.exec(token)?.[1];
+    if(amountKeys.includes(key)||countKeys.includes(key)){
+      const raw=token.slice(key.length+1);
+      const digits=amountKeys.includes(key)?raw.replace(/원$/,""):raw;
+      if(!/^(?:\d+|\d{1,3}(?:,\d{3})+)$/.test(digits))return ()=>false;
+      limits.push([key,digits.replaceAll(",","").replace(/^0+(?=\d)/,"")]);
+      continue;
+    }
+    terms.push(token);
   }
   const match=ledgerMatcher(terms.join(" "),"contains");
   return row=>identities.every(matches=>row.entry&&matches(row.entry))&&
-    limits.every(([key,n])=>String(values(row)[key])===n)&&match(row.search);
+    limits.every(([key,n])=>String(values(row)?.[key])===n)&&match(row.search);
 }
 
 // Manual freight and verified shipment charges use different captions. Limit

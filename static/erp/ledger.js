@@ -665,7 +665,7 @@ function recentLineAmounts(entry){
 }
 export function filterRecentPrices(rows,query,compare=false){
   if(!query.trim())return rows;
-  const match=originalLookup(query,/^(?!수량.*원$)(수량|단가|세액|공급가|합계|검토액)[:：](\d+|\d{1,3}(?:,\d{3})+)원?$/,
+  const match=originalLookup(query,{amountKeys:["단가","세액","공급가","합계","검토액"],countKeys:["수량"]},
     ({entry})=>({수량:entry.quantity,단가:entry.price,세액:entry.tax,...recentLineAmounts(entry),
       검토액:compare?undefined:bookingReviewAmount(entry)}));
   return rows.filter(entry=>match({entry,search:[
@@ -3022,27 +3022,17 @@ export function returnStockSource(e){
 }
 
 function sourceLineLookup(query,values,amountKeys,countKeys=[]){
-  const movement=movementLineLookup(query),terms=[],limits=[];
+  const movement=movementLineLookup(query),terms=[];
   let code;
   for(const token of movement.terms){
-    // Invalid numeric conditions must not fall back to a memo or return reference.
-    const key=/^([^:：]+)[:：]/.exec(token)?.[1];
-    if(amountKeys.includes(key)||countKeys.includes(key)){
-      const raw=token.slice(key.length+1);
-      const digits=amountKeys.includes(key)?raw.replace(/원$/,""):raw;
-      if(!/^(?:\d+|\d{1,3}(?:,\d{3})+)$/.test(digits))return ()=>false;
-      limits.push([key,digits.replaceAll(",","").replace(/^0+(?=\d)/,"")]);
-      continue;
-    }
     if(!/^품목코드[:：]/.test(token)){terms.push(token);continue;}
     const value=token.slice(5);
     if(!value||code&&code!==value)return ()=>false;
     code=value;
   }
   // Pickers can filter the source's internal marks, but not journal-only bank or target fields.
-  const match=originalLookup(terms.join(" "),undefined,undefined,false,true);
-  return row=>(!code||row.skuCode===code)&&movement.match(row.movementLine)&&
-    limits.every(([key,expected])=>String(values(row)?.[key])===expected)&&match(row);
+  const match=originalLookup(terms.join(" "),{amountKeys,countKeys},values,false,true);
+  return row=>(!code||row.skuCode===code)&&movement.match(row.movementLine)&&match(row);
 }
 
 export function returnLookup(query){
@@ -13905,7 +13895,8 @@ function purchaseSerial(entry){
 
 const purchaseSerialText=e=>"일련번호 "+(purchaseSerial(e)??"미확인");
 export function purchaseLinkMatcher(query){
-  const match=originalLookup(query,/^(?!(?:일련번호|수량|반출확정|반출초안|반출가능).*원$)(일련번호|수량|단가|공급가|세액|합계|반출확정|반출초안|반출가능)[:：](\d+|\d{1,3}(?:,\d{3})+)원?$/,row=>{
+  const match=originalLookup(query,{amountKeys:["단가","공급가","세액","합계"],
+    countKeys:["일련번호","수량","반출확정","반출초안","반출가능"]},row=>{
     const {entry,returns}=row;
     if(!row.values){
       const room=Array.isArray(returns)&&linkedReturnEligible(entry)?linkedReturnCounts(entry,returns):null;

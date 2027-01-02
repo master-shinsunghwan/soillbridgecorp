@@ -5500,6 +5500,8 @@ import {matchingTradeSource,matchingTradeSources,purchaseLineReview,saleLineRevi
   for(const q of ["합계:3257","세액:296","공급가:3260","수량:1원","반출초안:1원"])
     assert.ok(!lookupQty(q,adjusted),q);
   assert.ok(!lookupQty("공급가:3260",{...adjusted,tax:null}));
+  for(const q of ["수량:1원","세액:2,00","반출가능:","반출초안:-1","일련번호:2원"])
+    assert.ok(!purchaseLinkMatcher(q)(buy,[q],credits));
   assert.ok(lookupQty("반출가능:10",{},[]));
   assert.ok(lookupQty("반출가능:0",{},[{state:"posted",quantity:10}]));
   assert.ok(!lookupQty("반출가능:8"));
@@ -13349,6 +13351,9 @@ import {filterRecentPrices,recentVoucherLabel,recentSupplyPreview,recentBookKey,
   assert.deepEqual(filterRecentPrices(history,"검토액:3257",true),[]);
   assert.deepEqual(filterRecentPrices(history,"검토액:3257 합계:3257"),[]);
   assert.deepEqual(filterRecentPrices(history,"검토액:32,57"),[]);
+  for(const q of ["수량:12원","합계:3,26","단가:-1","검토액:"])
+    assert.deepEqual(filterRecentPrices([{...reviewed,reference:q}],q),[]);
+  assert.deepEqual(filterRecentPrices([{...reviewed,reference:"A 수량:12원"}],'전표번호:"A 수량:12원"').length,1);
   assert.equal(filterRecentPrices([{...reviewed,reviewed_amount:3264}],"검토액:3264 합계:3260").length,1);
   console.log("PASS recent price lookup keeps the reviewed amount separate from posted gross and private to the current book");
   for(const compare of [true,false]){
