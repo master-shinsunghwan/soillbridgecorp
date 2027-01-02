@@ -1950,7 +1950,12 @@ export function recordedPriceBasis(entries,row){
       !row.party_id||!row.sku_id||!trades.includes(row.kind))return;
   const basis=entries.get(row.price_basis_id);
   // A later reversal does not erase the comparison recorded when posting.
-  if(basis&&samePriceScope({...basis,reversal_id:null},row))return basis;
+  if(!basis||basis.id!==row.price_basis_id||basis.factor===-1||row.factor===-1)return;
+  // price_order follows posting order within a trade date, even for older drafts posted later.
+  const order=entries.get(row.id)?.price_order??row.price_order;
+  if(order!=null&&(!Number.isSafeInteger(order)||!Number.isSafeInteger(basis.price_order)||
+      basis.price_order<1||basis.price_order>=order))return;
+  if(samePriceScope({...basis,reversal_id:null},row))return basis;
 }
 
 export function previousPriceHTML(basis,price,basisId=null){

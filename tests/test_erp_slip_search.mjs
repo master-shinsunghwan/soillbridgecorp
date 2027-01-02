@@ -1815,6 +1815,10 @@ import {allocationDecisionText,allocationScopeText,allocationBreakdown,groupAmou
   const old={...row,id:"old",price_basis_id:null,reversal_id:"later"};
   const check=(change={},current=row)=>recordedPriceBasis(new Map([["old",{...old,...change}]]),current);
   assert.deepEqual(check(),old);
+  const posted={...row,price_order:12};
+  assert.equal(check({price_order:11},posted).id,"old");
+  for(const change of [{id:"wrong"},{factor:-1},{price_order:12},{price_order:13},{price_order:0}])
+    assert.equal(check({price_order:11,...change},posted),undefined);
   for(const change of [{party_id:4},{kind:"purchase"},{sku_id:3},{trade_date:"2026-12-24"},{state:"draft"},{cost_type:"shipping"}])
     assert.equal(check(change),undefined);
   assert.equal(check({},{...row,id:"old"}),undefined);
