@@ -4753,6 +4753,19 @@ import {slipLineTable,slipQuantities,slipColumns,slipPrintTitle,slipWindowDetail
   assert.deepEqual(manualPrintRows([a,b],null),[]);
   assert.deepEqual(manualPrintRows([a,b,{...b,factor:-1}],a),[]);
   assert.deepEqual(manualPrintRows([last,first],last),[first,last]);
+  const bigHead={...first,serial:"9007199254740992",item_note:"내부1",memo:"표시1",gross:3260,tax:299};
+  const bigTail={...last,serial:"9007199254740993",item_note:"내부2",memo:"표시2",gross:6510,tax:588};
+  const newest=[bigTail,bigHead];
+  assert.deepEqual(manualPrintRows(newest,bigTail),[bigHead,bigTail]);
+  assert.deepEqual(voucherListRows(newest,true)[0].displayLines,[bigHead,bigTail]);
+  assert.deepEqual(copy(newest),[bigHead,bigTail]);
+  for(const partial of [{balju_order:"SO"},{booking_batch:"B"}]){
+    const mixed=[first,{...last,...partial}];
+    assert.equal(voucherListRows(mixed).length,2);
+    assert.deepEqual(manualPrintRows(mixed,first),[]);
+    assert.equal(copy(mixed),null);
+  }
+  console.log("PASS large voucher serials retain line identity and partial feed links cannot enter manual groups");
   for(const bad of [{voucher_ref:"V2"},{voucher_line:2},{voucher_count:3},{voucher_ref:null},{balju_order:"BM-1"}])
     assert.deepEqual(manualPrintRows([{...first,...bad},last],last),[]);
   assert.deepEqual(manualPrintRows([first,b],b),[]);

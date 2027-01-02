@@ -1078,6 +1078,13 @@ export function journalCounterpart(rows,line){
   if(!line?.id||![1,-1].includes(line.factor)||line.factor===1&&!line.reversed_on)return -1;
   return rows.findIndex(row=>rowContains(row,line.id,-line.factor));
 }
+export function compareEntrySerial(a,b){
+  const x=String(a.serial),y=String(b.serial);
+  if(!/^\d+$/.test(x)||!/^\d+$/.test(y))return 0;
+  const left=BigInt(x),right=BigInt(y);
+  return left<right?-1:left>right?1:0;
+}
+
 export function voucherListRows(source,ledger=false){
   const buckets=new Map(),byRow=new Map();
   for(const [index,r] of source.entries()){
@@ -1093,13 +1100,13 @@ export function voucherListRows(source,ledger=false){
     // The ledger is newest first. Never collapse across an intervening balance.
     if(lines.length<2||ledger&&last-first+1!==lines.length)continue;
     const recent=lines[0];
-    lines.sort((a,b)=>a.serial-b.serial);
+    lines.sort(compareEntrySerial);
     const head=lines[0],payment=!!head.settlement_group;
     if(head.id!==group||new Set(lines.map(e=>e.id)).size!==lines.length||
         lines.some(e=>e.effective_on!==head.effective_on||e.trade_date!==head.trade_date||
           e.kind!==head.kind||e.state!==head.state||e.party_id!==head.party_id||e.book_id!==head.book_id||
           Boolean(e.reversal_id)!==Boolean(head.reversal_id)||e.reversed_on!==head.reversed_on||
-          e.balju_link||e.balju_line||e.movement_id||e.receipt_group||e.bank_ref))continue;
+          e.booking_batch||e.balju_order||e.balju_link||e.balju_line||e.movement_id||e.receipt_group||e.bank_ref))continue;
     if(payment){
       if(!["receipt","payment"].includes(head.kind)||head.settlement_count!==lines.length||!head.book_id||
           lines.some(e=>e.settlement_group!==group||!e.target_id)||new Set(lines.map(e=>e.target_id)).size!==lines.length)continue;
@@ -4670,11 +4677,11 @@ export function settlementPrintRows(summary,current){
 export function manualPrintRows(source,current){
   if(!current?.manual_group||current.factor!==1||current.reversal_id||
       !["sale","purchase"].includes(current.kind))return [];
-  const rows=source.filter(e=>e.manual_group===current.manual_group).sort((a,b)=>a.serial-b.serial);
+  const rows=source.filter(e=>e.manual_group===current.manual_group).sort(compareEntrySerial);
   if(rows.length<2||rows[0].manual_count!==rows.length||rows[0].id!==current.manual_group||
       !rows.some(e=>e.id===current.id)||new Set(rows.map(e=>e.id)).size!==rows.length||
       rows.some(e=>e.kind!==current.kind||e.party_id!==current.party_id||e.trade_date!==current.trade_date||
-        e.state!=="posted"||e.factor!==1||e.reversal_id||!e.sku_id||e.movement_id||e.balju_link||e.balju_line||e.balju_order))return [];
+        e.state!=="posted"||e.factor!==1||e.reversal_id||!e.sku_id||e.movement_id||e.booking_batch||e.balju_link||e.balju_line||e.balju_order))return [];
   // A partial voucher must never fall back to a batch of unrelated manual lines.
   if(rows.some(e=>e.voucher_ref||e.voucher_line||e.voucher_count)||current.voucher_ref){
     if(rows.some(e=>e.voucher_count!==rows.length))return [];

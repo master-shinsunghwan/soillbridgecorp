@@ -7,7 +7,7 @@ import {normalizePriceRate,returnAllocations,returnProgress,slipSearch,currentPr
 import {columns,compare,renderComparison} from "./reconcile.js";
 import {batchLimitAlert,bindSearchInput,bindLookupSteps,journalRowStep,journalMenuKey,lookupOrder,bindLineVisibility,mirrorSlipDisplay,tradeTarget,returnSource,returnReferenceLookup,allocationLabel} from "./desktop.js";
 import {downloadStockSheet as downloadSheet,orderMatches,orderStatus,orderStateMarkup,orderReturnLimit,saleOrderRows,saleOrderSearchFields,movementMeasure} from "./stock.js";
-import {internalSearchValues,journalEntryIndex,activityDateIssue,ledgerReportIssue,showJournalRetry,tradeDirection,bindTradeNumbers,tradeNumber,tradeNumberKey,bindColumns,columnRow,matchesColumns,itemReport,journalPrint,manualPrintRows,statementVoucherRows,periodCashReport,findJournalDate,findLedgerRow,ledgerMatcher,searchMode,inOutStatus,bookLabel,categoryKind,categoryLabel,voucherCategories,voucherLabels,chooseCategories,reportCategoryFilter,slipLineTable,slipQuantities,bindSlipDisplay,markOutsideLine,appliedPrivateName,priorityText,proofText,internalMarks,slipMemoCell,showSlipMemo,voucherDetails,selectedReturn,voucherNumber,printedVoucherNumber,plannedTrade,voucherListRows,rowLines,matchingSlipLine,rowContains,listMemo} from "./desktop.js";
+import {internalSearchValues,journalEntryIndex,activityDateIssue,ledgerReportIssue,showJournalRetry,tradeDirection,bindTradeNumbers,tradeNumber,tradeNumberKey,bindColumns,columnRow,matchesColumns,itemReport,journalPrint,compareEntrySerial,manualPrintRows,statementVoucherRows,periodCashReport,findJournalDate,findLedgerRow,ledgerMatcher,searchMode,inOutStatus,bookLabel,categoryKind,categoryLabel,voucherCategories,voucherLabels,chooseCategories,reportCategoryFilter,slipLineTable,slipQuantities,bindSlipDisplay,markOutsideLine,appliedPrivateName,priorityText,proofText,internalMarks,slipMemoCell,showSlipMemo,voucherDetails,selectedReturn,voucherNumber,printedVoucherNumber,plannedTrade,voucherListRows,rowLines,matchingSlipLine,rowContains,listMemo} from "./desktop.js";
 import {activeClosingPeriods,validClosingPeriods,openClosing} from "./closing.js";
 import {statement,statementStatusLookup,statementRegister,journalStatementRows,journalStatements,journalArchive,showTradePeriod} from "./reports.js";
 import {profitReport} from "./profit.js";
@@ -4380,7 +4380,7 @@ export function quickHistoryRows(entries,actor,from,to,state){
     if(state&&state!==status)continue;
     rows.push({entry,status});
   }
-  return rows.sort((a,b)=>a.entry.trade_date.localeCompare(b.entry.trade_date)||a.entry.serial-b.entry.serial);
+  return rows.sort((a,b)=>a.entry.trade_date.localeCompare(b.entry.trade_date)||compareEntrySerial(a.entry,b.entry));
 }
 
 // The history lists stored rows by trade date, not separate ledger movements.
@@ -21532,15 +21532,15 @@ export function ledgerUI({refresh,api,navigate,openPickerItem,openParty,showJour
     if(!r?.manual_group)return [];
     return db.finance.entries.filter(e=>e.manual_group===r.manual_group&&
       e.kind===r.kind&&e.party_id===r.party_id&&e.trade_date===r.trade_date)
-      .sort((a,b)=>a.serial-b.serial);
+      .sort(compareEntrySerial);
   }
   function wholeGroup(group,state){
     return group.length>=2&&group[0].manual_count===group.length&&group.every(e=>
-      e.state===state&&!e.reversal_id&&!e.balju_link&&!e.balju_line&&!e.movement_id);
+      e.state===state&&!e.reversal_id&&!e.booking_batch&&!e.balju_order&&!e.balju_link&&!e.balju_line&&!e.movement_id);
   }
   function settlementRows(r){
     return r?.settlement_group?db.finance.entries.filter(e=>e.settlement_group===r.settlement_group)
-      .sort((a,b)=>a.serial-b.serial):[];
+      .sort(compareEntrySerial):[];
   }
   const settlementName=r=>["sale","receipt"].includes(r.kind)?"수금":"지급";
   function manualSiblings(group,catalog,changes,posted){
