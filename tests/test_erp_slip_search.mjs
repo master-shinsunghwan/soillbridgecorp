@@ -10129,7 +10129,7 @@ import {cashEntryReview} from "../static/erp/ledger.js";
   assert.equal(cashEntryReview(basis,"payment","B","1000").basis,null);
   console.log("PASS cash amount reminder tracks changes of direction and book until edited");
 }
-import {copiedStatementItem,oppositeTradeAmount,retainedPriceBasis,quantityUnitReminder,statementRoundingReview} from "../static/erp/ledger.js";
+import {copyMemoNotice,copiedStatementItem,oppositeTradeAmount,retainedPriceBasis,quantityUnitReminder,statementRoundingReview} from "../static/erp/ledger.js";
 {
   const rows=[{sku_id:"a",quantity:1,price:2961,tax:296},{sku_id:"b",quantity:2,price:500,tax:100},
     {sku_id:"c",quantity:3,price:1001,tax:300}];
@@ -10156,6 +10156,16 @@ import {copiedStatementItem,oppositeTradeAmount,retainedPriceBasis,quantityUnitR
   const source={sku_id:"A",quantity:2,price:500,tax:100,trade_date:"2026-12-24",
     memo:"이전 적요",manual_stock_id:"warehouse",private_basis:"old",item_note:"내부",balju_order:"order"};
   const item=copiedStatementItem(source,{name:"팬",unit:"개"},"scope");
+  const selected={...source,voucher_ref:"V1",slip_note:"검토자 전용"};
+  assert.match(copyMemoNotice(source),/원전표의 적요/);
+  assert.match(copyMemoNotice(selected),/선택한 품목의 적요/);
+  assert.match(copyMemoNotice(selected,true),/품목명으로/);
+  for(const fromStatement of [true,false]){
+    const notice=copyMemoNotice(selected,fromStatement);
+    assert.match(notice,/품목 비고와 전표 참고사항은 복사하지 않습니다/);
+    assert.doesNotMatch(notice,/검토자 전용|이전 적요|내부/);
+  }
+  console.log("PASS memo copy notice distinguishes vouchers and statements without exposing notes");
   assert.equal(item.memo,"팬");
   assert.equal(item.priceBasis.scope,"scope");
   assert.equal(manualTaxReminder(item),"");

@@ -18927,6 +18927,12 @@ export function statementRoundingReview(rows,exempt){
   return {lines,adjusted,blocked};
 }
 
+export function copyMemoNotice(row,statement=false){
+  if(statement)return "각 품목의 적요는 품목명으로 새로 채웁니다. 품목 비고와 전표 참고사항은 복사하지 않습니다.";
+  return (row.voucher_ref?"메모 중 선택한 품목의 적요만 이어받습니다.":"원전표의 적요를 이어받습니다.")+
+    " 품목 비고와 전표 참고사항은 복사하지 않습니다.";
+}
+
 export function copiedStatementItem(row,product,scope){
   const memo=product.name.slice(0,160),qty=String(row.quantity),price=String(row.price),tax=String(row.tax);
   return {sku:row.sku_id,memo,autoMemo:memo,qty,price,tax,
@@ -24503,6 +24509,7 @@ export function ledgerUI({refresh,api,navigate,openPickerItem,openParty,showJour
       note.textContent=statementCopy?
         "새 매출 입력입니다. 수량·단가와 새 전표번호를 확인하세요. 기존 결제·재고 처리·명세서 보관 이력은 복사되지 않습니다.":
         "새 번호로 초안을 만듭니다. 결제와 재고 처리는 이어받지 않습니다.";
+      if(statementCopy||copyReview&&!favorite)note.textContent+=" "+copyMemoNotice(r,!!statementCopy);
       if(favorite&&!needsBook&&scope&&scope!==r.party_id){
         const ledger=db.parties.find(p=>p.id===scope);
         if(ledger){
