@@ -3394,10 +3394,22 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
     redrawList(true);
     focusHit(out.querySelector("[data-hit][aria-selected=true]"));
   };
+  // An open partner summary selects summary-only printing. Keep that choice
+  // across sorting and count edits, even while a custom count is incomplete.
+  let printByBook=false;
   function redrawList(submit=false){
+    const books=productHistory&&modal.querySelector("[data-book-summary]");
+    if(books)printByBook=books.open;
     const entry=retainedEntry;
     const left=out.scrollLeft;
     const found=draw(submit);
+    if(printByBook){
+      const refreshed=modal.querySelector("[data-book-summary]");
+      if(refreshed){
+        refreshed.open=true;
+        printByBook=false;
+      }
+    }
     // An empty tab or unfinished limit has no selection to open. Remember the prior
     // line until the user edits a query, resets or chooses another row.
     if(!shown.length){
@@ -3484,6 +3496,7 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
   };
   form.onreset=()=>setTimeout(()=>{
     pickedProduct=null;
+    printByBook=false;
     followCutoff=true;
     resetSlipDisplayOrders(displayOrders,mode);
     limitMode();
