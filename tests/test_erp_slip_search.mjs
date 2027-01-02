@@ -1004,6 +1004,8 @@ import {baljuIdentityMatcher} from "../static/erp/desktop.js";
     "출고일2026-12-27","출고일20261227","회수일2026-12-28","회수일20261228"]);
   const matches=query=>saleLookupMatcher(query)({order,events},["입력","수주일20261226","2026-12-25"]);
   assert.ok(matches("수주일자 2026-12-25 예정일자:20261226 입력"));
+  assert.ok(matches("예약등록일:20261225 출고요망일：2026-12-26 입력"));
+  assert.ok(!matches("예약등록일:20261226"));
   assert.ok(matches("출고요망일20261226 출고일：20261227 회수일 20261228"));
   for(const q of ["수주일 20261226","수주일20261226","예정일자 2026-12-25","출고일 20261228","회수일 20261227","수주일20260229"])assert.ok(!matches(q));
   assert.ok(matches("입력 2026-12-25"));
@@ -1029,6 +1031,8 @@ import {baljuIdentityMatcher} from "../static/erp/desktop.js";
   const byQty=query=>saleLookupQuery(query).select(partial);
   assert.equal(byQty("주문수량:9 미출고:2 취소수량:2 출고수량:5 회수수량：1"),partial);
   assert.equal(byQty("취소수량:0"),null);
+  for(const bad of [{returned:6},{remaining:5},{quantity:null},{shipped:-1}])
+    assert.equal(saleLookupQuery("미출고:"+(bad.remaining??2)).select({...partial,order:{...partial.order,...bad}}),null);
   assert.equal(byQty("반품잔량:4 취소수량:2"),partial);
   assert.equal(byQty("반품잔량:5"),null);
   assert.equal(byQty("반품잔량：4 출고일20261228 PAN").events.length,1);

@@ -6,7 +6,7 @@ export {bookingAdjustment,ledgerVoucherCount,ledgerSearchStep,ledgerReferenceInd
 import {normalizePriceRate,returnAllocations,returnProgress,slipSearch,currentProductSpecs,journalAccount,baljuIdentityMatcher,bookSlotOptions,slipStockDetail} from "./desktop.js";
 import {columns,compare,renderComparison} from "./reconcile.js";
 import {batchLimitAlert,bindSearchInput,bindLookupSteps,journalRowStep,journalMenuKey,lookupOrder,bindLineVisibility,mirrorSlipDisplay,tradeTarget,returnSource,returnReferenceLookup,allocationLabel} from "./desktop.js";
-import {stockQuantities,stockBalanced as draftStockBalanced,downloadStockSheet as downloadSheet,orderMatches,orderStatus,orderStateMarkup,orderReturnLimit,saleOrderRows,saleOrderSearchFields,movementMeasure} from "./stock.js";
+import {stockQuantities,stockBalanced as draftStockBalanced,downloadStockSheet as downloadSheet,orderMatches,orderStatus,orderStateMarkup,orderReturnLimit,validReservationCounts,saleOrderRows,saleOrderSearchFields,movementMeasure} from "./stock.js";
 import {internalSearchValues,journalEntryIndex,activityDateIssue,ledgerReportIssue,showJournalRetry,tradeDirection,bindTradeNumbers,tradeNumber,tradeNumberKey,bindColumns,columnRow,matchesColumns,itemReport,journalPrint,compareEntrySerial,manualPrintRows,statementVoucherRows,periodCashReport,findJournalDate,findLedgerRow,ledgerMatcher,searchMode,inOutStatus,bookLabel,categoryKind,categoryLabel,voucherCategories,voucherLabels,chooseCategories,reportCategoryFilter,slipLineTable,slipQuantities,bindSlipDisplay,markOutsideLine,appliedPrivateName,priorityText,proofText,internalMarks,slipMemoCell,showSlipMemo,voucherDetails,selectedReturn,voucherNumber,printedVoucherNumber,plannedTrade,voucherListRows,rowLines,matchingSlipLine,rowContains,listMemo} from "./desktop.js";
 import {activeClosingPeriods,validClosingPeriods,openClosing} from "./closing.js";
 import {statement,statementStatusLookup,statementRegister,statementReturnBlock,journalStatementRows,journalStatements,journalArchive,showTradePeriod} from "./reports.js";
@@ -14712,9 +14712,7 @@ function saleOrderDay(order){
 // The shipment balance is independent of both warehouse availability and
 // the quantity of earlier recoveries still awaiting a ledger entry.
 export function saleReturnableUnits({order,composition}){
-  const {quantity,shipped,returned,remaining}=order;
-  if(composition===null||![quantity,shipped,returned,remaining].every(n=>Number.isSafeInteger(n)&&n>=0)||
-    quantity===0||shipped+remaining>quantity||returned>shipped)return null;
+  if(composition===null||!validReservationCounts(order))return null;
   return orderReturnLimit(order);
 }
 
@@ -14897,9 +14895,9 @@ export function saleLookupMatcher(query){
 export function saleLookupQuery(query){
   const movements=new Set();
   const required=[];
-  const free=query.replace(/(^|\s)(수주일자?|예정일자|출고요망일|요망일|출고일|회수일)\s*[:：]?\s*(\d{4}-\d{2}-\d{2}|\d{8})(?=\s|$)/g,
+  const free=query.replace(/(^|\s)(예약등록일|수주일자?|예정일자|출고요망일|요망일|출고일|회수일)\s*[:：]?\s*(\d{4}-\d{2}-\d{2}|\d{8})(?=\s|$)/g,
     (_,space,label,date)=>{
-      const field=label==="수주일자"?"수주일":label==="예정일자"||label==="출고요망일"?"요망일":label;
+      const field=label==="예약등록일"||label==="수주일자"?"수주일":label==="예정일자"||label==="출고요망일"?"요망일":label;
       required.push(field+date);
       if(field==="출고일"||field==="회수일")movements.add(field+date.replaceAll("-",""));
       return space;
@@ -14912,6 +14910,7 @@ export function saleLookupQuery(query){
     }));
   function select(row,fields=row.search){
     if(amounts.length){
+      if(!validReservationCounts(row.order))return null;
       const {quantity,shipped,remaining,returned}=row.order;
       const units={주문수량:quantity,출고수량:shipped,미출고:remaining,취소수량:quantity-shipped-remaining,회수수량:returned,반품잔량:saleReturnableUnits(row)};
       if(!amounts.every(([key,value])=>Number.isSafeInteger(value)&&units[key]===value))return null;
@@ -15390,7 +15389,7 @@ function saleOrderLookup(db,api,context,snapshot,onRefresh,openShipment){
     "한 품목 거래 입력에서는 조회만 가능합니다. 출고를 연결하려면 수불부의 종합거래 또는 거래처원장에서 새 매출을 여세요.":editable()?
     "미배정 출고 한 건을 선택해 매출을 작성합니다. 세트·발주모아 연동 주문과 회수된 주문은 조회만 가능합니다.":
     "작성 중인 내용을 유지합니다. 출고 연결은 새 매출에서 거래처를 선택한 직후, 품목과 금액을 입력하기 전에 가능합니다.";
-  get("[data-tip]").textContent+=" 주문행 전체 기준 검색 예시　주문수량:10 미출고:2 취소수량:1 출고수량:7 회수수량:2 반품잔량:5 (출고−회수)";
+  get("[data-tip]").textContent+=" 수주일은 ERP 예약 등록일입니다. 예약등록일:20261225 출고요망일:20261226 · 주문행 전체 기준 검색 예시　주문수량:10 미출고:2 취소수량:1 출고수량:7 회수수량:2 반품잔량:5 (출고−회수)";
   function pending(value){
     busy=value;
     reload.disabled=value;

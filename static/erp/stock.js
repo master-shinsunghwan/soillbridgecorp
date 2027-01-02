@@ -739,8 +739,7 @@ export function orderRowSearch(query,parties=[],names=new Map()){
       주문분류:names.get(row.order_category),거래처코드:partyCodes.get(row.party_id),품목코드:stock?.code,세트코드:parent?.code,
       주문번호:row.balju_order,주문행:row.component_line||row.line_ref,예약행:row.line_ref,창고:stock?.warehouse};
     const {quantity,shipped,remaining,returned}=row;
-    if([quantity,shipped,remaining,returned].every(n=>Number.isSafeInteger(n)&&n>=0)
-      &&quantity>0&&shipped+remaining<=quantity&&returned<=shipped){
+    if(validReservationCounts(row)){
       Object.assign(values,{주문수량:String(quantity),출고수량:String(shipped),미출고:String(remaining),
         취소수량:String(quantity-shipped-remaining),회수수량:String(returned),반품잔량:String(shipped-returned)});
     }
@@ -770,6 +769,10 @@ export function reviewedOrderReturn(rows,{order,stock},source){
     .some(key=>row[key]!==source[key]))return null;
   return Number.isSafeInteger(row.shipped)&&
     Number.isSafeInteger(row.returned)&&row.returned>=0&&row.shipped>=row.returned?row:null;
+}
+export function validReservationCounts({quantity,shipped,remaining,returned}){
+  return [quantity,shipped,remaining,returned].every(n=>Number.isSafeInteger(n)&&n>=0)
+    &&quantity>0&&shipped+remaining<=quantity&&returned<=shipped;
 }
 export function orderReturnLimit(row){
   return Math.max(0,row.shipped-row.returned);
