@@ -8284,9 +8284,28 @@ function draftCopyError(opening,fresh,data,cash){
   return "";
 }
 
+// Keep the reference chosen by the user. A different, newer trade is unrelated.
+export function recentReturnChanges(lines,entries,before,after){
+  const changes=[];
+  for(const [index,line] of lines.entries()){
+    const {recentQtyId,recentPriceId}=line;
+    for(const id of new Set([recentQtyId,recentPriceId])){
+      if(!id)continue;
+      const source=uniqueRecord(entries,id);
+      if(!source)continue; // draftTermsError already rejects missing or ambiguous originals.
+      const prior=before(source),now=after(source);
+      if(prior===now)continue;
+      const field=id===recentQtyId?(id===recentPriceId?"수량·단가":"수량"):"단가";
+      changes.push((index+1)+"번째 품목 · "+field+" · "+recentVoucherLabel(source)+" · "+
+        (now||"진행 중인 반품 없음"));
+    }
+  }
+  return changes;
+}
+
 // Recheck the displayed product and private terms at save as well as at
 // insertion. Never send picker metadata or the comparison price to the API.
-export function prepareDraftTermsCheck(opening,data,active,{lines=[],current=0,stock=opening,copyMove,totalDeal=false}={}){
+export function prepareDraftTermsCheck(opening,data,active,{lines=[],current=0,stock=opening,copyMove,totalDeal=false,checkReturns}={}){
   if(data.op!=="draft"||data.replacesQuick)return;
   const origin=data.copyOrigin||data.favoriteOrigin;
   const copying=origin||data.statementSources;
@@ -8327,8 +8346,12 @@ export function prepareDraftTermsCheck(opening,data,active,{lines=[],current=0,s
       if(problem||!product)return problem;
     }
     const issue=draftTermsError(opening,fresh,data,reviewed,bulk);
-    if(issue||!warehouses)return issue;
-    return draftStockError(stock,fresh,data.party,data.kind,warehouses);
+    if(issue)return issue;
+    if(warehouses){
+      const stockIssue=draftStockError(stock,fresh,data.party,data.kind,warehouses);
+      if(stockIssue)return stockIssue;
+    }
+    return checkReturns?.(reviewed,fresh)||"";
   };
 }
 
@@ -19958,7 +19981,8 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,{i
     const index=raw.findIndex(needsQuantityTax);
     return index<0?null:{index,field:"tax",message:(index+1)+"번째 품목 · "+staleMessage(raw[index])+"을 확인하세요."};
   };
-  const draftTermsCheck=(data,stock,totalDeal)=>prepareDraftTermsCheck(opening,data,terms.current,{lines,current,stock,totalDeal});
+  const draftTermsCheck=(data,stock,totalDeal,checkReturns)=>
+    prepareDraftTermsCheck(opening,data,terms.current,{lines,current,stock,totalDeal,checkReturns});
   return {update,review,collect,draftTermsCheck,edit,replaceStock,showChecks,canLeaveManualLine,appendFromShortcut,currentIndex:()=>current,dueRows,reviewRows,dueIssue,deferTaxReview,lookupContext};
 }
 
@@ -25231,8 +25255,19 @@ export function ledgerUI({refresh,api,navigate,openPickerItem,openParty,showJour
       multiCopy?statementCopy.slice(1):[],refreshInput,verifyPrice,verifyTax,finishAmount,open=>prepareQuantityPreview(open));
     if(batch||singleReview||copying){
       // Single copies, including cash and charges, have no multi-line editor.
-      checkDraftTerms=data=>batch?batch.draftTermsCheck(data,stockData,totalDeal):
-        prepareDraftTermsCheck(copySnapshot||historyDb,data,terms.current,{stock:stockData,copyMove});
+      const checkReturns=(reviewed,fresh)=>{
+        if(!reviewed.some(r=>r.recentQtyId||r.recentPriceId))return "";
+        const changes=recentReturnChanges(reviewed,historyDb.finance.entries,priceContext,
+          source=>latestReturns(fresh).priceRoom(source));
+        if(!changes.length)return "";
+        const issue=tradeRefreshError(db,fresh,form.elements.party.value,form.elements.kind.value,reviewed);
+        if(issue)return issue;
+        replaceLinkSnapshot(fresh);
+        refreshInput();
+        return "이전 거래의 반품 내역이 변경되었습니다. 입력값을 확인한 후 다시 저장하세요. "+changes.join(" / ");
+      };
+      checkDraftTerms=data=>batch?batch.draftTermsCheck(data,stockData,totalDeal,checkReturns):
+        prepareDraftTermsCheck(copySnapshot||historyDb,data,terms.current,{stock:stockData,copyMove,checkReturns});
     }
     if(batch||singleReview){
       checkTotal=bindTotalCheck(form,batch,focusSlipField,taxFreeItems,terms);

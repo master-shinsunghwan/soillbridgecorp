@@ -5782,7 +5782,7 @@ import {returnBalanceText,returnRemainderText,originalReturns,originalReturnHist
   assert.equal(returnBalanceText(original,{...used,quantity:5}), "");
 }
 
-import {historyLineContext,historyCopySource,quickVersionComparison,quickPriceReview,quickPriceChanged} from "../static/erp/ledger.js";
+import {historyLineContext,historyCopySource,quickVersionComparison,quickPriceReview,quickPriceChanged,recentReturnChanges} from "../static/erp/ledger.js";
 {
   const row={serial:12,date:"2026-02-12",status:"수정 대체",current:true,gross:"3260",qty:"1",price:"2961",tax:"299"};
   const next={...row,serial:13,current:false,date:"2026-02-11",status:"초안",gross:"3300",price:"3000",tax:"300"};
@@ -13117,6 +13117,20 @@ import {filterRecentPrices,recentVoucherLabel,recentSupplyPreview,recentBookKey,
     assert.match(verify(mixed,[second],manual),/취소/);
     assert.match(verify(mixed,[original],manual),/취소/);
     assert.equal(verify(mixed,[],{...line,qty:"9",price:"500"}),"");
+    const picked=batchDraftLine(draft,manual,mixed);
+    const both=batchDraftLine(draft,line,pair);
+    const plain=batchDraftLine(draft,{...line,qty:"9",price:"500"},mixed);
+    const changed=rows=>recentReturnChanges(rows,history.finance.entries,()=>"",r=>"반품 "+r.id);
+    const notices=changed([plain,picked]);
+    assert.equal(notices.length,2);
+    assert.ok(notices[0].startsWith("2번째 품목 · 수량 · ")&&notices[0].endsWith("반품 "+original.id));
+    assert.ok(notices[1].startsWith("2번째 품목 · 단가 · ")&&notices[1].endsWith("반품 "+second.id));
+    assert.deepEqual(changed([plain]),[]);
+    assert.equal(changed([both]).length,1);
+    assert.match(changed([both,picked])[0],/1번째 품목 · 수량·단가/);
+    assert.deepEqual(recentReturnChanges([picked],history.finance.entries,()=>"same",()=>"same"),[]);
+    assert.match(draftTermsError(history,history,{...draft,date:"2020-01-01"},[both]),/거래일/);
+    console.log("PASS changed returns follow retained price and quantity sources after line edits");
     assert.match(verify({...pair,qty:"6"},[original],{...line,qty:"6"}),/수량·단가/);
     console.log("PASS manual drafts verify both retained historical receipts without requiring the latest price");
     const single={...line,op:"draft",request:"req-1",qty:7,price:1500,tax:1050,manualStock:"main"};
@@ -13132,6 +13146,10 @@ import {filterRecentPrices,recentVoucherLabel,recentSupplyPreview,recentBookKey,
     assert.equal(prepareDraftTermsCheck(history,{...single,manualStock:""},pair)(history),"");
     assert.match(verifyStock(snapshot(saved)),/취소/);
     assert.equal(verifyStock(snapshot(saved),single.request),"");
+    const guard=prepareDraftTermsCheck(history,{...single,manualStock:""},pair,{checkReturns:()=>"반품 변경"});
+    assert.equal(guard(history),"반품 변경");
+    assert.equal(guard(snapshot({...saved,manual_stock_id:null}),single.request),"");
+    assert.match(guard(snapshot()),/취소/);
     assert.match(verifyStock(snapshot({...saved,manual_stock_id:"other"}),single.request),/취소/);
     assert.match(verifyStock(snapshot(saved,saved),single.request),/전표 식별자/);
     assert.match(verifyStock(snapshot({...saved,id:"other"}),"other"),/취소/);
