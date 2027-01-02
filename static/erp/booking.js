@@ -221,6 +221,9 @@ function dailyReview(db,rows,groups,host,chosen,canWrite,update,scope){
       approve.type="checkbox";
       approve.hidden=!canWrite;
     }
+    const inputs=[choice,fee,...card.lines.flatMap(line=>[line.qty,line.buy,line.sell])];
+    const initial=inputs.map(input=>input.value);
+    card.changed=()=>card.approve?.checked||inputs.some((input,i)=>input.value!==initial[i]);
     card.result=cell(box,"div","");
     box.oninput=e=>{
       if(card.approve&&e.target!==card.approve)card.approve.checked=false;
@@ -237,6 +240,10 @@ function dailyReview(db,rows,groups,host,chosen,canWrite,update,scope){
     }
     recalc();
   }
+  scope.unsaved=apply=>{
+    const submitted=apply?new Set(edits.map(edit=>edit[0])):null;
+    return cards.filter(card=>!submitted?.has(card.g.lines[0])&&card.changed?.()).length;
+  };
   date.onchange=party.onchange=filter;
   filter();
   return edits;
@@ -324,12 +331,20 @@ export function bookingReview(db,files,refresh,showDrafts,daily=false){
     }
   }
   function reset(){
+    scope.unsaved=null;
     rows=[];saved=version="";edits=[];dispatch.replaceChildren();
     filter.value=kind.value=query.value="";
     message("");paint();
   }
+  function mayDiscard(apply=false){
+    const count=scope.unsaved?.(apply);
+    if(!count)return true;
+    const subject=apply?"저장 대상에서 제외된 주문 ":"주문 ";
+    return confirm(subject+count+"건의 수정값이나 합포 확인이 사라집니다. 계속할까요?");
+  }
   async function review(apply=false){
     if(busy)return;
+    if(apply&&!mayDiscard(true))return;
     if(!apply)reset();
     busy=true;
     dialog.querySelectorAll("button,input,select").forEach(el=>el.disabled=true);
@@ -387,18 +402,25 @@ export function bookingReview(db,files,refresh,showDrafts,daily=false){
   source.value="warehouse";
   day.checked=false;
   $("batchDateOption").hidden=false;
+  let previousSource=source.value;
   source.onchange=()=>{
+    if(!mayDiscard()){source.value=previousSource;return;}
+    previousSource=source.value;
     day.checked=false;
     $("batchDateOption").hidden=source.value==="direct";
     review();
   };
-  day.onchange=$("batchReview").onclick=()=>review();
+  day.onchange=()=>{
+    if(!mayDiscard()){day.checked=!day.checked;return;}
+    review();
+  };
+  $("batchReview").onclick=()=>{if(mayDiscard())review();};
   save.onclick=()=>{
     if(saved){dialog.close();showDrafts(saved);}
     else if(canWrite&&chosen.size)review(true);
   };
-  $("batchClose").onclick=()=>dialog.close();
-  dialog.oncancel=e=>{if(busy)e.preventDefault();};
+  $("batchClose").onclick=()=>{if(!busy&&mayDiscard())dialog.close();};
+  dialog.oncancel=e=>{if(busy||!mayDiscard())e.preventDefault();};
   dialog.onclose=()=>{
     files=[];reset();dispatch.remove();
     toolbar.hidden=out.hidden=false;
