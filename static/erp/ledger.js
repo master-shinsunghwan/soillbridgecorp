@@ -14815,8 +14815,18 @@ export function saleLookupQuery(query){
       if(field==="출고일"||field==="회수일")movements.add(field+date.replaceAll("-",""));
       return space;
     });
-  const match=ledgerMatcher(free);
+  const amounts=[];
+  const match=ledgerMatcher(free.replace(/(^|\s)(주문수량|출고수량|미출고|취소수량|회수수량)\s*[:：]\s*(\d+|\d{1,3}(?:,\d{3})+)(?=\s|$)/g,
+    (_,space,key,value)=>{
+      amounts.push([key,Number(value.replaceAll(",",""))]);
+      return space;
+    }));
   function select(row,fields=row.search){
+    if(amounts.length){
+      const {quantity,shipped,remaining,returned}=row.order;
+      const units={주문수량:quantity,출고수량:shipped,미출고:remaining,취소수량:quantity-shipped-remaining,회수수량:returned};
+      if(!amounts.every(([key,value])=>Number.isSafeInteger(value)&&units[key]===value))return null;
+    }
     if(!movements.size&&!match(fields))return null;
     if(!required.length)return row;
     const dates=saleLookupDates(row);
@@ -15285,6 +15295,7 @@ function saleOrderLookup(db,api,context,snapshot,onRefresh,openShipment){
     "한 품목 거래 입력에서는 조회만 가능합니다. 출고를 연결하려면 수불부의 종합거래 또는 거래처원장에서 새 매출을 여세요.":editable()?
     "미배정 출고 한 건을 선택해 매출을 작성합니다. 세트·발주모아 연동 주문과 회수된 주문은 조회만 가능합니다.":
     "작성 중인 내용을 유지합니다. 출고 연결은 새 매출에서 거래처를 선택한 직후, 품목과 금액을 입력하기 전에 가능합니다.";
+  get("[data-tip]").textContent+=" 주문행 전체 기준 검색 예시　주문수량:10 미출고:2 취소수량:1 출고수량:7 회수수량:0";
   function pending(value){
     busy=value;
     reload.disabled=value;
