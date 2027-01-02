@@ -5343,6 +5343,19 @@ import {matchingTradeSource,matchingTradeSources,purchaseLineReview,saleLineRevi
     "일련번호:123 일련번호:124","주문번호:so-01","주문행:ROW-020"])assert.equal(find(query),false);
   assert.equal(find("일련번호:123",{...entry,serial:null}),false);
   console.log("PASS purchase search intersects the ERP serial and quoted voucher with exact source order and line");
+  const buy={...entry,kind:"purchase",state:"posted",id:"p",sku_id:"s",quantity:10,price:2500};
+  const credits=[{state:"posted",quantity:2},{state:"draft",quantity:1}];
+  const lookupQty=(query,patch={},rows=credits)=>purchaseLinkMatcher(query)({...buy,...patch},["원본"],rows);
+  assert.ok(lookupQty("주문행:ROW-02 수량:10 단가:2,500 반출확정:2 반출초안:1 반출가능:7"));
+  assert.ok(lookupQty("반출가능:10",{},[]));
+  assert.ok(lookupQty("반출가능:0",{},[{state:"posted",quantity:10}]));
+  assert.ok(!lookupQty("반출가능:8"));
+  assert.ok(!lookupQty("반출가능:0",{},[{state:"posted",quantity:11}]));
+  for(const patch of [{state:"draft"},{reversal_id:"r"},{movement_id:"move"},{sku_id:null}]){
+    assert.ok(!lookupQty("반출가능:7",patch));
+    assert.ok(lookupQty("수량:10 단가:2500",patch));
+  }
+  console.log("PASS linked purchase searches use ledger return room including pending returns");
   const printable=[
     {entry:{reference:"<BUY>",trade_date:"2026-12-01",serial:9,balju_order:"SO&01",balju_line:"R-2",quantity:3,price:2961,tax:897,gross:9780,memo:"내부메모"},state:"확정",productLabel:"팬 <20>"},
     {entry:{reference:"B",trade_date:"2026-12-02",serial:11,balju_order:"SO2",balju_line:"R-3",quantity:1,price:2961,tax:296,gross:3257},state:"취소",productLabel:"뚜껑"}

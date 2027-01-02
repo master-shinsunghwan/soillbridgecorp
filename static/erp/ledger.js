@@ -13870,8 +13870,16 @@ function purchaseSerial(entry){
 
 const purchaseSerialText=e=>"일련번호 "+(purchaseSerial(e)??"미확인");
 export function purchaseLinkMatcher(query){
-  const match=originalLookup(query,/^(일련번호)[:：](\d+)$/,({entry})=>({일련번호:purchaseSerial(entry)}));
-  return (entry,search)=>match({entry,search});
+  const match=originalLookup(query,/^(일련번호|수량|단가|반출확정|반출초안|반출가능)[:：](\d+|\d{1,3}(?:,\d{3})+)$/,row=>{
+    const {entry,returns}=row;
+    if(!row.values){
+      const room=Array.isArray(returns)&&linkedReturnEligible(entry)?linkedReturnCounts(entry,returns):null;
+      row.values={일련번호:purchaseSerial(entry),수량:entry.quantity,단가:entry.price,
+        반출확정:room?.posted,반출초안:room?.draft,반출가능:room?.left};
+    }
+    return row.values;
+  });
+  return (entry,search,returns)=>match({entry,search,returns});
 }
 
 const purchaseSortFields=[
@@ -13907,26 +13915,35 @@ export function linkedLedgerReturns(entries){
   const records=originalReturns(new Map(entries.map(e=>[e.id,e])));
   return source=>linkedReturnRows(records,source);
 }
+function linkedReturnEligible(source){
+  return source?.id&&source.state==="posted"&&!source.reversal_id&&!source.movement_id&&
+    source.balju_order&&source.balju_line&&source.sku_id;
+}
 
 function linkedReturnRows(records,source){
-  if(!source?.id||source.state!=="posted"||source.reversal_id||source.movement_id||
-     !source.balju_order||!source.balju_line||!source.sku_id)return [];
+  if(!linkedReturnEligible(source))return [];
   return (records.get(source.id)||[]).flatMap(({row})=>
     !row.reversal_id&&!row.movement_id?[row]:[]);
 }
 
-export function linkedReturnRoom(source,returns){
-  if(!returns.length)return "";
+function linkedReturnCounts(source,returns){
   let posted=0,draft=0;
-  const invalid="반품 수량 확인 필요";
-  if(!Number.isSafeInteger(source.quantity)||source.quantity<=0)return invalid;
+  if(!Number.isSafeInteger(source.quantity)||source.quantity<=0)return null;
   for(const row of returns){
-    if(!Number.isSafeInteger(row.quantity)||row.quantity<=0)return invalid;
+    if(!Number.isSafeInteger(row.quantity)||row.quantity<=0)return null;
     if(row.state==="posted")posted+=row.quantity;
-    else draft+=row.quantity;
+    else if(row.state==="draft")draft+=row.quantity;
+    else return null;
   }
   const left=source.quantity-posted-draft;
-  if(left<0)return invalid;
+  return left<0?null:{posted,draft,left};
+}
+
+export function linkedReturnRoom(source,returns){
+  if(!returns.length)return "";
+  const counts=linkedReturnCounts(source,returns);
+  if(!counts)return "반품 수량 확인 필요";
+  const {posted,draft,left}=counts;
   const kind=source.kind==="sale"?"반입":"반출";
   return "원전표 "+money(source.quantity)+" − "+kind+" 확정 "+money(posted)+
     (draft?" − 초안 "+money(draft):"")+" = 장부상 "+kind+" 가능 "+money(left);
@@ -14345,7 +14362,7 @@ function purchaseLinks(db,api,fields,snapshot,onRefresh){
   modal.setAttribute("aria-label","발주모아 매입 연결 내역");
   modal.innerHTML=`<h2>발주모아 매입 연결 내역</h2>
     <p>${esc(partyLabel(party))} · 입력 중인 거래일 ${esc(day||"미입력")}</p>
-    <div class="pickerFields"><label>주문번호 · 주문행 · 전표 · 전표일 · 품목 · 단위 · 적요<input type="search" autofocus placeholder="일련번호:123" title="정확히 찾기 예시 일련번호:123 전표번호:BUY-1 주문번호:SO-01 주문행:ROW-2"></label>
+    <div class="pickerFields"><label>주문번호 · 주문행 · 전표 · 전표일 · 품목 · 단위 · 적요<input type="search" autofocus placeholder="일련번호:123 · 단가:2500 · 반출가능:7" title="장부 기준 검색 예시 수량:10 단가:2500 반출확정:2 반출초안:1 반출가능:7 일련번호:123 전표번호:BUY-1 주문번호:SO-01 주문행:ROW-2"></label>
       <label>조회 조건<select><option value="">전체</option>
         ${skuId?'<option value="sku">동일 품목</option>':""}
         ${skuId&&day?'<option value="duplicate">중복 저장 차단 대상</option>':""}
@@ -14449,7 +14466,7 @@ function purchaseLinks(db,api,fields,snapshot,onRefresh){
     const amount=value?Number(value.replaceAll(",","")):null;
     const found=records.filter(({entry,state,text,review,duplicate,timing,returns})=>
       period.includes(entry.trade_date)&&(!author.value||purchaseAuthorKey(entry.author)===author.value)&&
-      (amount===null||entry.gross===amount)&&identity(entry)&&matches(entry,text)&&(!scope.value||
+      (amount===null||entry.gross===amount)&&identity(entry)&&matches(entry,text,returns)&&(!scope.value||
       scope.value==="duplicate"&&duplicate||scope.value==="returned"&&returns.length||
       scope.value==="compare"&&review||scope.value==="difference"&&review&&!review.same||
       scope.value===state||scope.value==="sku"&&entry.sku_id===skuId||
