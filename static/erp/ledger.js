@@ -24492,7 +24492,7 @@ export function ledgerUI({refresh,api,navigate,openPickerItem,openParty,showJour
       const product=sourceLine&&db.finance.products.find(p=>p.id===sourceLine.sku_id);
       const progress=sourceLine&&copySnapshot&&!statementCopy&&returnProgress(sourceLine,
         returnAllocations(copySnapshot.finance.entries).get(sourceLine.id),product?.unit);
-      copyHeading=multiCopy?"전표 복사 · "+r.voucher_ref+" · "+statementCopy.length+"개 품목":
+      copyHeading=multiCopy?"전표 복사 · "+r.voucher_ref+" · 원본 "+statementCopy.length+"개 품목":
         !favorite&&sourceLine?.voucher_ref?"선택 품목 복사 · "+recentVoucherLabel(sourceLine):
         (favorite?"빠른전표입력 · ":"전표 복사 · ")+r.reference;
       $("moneyTitle").textContent=copyHeading;
