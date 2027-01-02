@@ -21819,7 +21819,7 @@ export function ledgerUI({refresh,api,navigate,openPickerItem,openParty,showJour
       return ["복사 단가 비교","선택 행 반영","공급가 계산","원금액 계산",creditLabel+" 처리","현재 미결","미처리","이 초안 확정 시"].includes(title)?
         highlightWon(esc(value)):esc(value);
     }
-    out.innerHTML=`<table class="lineItems">${slipLineTable(r,product,voucher,catalog,{cashBook:isCash(),detailDb:voucher?db:null,charge:reviewCharge?"원전표 확인 필요":charge})}</table>
+    out.innerHTML=`<table class="lineItems">${slipLineTable(r,product,voucher,catalog,{cashBook:isCash(),detailDb:voucher?db:null,returns:returned,charge:reviewCharge?"원전표 확인 필요":charge})}</table>
       <div class="summary"><strong>${esc(r.voucher_ref||r.reference)}　${tradeLabel(r.kind,ledgerCaption(r,entries))}　${view.drafts?"초안":r.reversal_id?"취소 이력":"확정"}</strong>
       <span data-slip-display></span>
       <b data-amount="${amountTone(total)}">${voucher?"전표 합계 ":settlement.length?"결제 합계 ":""}${money(total)}원</b></div>
