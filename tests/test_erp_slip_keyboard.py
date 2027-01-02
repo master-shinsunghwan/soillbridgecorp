@@ -616,12 +616,19 @@ class SlipKeyboardTests(unittest.TestCase):
                       const preview=structuredClone(dispatch),items=structuredClone(rows);
                       if(window.priceConflict){
                         preview[0].issues=["기존 전표 또는 원본 대조 필요"];
+                        Object.assign(preview[1],{own:true,saleOnly:true,issues:["기존 전표 또는 원본 대조 필요"]});
+                        Object.assign(items[4],{name:"",reasons:["거래처 미등록 또는 동명"]});
+                        items[5].reasons=["초안"];
                         items[2].reasons=["기존 단가와 차이"];
                         items[2].amount=1100;
                         items[2].linkedReview={state:"draft",reference:"BM-P-A1",qty:3,amount:9771};
                         items[2].priorAmount=9771;
                         items[3].priorAmount=10000;
                         items[3].reasons=["기존 단가와 차이"];
+                        for(const idx of [1,3]){
+                          items[idx].linkedReview={state:"draft",reference:"BM-S-"+idx,qty:1,amount:1100,
+                            delivery:{own:true,combined:true,fee:4000}};
+                        }
                       }
                       if(window.checkRates){
                         Object.assign(preview[0],{fee:null,lineFees:[3257,3800]});
@@ -659,6 +666,11 @@ class SlipKeyboardTests(unittest.TestCase):
                 page.locator("#batchReview").click()
                 expect(first).to_contain_text("PAN · 팬 · A1")
                 expect(first).to_contain_text("매입 초안 BM-P-A1",timeout=1200)
+                expect(first).to_contain_text("매출 전표 검토 당시 · 소일브릿지 단독 · 합포 확인 · 주문 택배비 4,000원",timeout=1200)
+                self.assertEqual(first.inner_text().count("주문 택배비 4,000원"),1)
+                exclusive=page.locator(".dispatchOrder").filter(has_text="매출 P2 · B")
+                expect(exclusive).to_contain_text("매출 전용")
+                expect(exclusive).not_to_contain_text("거래처 미등록 또는 동명")
                 expect(first).to_contain_text("원본 1개 · 1,100원 → 검토 3개 · 9,771원")
                 expect(first).to_contain_text("매입 직전 3,257원 · 2026-12-31 · -2,157원")
                 expect(first).to_contain_text("매출 직전 10,000원 ÷ 3개")

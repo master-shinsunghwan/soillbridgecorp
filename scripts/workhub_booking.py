@@ -57,6 +57,11 @@ def review(db, data, source, use_movement_day, lock):
         FROM erp.fulfilment f WHERE f.operation='ship' AND f.line_ref=ANY(%s)""", (uids,)), "line_ref")
     existing = {(r["kind"],r["balju_line"]): r for r in db.execute("""
         SELECT a.kind,a.balju_line,a.balju_order,a.party_id,a.sku_id,a.state,a.reference,
+               (SELECT jsonb_build_object('own', saved.payload->'exclusiveDelivery',
+                                          'fee', saved.payload->'reviewedFreight',
+                                          'combined', saved.payload->'combinedApproved')
+                FROM erp.action saved WHERE saved.id=a.id AND saved.payload ? 'bookingBatch'
+                  AND saved.payload ? 'reviewedFreight') AS delivery,
                sum(e.quantity) AS qty,
                sum(CASE WHEN e.balju_line IS NOT NULL AND origin.payload ? 'baljuLine'
                         THEN (origin.payload->>'baljuAmount')::bigint ELSE e.gross END) AS amount
@@ -137,6 +142,10 @@ def review(db, data, source, use_movement_day, lock):
                     # This comparison uses the reviewed gross before ERP tax rounding.
                     row["linkedReview"] = dict(reference=old["reference"], state=old["state"],
                                                qty=int(old["qty"]), amount=int(old["amount"]))
+                    delivery = old["delivery"]
+                    if (delivery and type(delivery["fee"]) is int and 0 <= delivery["fee"] <= MAX_AMOUNT
+                            and type(delivery["own"]) is bool and type(delivery["combined"]) is bool):
+                        row["linkedReview"]["delivery"] = delivery
                 if same_item and (old["qty"],old["amount"]) == (row["qty"],row["amount"]):
                     row.update(state="existing",reference=old["reference"])
                     reasons.append("초안" if old["state"]=="draft" else "확정")

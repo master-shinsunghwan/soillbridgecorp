@@ -55,6 +55,19 @@ export function dispatchPostingDates(buy,sell,saleOnly){
   return buy.date&&buy.date===sell.date?"매입·매출 "+buy.date:"매입 "+(buy.date||"미확인")+" · "+sale;
 }
 
+// A parcel charge is repeated on the linked product lines. Never sum those copies.
+export function dispatchDeliveryHistory(sales){
+  const snapshots=sales.map(row=>row.linkedReview?.delivery);
+  const first=snapshots.find(Boolean);
+  if(!first)return "";
+  const prefix="매출 전표 검토 당시 · ";
+  if(!Number.isSafeInteger(first.fee)||first.fee<0||typeof first.own!=="boolean"||
+      typeof first.combined!=="boolean"||snapshots.some(d=>!d||d.fee!==first.fee||
+        d.own!==first.own||d.combined!==first.combined))return prefix+"배송 기준과 택배비 주문행별 확인 필요";
+  return prefix+(first.own?"소일브릿지 단독":"매입처 청구")+
+    (first.combined?" · 합포 확인":"")+" · 주문 택배비 "+won(first.fee);
+}
+
 // Rechecking the same files retains the filters but discards edits and
 // confirmations of combined parcels. A new dialog gets a new scope.
 function dailyReview(db,rows,groups,host,chosen,canWrite,update,scope){
@@ -171,12 +184,16 @@ function dailyReview(db,rows,groups,host,chosen,canWrite,update,scope){
     include.hidden=!canWrite||!!g.issues.length;
     include.setAttribute("aria-label",s.order+" 검토 대상");
     cell(head,"b","매출 "+(s.name||"미확인")+" · "+s.order);
-    cell(head,"small",(g.own?"소일브릿지 단독 · ":"")+(g.saleOnly?"매출 전용":"매입 "+(p.name||"미확인"))+" · 원본 출고일 "+(s.shipped||"미출고"));
+    const buyer=g.saleOnly?"매출 전용":p.name?"매입 "+p.name:"원본 매입처 없음";
+    cell(head,"small",(g.own?"소일브릿지 단독 · ":"")+buyer+" · 원본 출고일 "+(s.shipped||"미출고"));
     if(g.issues.length){
-      const reasons=new Set(g.lines.flatMap(i=>[...rows[i].reasons,...rows[i+1].reasons]));
+      const history=dispatchDeliveryHistory(g.lines.map(i=>rows[i+1]));
+      if(history)cell(box,"strong",history);
+      const sidesFor=i=>g.saleOnly?[rows[i+1]]:[rows[i],rows[i+1]];
+      const reasons=new Set(g.lines.flatMap(i=>sidesFor(i).flatMap(row=>row.reasons)));
       cell(box,"div",[...g.issues,...reasons].join(" · ")).className="check";
       for(const i of g.lines){
-        const affected=(g.saleOnly?[rows[i+1]]:[rows[i],rows[i+1]]).filter(row=>row.reasons.length);
+        const affected=sidesFor(i).filter(row=>row.reasons.length);
         if(!affected.length)continue;
         const row=rows[i+1],item=cell(box,"div","");
         cell(item,"b",[row.code,row.product,row.uid].filter(Boolean).join(" · "));

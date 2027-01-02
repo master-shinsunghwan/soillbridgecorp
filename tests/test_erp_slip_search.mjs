@@ -1407,7 +1407,18 @@ import {tradeBasisDetails,tradeBasisNotice} from "../static/erp/ledger.js";
   console.log("PASS F8 prior price keeps its original identity and only reviews returns for that verified line");
 }
 import {linkedTradeButton,linkedTradeRows,dispatchEvidence,dispatchDiscardNote,dispatchPostNote,bookingAdjustment,tradeRoundingDifference} from "../static/erp/ledger.js";
-import {dispatchDates,dispatchProduct,dispatchPostingDates} from "../static/erp/booking.js";
+import {dispatchDeliveryHistory,dispatchDates,dispatchProduct,dispatchPostingDates} from "../static/erp/booking.js";
+{
+  const one=delivery=>({linkedReview:{delivery}});
+  const item={own:false,combined:false,fee:0};
+  assert.equal(dispatchDeliveryHistory([{}]),"");
+  assert.equal(dispatchDeliveryHistory([one(item)]),"매출 전표 검토 당시 · 매입처 청구 · 주문 택배비 0원");
+  for(const other of [{},{fee:99},{combined:true},{own:true},{fee:null}]){
+    const note=dispatchDeliveryHistory([one(item),Object.keys(other).length?one({...item,...other}):{}]);
+    assert.match(note,/주문행별 확인 필요/);
+    assert.doesNotMatch(note,/0원|99원|합포 확인/);
+  }
+}
 import {audit as auditRoundedSale} from "../static/erp/balju.js";
 
 {

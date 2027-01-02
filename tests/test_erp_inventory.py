@@ -6470,6 +6470,14 @@ class Inventory(unittest.TestCase):
             self.assertEqual(len(rows),3)
             self.assertTrue(all(r["kind"]=="sale" for r in rows))
             self.assertEqual([r["gross"] for r in rows if r["cost_type"]=="shipping"],[4000])
+            with patch.object(book,"product_freight",return_value={}), erp.connect() as db:
+                recheck = book.process(db,1,files,"preview",headers)
+            self.assertTrue(recheck["dispatch"][0]["issues"])
+            for row in recheck["rows"]:
+                if row["kind"]=="sale":
+                    self.assertEqual(row["linkedReview"]["delivery"],dict(own=True,fee=4000,combined=True))
+                else:
+                    self.assertNotIn("linkedReview",row)
             items = [r for r in rows if not r["cost_type"]]
             fee = next(r for r in rows if r["cost_type"]=="shipping")
             for item in items:
